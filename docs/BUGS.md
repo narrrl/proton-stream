@@ -150,6 +150,35 @@ The first hardware run also found four defects in the harness itself and five in
 the release build; they are [B43](#b43--the-acceptance-harness-could-not-run-against-the-shipping-build)
 and [B44](#b44--r8-broke-the-app-under-instrumentation-in-five-places).
 
+### B77 — the desktop picture could judder, and was decoded for nothing behind other pages
+
+**Symptom.** None reported; found in the same review as B76.
+
+**Cause.** Three things.
+
+- On Wayland, `Pacer::wait` measured each frame's budget from the end of the
+  last sleep. A sleep always runs long, so the overshoots added up and the
+  60 fps cap ran below 60; a 59.94 fps film lost frames against it, and 120 and
+  144 Hz panels were held at 60.
+- Every position and buffer event asked for a frame of its own while the
+  picture was on screen, beside the frame mpv's new picture asks for. The two
+  landed at different moments, so a frame with no new picture came first, and
+  on Wayland the pacer then held the real one back by up to a frame.
+- Behind another page the picture is not drawn, but mpv's video output waits on
+  every frame it hands over. Each was decoded, waited on and dropped, and the
+  picture caught up with a stutter on return.
+
+**Fix.** The pacer sleeps against a fixed schedule and restarts it after a
+quiet spell; the default cap is 144, still a ceiling rather than a rate.
+Position and buffer events only ask for a frame after 250 ms, which a new
+picture makes unnecessary. Behind another page the video track is turned off
+(`Player::show_video`) and put back on return, so audio plays on and nothing
+is decoded.
+
+**Verified.** `a_steady_run_keeps_its_rate_despite_long_sleeps`, the existing
+pacer tests, `cargo clippy -p pstr-player -p pstr-app --all-targets`. Not yet
+timed against a real film.
+
 ### B76 — hardware decoding on Intel and AMD could not hand frames to GL
 
 **Symptom.** None reported; found in the playback performance review on

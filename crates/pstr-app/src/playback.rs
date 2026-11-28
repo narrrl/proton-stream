@@ -156,6 +156,8 @@ pub enum Command {
     SetSpeed(f64),
     /// Save the current frame to this file.
     Screenshot(std::path::PathBuf),
+    /// Decode the picture, or stop while no page shows it.
+    ShowVideo(bool),
     Stop,
 }
 
@@ -226,6 +228,8 @@ pub struct Playback {
     pub buffered: Option<f64>,
     /// Playback is held waiting for data.
     pub buffering: bool,
+    /// Whether mpv was last told the picture is on screen.
+    picture_shown: bool,
 }
 
 impl Playback {
@@ -300,6 +304,7 @@ impl Playback {
             seeking: false,
             buffered: None,
             buffering: false,
+            picture_shown: true,
             target,
         })
     }
@@ -360,6 +365,15 @@ impl Playback {
     pub fn set_subtitle_delay(&mut self, seconds: f64) {
         self.subtitle_delay = (seconds * 10.0).round() / 10.0;
         self.send(Command::SetSubtitleDelay(self.subtitle_delay));
+    }
+
+    /// Say whether the page showing the picture is on screen. Only an
+    /// embedded picture can be hidden; mpv's own window shows itself.
+    pub fn show_picture(&mut self, shown: bool) {
+        if self.is_embedded() && self.picture_shown != shown {
+            self.picture_shown = shown;
+            self.send(Command::ShowVideo(shown));
+        }
     }
 
     /// Whether the picture is drawn in this window rather than mpv's own.
@@ -799,6 +813,7 @@ fn apply_command(
         Command::SetSubtitleDelay(seconds) => player.set_subtitle_delay(seconds),
         Command::SetSpeed(speed) => player.set_speed(speed),
         Command::Screenshot(path) => player.screenshot(&path),
+        Command::ShowVideo(shown) => player.show_video(shown),
         Command::SelectTrack(kind, track) => select_track(engine, id, player, kind, track),
         Command::Stop => {
             let _ = player.quit();

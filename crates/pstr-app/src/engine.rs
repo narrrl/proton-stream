@@ -792,7 +792,15 @@ impl Engine {
         );
         if self.events.send(event).is_ok() {
             if ticking {
-                self.wake();
+                // No frame of its own, on screen or not. While the film plays
+                // on screen, mpv offers a new picture for the same video
+                // frame, and drawing it reads this event; a frame asked for
+                // here landed at another moment with no new picture, and on
+                // Wayland made the pacer hold the real one back. The tick
+                // still moves the clock and the buffer bar when no picture
+                // comes, stalled or behind another page.
+                self.ctx
+                    .request_repaint_after(std::time::Duration::from_millis(250));
             } else {
                 self.ctx.request_repaint();
             }
@@ -813,13 +821,14 @@ impl Engine {
     /// app's CPU while something plays in the background. Four times a second
     /// keeps the clock honest.
     pub fn wake(&self) {
-        /// How often the transport bar moves while the picture is hidden.
-        const BACKGROUND_TICK: std::time::Duration = std::time::Duration::from_millis(250);
+        /// How often the clock and the buffer bar move when no picture draws
+        /// them: behind another page, or stalled.
+        const TICK: std::time::Duration = std::time::Duration::from_millis(250);
 
         if self.picture_shown.load(Ordering::Relaxed) {
             self.ctx.request_repaint();
         } else {
-            self.ctx.request_repaint_after(BACKGROUND_TICK);
+            self.ctx.request_repaint_after(TICK);
         }
     }
 
