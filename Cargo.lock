@@ -5236,9 +5236,9 @@ dependencies = [
 
 [[package]]
 name = "proton-drive-rs"
-version = "0.12.9"
+version = "0.12.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6cd9298de513043048461c059ff7209287440b0d3f08f0071dcacac12851a5a3"
+checksum = "0558015f601a266b8c9f66acf1c9dc3b1d9e2b06dbc9f2142fb70523465db61f"
 dependencies = [
  "async-trait",
  "base64 0.23.0",
@@ -5296,9 +5296,9 @@ dependencies = [
 
 [[package]]
 name = "proton-sdk"
-version = "0.12.9"
+version = "0.12.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ae6c7f74e476426e2b7aca52151aafe81f77b54923a024ee76f4b22b622534c5"
+checksum = "8e87666bc657dc72dcc891370ab5588792fc856905704838f62c7f2a9c622764"
 dependencies = [
  "aes-gcm 0.11.0",
  "async-trait",
