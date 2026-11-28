@@ -93,7 +93,9 @@ impl Harness {
         // SAFETY: `CreationContext` is handed to us on the UI thread with the
         // context current, which is the same guarantee `App::ui` gives.
         let video = unsafe {
-            VideoSurface::new(Arc::clone(&player), gl, {
+            // No display connection: the example shows the picture, not
+            // hardware decoding without copies.
+            VideoSurface::new(Arc::clone(&player), gl, None, {
                 let ctx = cc.egui_ctx.clone();
                 move || ctx.request_repaint()
             })

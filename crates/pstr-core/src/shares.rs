@@ -565,7 +565,7 @@ impl SessionAges {
         if stale && refresh().await {
             self.mark(share_id);
         }
-        match operation().await {
+        let result = match operation().await {
             Err(_) if !stale => {
                 if refresh().await {
                     self.mark(share_id);
@@ -573,7 +573,18 @@ impl SessionAges {
                 operation().await
             }
             result => result,
+        };
+        // A request that worked is as good a sign of a live session as a
+        // refresh. Without this, a session was only ever as fresh as its last
+        // refresh, so the next episode after any episode longer than
+        // [`SESSION_FRESH_FOR`] began with a full public-link handshake, on
+        // new connections, before its first byte. An operation that touched
+        // no network leaves a session looking fresh that may not be; its next
+        // request then fails, and the retry above refreshes it.
+        if result.is_ok() {
+            self.mark(share_id);
         }
+        result
     }
 }
 
@@ -1074,13 +1085,33 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_failed_refresh_leaves_the_session_stale() {
+    async fn a_failed_refresh_and_a_failed_operation_leave_the_session_stale() {
+        let ages = SessionAges::default();
+        let calls = AtomicUsize::new(0);
+        let result = ages
+            .run("s", || std::future::ready(false), flaky(5, &calls))
+            .await;
+        assert!(result.is_err());
+        assert!(ages.is_stale("s"));
+    }
+
+    /// The next episode after a long one must not start with a handshake: the
+    /// requests that played the last one kept the session known good.
+    #[tokio::test]
+    async fn a_successful_operation_keeps_the_session_fresh() {
         let ages = SessionAges::default();
         let calls = AtomicUsize::new(0);
         ages.run("s", || std::future::ready(false), flaky(0, &calls))
             .await
             .unwrap();
-        assert!(ages.is_stale("s"));
+        assert!(!ages.is_stale("s"));
+        let refreshes = AtomicUsize::new(0);
+        let refresh = || {
+            refreshes.fetch_add(1, Ordering::SeqCst);
+            std::future::ready(true)
+        };
+        ages.run("s", refresh, flaky(0, &calls)).await.unwrap();
+        assert_eq!(refreshes.load(Ordering::SeqCst), 0);
     }
 
     #[test]

@@ -52,5 +52,5 @@ pub use player::{
     subtitle_options,
 };
 pub use registry::{PROTOCOL, StreamHandle, StreamRegistry};
-pub use render::VideoRenderer;
+pub use render::{NativeDisplay, VideoRenderer};
 pub use tracks::{LANGUAGES, Track, TrackKind, full_subtitles_instead, language_name, pick_track};

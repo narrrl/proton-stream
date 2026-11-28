@@ -156,6 +156,8 @@ pub enum Command {
     SetSpeed(f64),
     /// Save the current frame to this file.
     Screenshot(std::path::PathBuf),
+    /// Decode the picture, or stop while no page shows it.
+    ShowVideo(bool),
     Stop,
 }
 
@@ -226,6 +228,8 @@ pub struct Playback {
     pub buffered: Option<f64>,
     /// Playback is held waiting for data.
     pub buffering: bool,
+    /// Whether mpv was last told the picture is on screen.
+    picture_shown: bool,
 }
 
 impl Playback {
@@ -233,7 +237,8 @@ impl Playback {
     ///
     /// Returns immediately; the first frame lands when mpv gets to it. `gl` is
     /// eframe's context — with it the picture is drawn in this window, without
-    /// it mpv opens its own.
+    /// it mpv opens its own. `display` is the connection that context draws on,
+    /// which mpv needs to decode in hardware without copying frames back.
     ///
     /// Must be called from the UI thread, inside the draw function: creating the
     /// render context needs `gl` to be current, and eframe only guarantees that
@@ -243,9 +248,10 @@ impl Playback {
         target: PlaybackTarget,
         stream: VideoStream,
         gl: Option<&Arc<glow::Context>>,
+        display: Option<pstr_player::NativeDisplay>,
     ) -> Result<Self, String> {
         let prefs = engine.playback_prefs();
-        let (player, video) = build_player(engine, &target, &prefs, gl)?;
+        let (player, video) = build_player(engine, &target, &prefs, gl, display)?;
 
         let (commands, orders) = channel::<Command>();
         let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
@@ -298,6 +304,7 @@ impl Playback {
             seeking: false,
             buffered: None,
             buffering: false,
+            picture_shown: true,
             target,
         })
     }
@@ -358,6 +365,15 @@ impl Playback {
     pub fn set_subtitle_delay(&mut self, seconds: f64) {
         self.subtitle_delay = (seconds * 10.0).round() / 10.0;
         self.send(Command::SetSubtitleDelay(self.subtitle_delay));
+    }
+
+    /// Say whether the page showing the picture is on screen. Only an
+    /// embedded picture can be hidden; mpv's own window shows itself.
+    pub fn show_picture(&mut self, shown: bool) {
+        if self.is_embedded() && self.picture_shown != shown {
+            self.picture_shown = shown;
+            self.send(Command::ShowVideo(shown));
+        }
     }
 
     /// Whether the picture is drawn in this window rather than mpv's own.
@@ -522,6 +538,7 @@ fn build_player(
     target: &PlaybackTarget,
     prefs: &PlaybackPrefs,
     gl: Option<&Arc<glow::Context>>,
+    display: Option<pstr_player::NativeDisplay>,
 ) -> Result<(Arc<Player>, Option<VideoSurface>), String> {
     let title = format!("proton-stream — {}", target.name);
 
@@ -544,7 +561,7 @@ fn build_player(
                 // context current, and the surface is dropped from the same
                 // place — see `video.rs`.
                 match unsafe {
-                    VideoSurface::new(Arc::clone(&player), Arc::clone(gl), {
+                    VideoSurface::new(Arc::clone(&player), Arc::clone(gl), display, {
                         let engine = engine.clone();
                         move || engine.wake()
                     })
@@ -655,11 +672,15 @@ fn run(
         async move { engine.open_sidecars(&target).await }
     }));
     let mut subtitles: Vec<StreamHandle> = Vec::new();
+    // Set once mpv has the file: from then on the sidecars are added as soon
+    // as they are open, rather than holding the file's first moments for them.
+    let mut file_loaded = false;
 
     let mut position = target.resume_at.unwrap_or(0.0);
     let mut duration: Option<f64> = None;
     let mut watched = false;
     let mut last_save = std::time::Instant::now();
+    let mut decoder_reported = false;
 
     'playback: loop {
         match orders.try_recv() {
@@ -677,6 +698,25 @@ fn run(
             Err(TryRecvError::Disconnected) => {}
         }
 
+        if file_loaded
+            && sidecars
+                .as_ref()
+                .is_some_and(|opening| opening.is_finished())
+            && let Some(opening) = sidecars.take()
+        {
+            // Finished, so this returns at once.
+            let opened = engine.runtime().block_on(opening).unwrap_or_default();
+            if !opened.is_empty() {
+                subtitles = add_sidecars(&engine, &target, &player, opened);
+                // A remembered subtitle may be one of these, which was not
+                // there to restore when the file loaded.
+                if let Some(show) = target.track_prefs.as_deref() {
+                    restore_tracks(&player, show);
+                }
+                emit_tracks(&engine, id, &player);
+            }
+        }
+
         let Some(event) = player.poll_event(POLL_TIMEOUT) else {
             continue;
         };
@@ -684,10 +724,10 @@ fn run(
         match &event {
             PlayerEvent::FileLoaded => {
                 duration = player.duration();
-                if let Some(opening) = sidecars.take() {
-                    let opened = engine.runtime().block_on(opening).unwrap_or_default();
-                    subtitles = add_sidecars(&engine, &target, &player, opened);
-                }
+                // The sidecars are not waited for: each is a round trip to
+                // open, and waiting held every event and command, and left a
+                // remembered audio track to switch audibly once they came.
+                file_loaded = true;
                 // The first moment there is a track list to read: mpv has
                 // demuxed the file and made its own default selection. Put the
                 // title's own choice over it before the menus are told, so they
@@ -709,6 +749,13 @@ fn run(
             PlayerEvent::Duration(value) => duration = Some(*value),
             PlayerEvent::Position(value) => {
                 position = *value;
+                // Once frames come out the decoder is settled: say which one
+                // it is, so a report shows whether hardware decoding works.
+                if !decoder_reported {
+                    decoder_reported = true;
+                    let decoder = player.hardware_decoder();
+                    tracing::info!("hwdec-current: {}", decoder.as_deref().unwrap_or("unknown"));
+                }
                 if last_save.elapsed() >= SAVE_EVERY {
                     last_save = std::time::Instant::now();
                     save(&engine, &target, position, duration, watched);
@@ -788,6 +835,7 @@ fn apply_command(
         Command::SetSubtitleDelay(seconds) => player.set_subtitle_delay(seconds),
         Command::SetSpeed(speed) => player.set_speed(speed),
         Command::Screenshot(path) => player.screenshot(&path),
+        Command::ShowVideo(shown) => player.show_video(shown),
         Command::SelectTrack(kind, track) => select_track(engine, id, player, kind, track),
         Command::Stop => {
             let _ = player.quit();

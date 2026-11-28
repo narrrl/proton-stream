@@ -23,6 +23,9 @@ anyhow.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 eframe.workspace = true
+# The display connection under eframe's window: mpv needs it on Linux for
+# hardware decoding that hands frames to GL, and SMTC needs the window on Windows.
+raw-window-handle = "0.6"
 egui.workspace = true
 egui-phosphor.workspace = true
 # The parser egui reads fonts with, to check a system font before handing it over.
@@ -50,4 +53,3 @@ dbus.workspace = true
 tokio = { workspace = true, features = ["net"] }
 windows-sys = { workspace = true, features = ["Win32_System_Power", "Win32_System_Registry"] }
 tauri-winrt-notification.workspace = true
-raw-window-handle = "0.6"
