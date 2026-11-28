@@ -41,7 +41,7 @@ use crate::tracks::{self, Track, TrackKind};
 ///
 /// Monotonic, and sustained playback holds realtime at 0 just as well. See
 /// `docs/BUGS.md` B8.
-pub const READAHEAD_BLOCKS: usize = 0;
+pub const READAHEAD_BLOCKS: usize = pstr_stream::MPV_READAHEAD_BLOCKS;
 
 /// Why playback of a file ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

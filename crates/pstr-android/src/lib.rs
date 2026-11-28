@@ -3364,10 +3364,14 @@ impl AndroidEngine {
             let opener = Arc::new(LibraryOpener::new(Arc::clone(&library)));
             let source = StreamSource::new(
                 opener,
-                StreamConfig::default().with_disk_cache(
-                    DiskCacheConfig::new(self.dirs.block_cache())
-                        .with_budget(self.cache_budget.load(Ordering::Acquire)),
-                ),
+                // mpv reads ahead itself; a block read-ahead under it only
+                // slows the first frame and seeks (docs/BUGS.md B8).
+                StreamConfig::default()
+                    .with_readahead(pstr_stream::MPV_READAHEAD_BLOCKS)
+                    .with_disk_cache(
+                        DiskCacheConfig::new(self.dirs.block_cache())
+                            .with_budget(self.cache_budget.load(Ordering::Acquire)),
+                    ),
             )
             .await
             .map_err(BridgeError::from_display)?;

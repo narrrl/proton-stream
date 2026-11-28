@@ -150,6 +150,26 @@ The first hardware run also found four defects in the harness itself and five in
 the release build; they are [B43](#b43--the-acceptance-harness-could-not-run-against-the-shipping-build)
 and [B44](#b44--r8-broke-the-app-under-instrumentation-in-five-places).
 
+### B74 — Android and iOS still ran the block read-ahead that B8 turned off
+
+**Symptom.** None reported; found in a source review of playback performance
+on 2026-11-28. On the desktop, B8 measured a 12-block read-ahead under mpv at
+5.5 s to the first frame and 3.6 s to resume after a seek, against 2.5 s and
+1.5 s with none, for three times the blocks fetched.
+
+**Cause.** B8's fix lives in `pstr_player::READAHEAD_BLOCKS`, which only the
+desktop and `pstr play` pass to `StreamConfig`. The mobile bridge in
+`pstr-android`, which iOS links too, does not depend on `pstr-player` and
+built its `StreamSource` from `StreamConfig::default()`, so both phones and
+Android TV kept the 12-block default under their own mpv.
+
+**Fix.** The value moved to `pstr_stream::MPV_READAHEAD_BLOCKS`, which every
+player passes, and `pstr_player::READAHEAD_BLOCKS` is that constant. The
+mobile bridge now sets it.
+
+**Verified.** `cargo check -p pstr-android`; the desktop measurements in B8
+apply to the same engine and settings. Not yet timed on a device.
+
 ### B73 — a copied episode was listed twice, and Android put recovered mpv errors over the player
 
 **Symptom.** Inuyasha listed episodes 1 and 2 twice each. Playing an episode on
