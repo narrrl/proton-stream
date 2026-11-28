@@ -28,5 +28,15 @@ pub type VideoStream = proton_media_rs::stream::RangeStream<NodeUid>;
 /// Opens and caches [`VideoStream`]s.
 pub type StreamSource = proton_media_rs::stream::StreamSource<NodeUid>;
 
+/// How many blocks the stream layer reads ahead when mpv is the reader:
+/// **none**.
+///
+/// [`DEFAULT_READAHEAD_BLOCKS`] suits a reader with no read-ahead of its own.
+/// mpv's demuxer cache already runs seconds ahead of the picture, so a second
+/// speculative layer under it adds no buffer and takes bandwidth from the reads
+/// mpv is waiting on. Every player (desktop, Android, iOS) passes this to
+/// [`StreamConfig::with_readahead`]. Measured in `docs/BUGS.md` B8.
+pub const MPV_READAHEAD_BLOCKS: usize = 0;
+
 /// How a [`StreamSource`] turns a node into blocks.
 pub use proton_media_rs::stream::RevisionOpener;

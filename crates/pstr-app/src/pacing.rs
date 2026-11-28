@@ -46,11 +46,12 @@ use std::time::{Duration, Instant};
 
 /// The default ceiling, in frames a second.
 ///
-/// Above the rate of any video this plays and of every animation in the app.
-/// It is deliberately not the display's refresh rate, which neither eframe nor
-/// egui gives us — a window on a 144 Hz panel therefore animates at 60 while
-/// vsync is off. [`CAP_VAR`] is the way out for someone who minds.
-const DEFAULT_CAP: f32 = 60.0;
+/// Above the rate of any video this plays and of the refresh of most panels.
+/// It is a ceiling, not a rate: frames are only drawn when something asks for
+/// one, so an idle window costs nothing more for a higher cap. At 60 a
+/// 59.94 fps video sat right at the ceiling, and any sleep that ran long cost
+/// it a frame; 120 Hz and 144 Hz panels animated at 60. [`CAP_VAR`] overrides.
+const DEFAULT_CAP: f32 = 144.0;
 
 /// Overrides [`DEFAULT_CAP`]. `0` removes the ceiling altogether.
 const CAP_VAR: &str = "PSTR_FRAME_CAP";
@@ -103,7 +104,8 @@ fn cap() -> Option<f32> {
 /// for a pong.
 pub struct Pacer {
     interval: Option<Duration>,
-    last: Instant,
+    /// When the next frame may start.
+    next: Instant,
 }
 
 impl Default for Pacer {
@@ -122,7 +124,7 @@ impl Pacer {
     fn with_cap(fps: Option<f32>) -> Self {
         Self {
             interval: fps.map(|fps| Duration::from_secs_f32(1.0 / fps)),
-            last: Instant::now(),
+            next: Instant::now(),
         }
     }
 
@@ -137,11 +139,18 @@ impl Pacer {
         let Some(interval) = self.interval else {
             return;
         };
-        let elapsed = self.last.elapsed();
-        if let Some(left) = interval.checked_sub(elapsed) {
+        // Against a fixed schedule rather than "an interval after the last
+        // frame": a sleep always runs a little long, and measured from when it
+        // ended those overshoots add up, so the cap ran below its rate.
+        let now = Instant::now();
+        if let Some(left) = self.next.checked_duration_since(now) {
             std::thread::sleep(left);
+            self.next += interval;
+        } else {
+            // Late, or the first frame after a quiet spell: start the schedule
+            // from now instead of drawing a burst to catch up.
+            self.next = now + interval;
         }
-        self.last = Instant::now();
     }
 }
 
@@ -173,6 +182,24 @@ mod tests {
             "second frame was not held back: {:?}",
             before.elapsed()
         );
+    }
+
+    #[test]
+    fn a_steady_run_keeps_its_rate_despite_long_sleeps() {
+        let mut pacer = Pacer::with_cap(Some(200.0));
+        pacer.wait();
+        let start = Instant::now();
+        for _ in 0..40 {
+            pacer.wait();
+        }
+        // 40 frames at 5 ms is 200 ms. Measured from the end of each sleep, the
+        // overshoot of every sleep would add to that; on a schedule it does not.
+        let elapsed = start.elapsed();
+        assert!(
+            elapsed >= Duration::from_millis(190),
+            "ran fast: {elapsed:?}"
+        );
+        assert!(elapsed < Duration::from_millis(260), "drifted: {elapsed:?}");
     }
 
     #[test]

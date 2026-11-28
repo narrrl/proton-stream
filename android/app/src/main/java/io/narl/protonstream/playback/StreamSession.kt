@@ -89,6 +89,9 @@ interface LibmpvHost {
     fun attachSurface(surface: Surface)
     fun detachSurface()
 
+    /** Draw the current picture again: the surface changed size. */
+    fun redrawSurface()
+
     /**
      * Consumes the opaque handle through pstr_android_stream_{read,size}.
      *

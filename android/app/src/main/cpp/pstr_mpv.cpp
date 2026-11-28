@@ -214,6 +214,9 @@ struct PlaybackState {
     /// mpv has loaded this generation's file and made its own track pick,
     /// which is the first moment the pick can be second-guessed.
     bool loaded = false;
+    /// Bumped whenever the track list or the audio or subtitle pick changes, so
+    /// a reader re-reads the tracks only when there is something new in them.
+    int64_t tracks_version = 0;
 };
 
 /// A subtitle file published for mpv, and what to call it.
@@ -268,6 +271,11 @@ class Player {
         observe("paused-for-cache", 8, MPV_FORMAT_FLAG);
         observe("cache-buffering-state", 9, MPV_FORMAT_INT64);
         observe("demuxer-cache-time", 10, MPV_FORMAT_DOUBLE);
+        // Change notices only: the reader fetches the list itself, and only
+        // when one of these has moved (`tracks_version`).
+        observe("track-list/count", 11, MPV_FORMAT_NONE);
+        observe("aid", 12, MPV_FORMAT_NONE);
+        observe("sid", 13, MPV_FORMAT_NONE);
         // Errors mpv reports about the file itself, rather than about the
         // request that opened it. Without these a failed demux is silent.
         // Warnings too, for logcat: what mpv complained about is the first thing
@@ -304,7 +312,20 @@ class Player {
             surface_changed_ = true;
         }
         render_cv_.notify_one();
+        // Decoding comes back with the picture. mpv re-selects the track and
+        // seeks the video to where the audio is.
+        if (video_off_.exchange(false)) set_string("vid", "auto");
         return true;
+    }
+
+    /// Draw the current picture again, for a surface that changed size: while
+    /// paused, mpv offers no new frame that would draw it.
+    void redraw() {
+        {
+            std::lock_guard lock(render_mutex_);
+            redraw_ = true;
+        }
+        render_cv_.notify_one();
     }
 
     void detach() {
@@ -317,6 +338,10 @@ class Player {
             surface_changed_ = true;
         }
         render_cv_.notify_one();
+        // No surface, nothing to show: stop decoding video rather than decode
+        // every frame to throw it away. Audio plays on, and the next file loads
+        // without video too until a surface is back. iOS does the same.
+        if (!video_off_.exchange(true)) set_string("vid", "no");
     }
 
     /// The files the next file takes its ordered chapters from — an opening
@@ -355,7 +380,10 @@ class Player {
         set_string("alang", audio);
         set_string("slang", subtitle);
         set_string("sid", subtitles ? "auto" : "no");
-        pending_start_.store(std::max(0.0, start));
+        // Where to start, before `loadfile`: mpv opens the file there instead of
+        // reading the head and then seeking. Set every time, since mpv keeps it
+        // for the next file.
+        set_string("start", start > 0.0 ? std::to_string(start) : "none");
         // Retire the outgoing file's position, duration and end flag *before*
         // the new one loads. mpv only republishes them once it has demuxed
         // enough of the stream, and until then every reader would otherwise see
@@ -640,8 +668,6 @@ class Player {
             if (event->event_id == MPV_EVENT_NONE) continue;
             if (event->event_id == MPV_EVENT_SHUTDOWN) break;
             if (event->event_id == MPV_EVENT_FILE_LOADED) {
-                const double start = pending_start_.exchange(0.0);
-                if (start > 0.0) set_double("time-pos", start);
                 std::vector<Subtitle> ready;
                 {
                     std::lock_guard lock(state_mutex_);
@@ -715,6 +741,11 @@ class Player {
     }
 
     void update_property(const mpv_event_property &property) {
+        if (property.format == MPV_FORMAT_NONE) {
+            std::lock_guard lock(state_mutex_);
+            ++state_.tracks_version;
+            return;
+        }
         if (!property.data) return;
         std::lock_guard lock(state_mutex_);
         // `volume`, `mute` and `pause` belong to the core and carry across a
@@ -762,8 +793,9 @@ class Player {
         if (initialize_egl(display, context, config, pbuffer)) initialize_renderer();
         while (running_.load()) {
             std::unique_lock lock(render_mutex_);
-            render_cv_.wait(lock, [this] { return !running_.load() || surface_changed_ || frame_ready_.load(); });
+            render_cv_.wait(lock, [this] { return !running_.load() || surface_changed_ || redraw_ || frame_ready_.load(); });
             if (!running_.load()) break;
+            bool redraw = std::exchange(redraw_, false);
             if (surface_changed_) {
                 surface_changed_ = false;
                 if (surface != EGL_NO_SURFACE) { eglMakeCurrent(display, pbuffer, pbuffer, context); eglDestroySurface(display, surface); surface = EGL_NO_SURFACE; }
@@ -779,6 +811,9 @@ class Player {
                 if (window) {
                     surface = eglCreateWindowSurface(display, config, window, nullptr);
                     eglMakeCurrent(display, surface, surface, context);
+                    // A new surface starts empty, and a paused file sends no
+                    // frame that would fill it.
+                    redraw = true;
                 }
             }
             const bool draw = frame_ready_.exchange(false);
@@ -795,9 +830,9 @@ class Player {
                     mpv_render_context_render(render_, params);
                 }
             }
-            if (draw && surface != EGL_NO_SURFACE && render_) {
+            if ((draw || redraw) && surface != EGL_NO_SURFACE && render_) {
                 eglMakeCurrent(display, surface, surface, context);
-                if (mpv_render_context_update(render_) & MPV_RENDER_UPDATE_FRAME) {
+                if ((mpv_render_context_update(render_) & MPV_RENDER_UPDATE_FRAME) || redraw) {
                     EGLint width = 0, height = 0;
                     eglQuerySurface(display, surface, EGL_WIDTH, &width);
                     eglQuerySurface(display, surface, EGL_HEIGHT, &height);
@@ -884,8 +919,11 @@ class Player {
     std::condition_variable render_cv_;
     ANativeWindow *pending_window_ = nullptr;
     bool surface_changed_ = false;
+    /// Draw the current picture once more, under `render_mutex_`.
+    bool redraw_ = false;
     std::atomic<bool> frame_ready_{false};
-    std::atomic<double> pending_start_{0.0};
+    /// `vid` is `no` because there is no surface to show it on.
+    std::atomic<bool> video_off_{false};
     /// The load generation whose file mpv has loaded, under `state_mutex_`.
     int64_t loaded_generation_ = -1;
     /// Subtitles handed over before their file loaded, under `state_mutex_`.
@@ -972,6 +1010,9 @@ extern "C" JNIEXPORT void JNICALL Java_io_narl_protonstream_playback_NativeMpvHo
 extern "C" JNIEXPORT void JNICALL Java_io_narl_protonstream_playback_NativeMpvHost_nativeDetachSurface(JNIEnv *, jobject, jlong handle) noexcept {
     c_boundary([=] { if (auto *p = from(handle)) p->detach(); });
 }
+extern "C" JNIEXPORT void JNICALL Java_io_narl_protonstream_playback_NativeMpvHost_nativeRedraw(JNIEnv *, jobject, jlong handle) noexcept {
+    c_boundary([=] { if (auto *p = from(handle)) p->redraw(); });
+}
 extern "C" JNIEXPORT jboolean JNICALL Java_io_narl_protonstream_playback_NativeMpvHost_nativeLoad(JNIEnv *env, jobject, jlong handle, jlong stream, jdouble start, jstring audio, jstring subtitle, jboolean subtitles, jboolean hardware_decoding) noexcept {
     return c_boundary<jboolean>(JNI_FALSE, [=] {
         std::string audio_text;
@@ -1047,8 +1088,9 @@ extern "C" JNIEXPORT jdoubleArray JNICALL Java_io_narl_protonstream_playback_Nat
                                   static_cast<jdouble>(state.end_reason),
                                   state.buffering ? 1.0 : 0.0, state.cache_percent,
                                   state.seeking ? 1.0 : 0.0, state.cached_until,
-                                  state.loaded ? 1.0 : 0.0};
-        constexpr jsize kFields = 15;
+                                  state.loaded ? 1.0 : 0.0,
+                                  static_cast<jdouble>(state.tracks_version)};
+        constexpr jsize kFields = 16;
         jdoubleArray result = env->NewDoubleArray(kFields);
         if (!result) return static_cast<jdoubleArray>(nullptr);
         env->SetDoubleArrayRegion(result, 0, kFields, values);
