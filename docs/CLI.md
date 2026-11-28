@@ -87,6 +87,7 @@ pstr play --file Frieren --disk-cache   # play in a plain mpv window
 | `--ring-mib N` | Memory for blocks, in MiB (128 by default) |
 | `--verify` | `bench` only: compare a read against the SDK's own download |
 | `--throughput-mib N` | `bench` only: how much to read for the speed test (32 by default) |
+| `--requests` | `bench` only: count the Drive requests each phase made, by route |
 | `--start SECONDS` | `play` only: start at this position |
 | `--headless` | `play` only: decode with no window and no sound |
 | `--for-seconds S` | `play` only: stop after this many seconds |
