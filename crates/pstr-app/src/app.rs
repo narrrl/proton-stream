@@ -1189,7 +1189,13 @@ impl App {
                     let torn_down = swap.elapsed();
                     let gl = frame.gl().cloned();
                     let target_key = target.title_key.clone();
-                    let started = Playback::start(&self.engine, *target, stream, gl.as_ref());
+                    let started = Playback::start(
+                        &self.engine,
+                        *target,
+                        stream,
+                        gl.as_ref(),
+                        native_display(frame),
+                    );
                     if swap.elapsed() >= STALL {
                         tracing::warn!(
                             "swapping players held the ui thread for {} ms, {} ms of it \
@@ -3148,6 +3154,22 @@ fn window_handle(cc: &eframe::CreationContext<'_>) -> Option<*mut std::ffi::c_vo
 #[cfg(not(windows))]
 fn window_handle(_cc: &eframe::CreationContext<'_>) -> Option<*mut std::ffi::c_void> {
     None
+}
+
+/// The display connection under the window, for mpv's hardware decoding.
+///
+/// Wayland and Xlib only; elsewhere mpv needs none. On X11, eframe prefers a
+/// GLX context, which VAAPI cannot hand frames to whatever the display, so the
+/// gain there is for setups where eframe ends up on EGL.
+fn native_display(frame: &eframe::Frame) -> Option<pstr_player::NativeDisplay> {
+    use raw_window_handle::{HasDisplayHandle as _, RawDisplayHandle};
+    match frame.display_handle().ok()?.as_raw() {
+        RawDisplayHandle::Wayland(handle) => {
+            Some(pstr_player::NativeDisplay::Wayland(handle.display))
+        }
+        RawDisplayHandle::Xlib(handle) => handle.display.map(pstr_player::NativeDisplay::X11),
+        _ => None,
+    }
 }
 
 /// Where screenshots go: a folder of their own in the pictures folder.

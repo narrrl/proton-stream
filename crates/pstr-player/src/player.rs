@@ -476,6 +476,11 @@ impl Player {
         self.mpv.get_property("duration").ok()
     }
 
+    /// The hardware decoder in use (`hwdec-current`), `no` for software.
+    pub fn hardware_decoder(&self) -> Option<String> {
+        self.mpv.get_property("hwdec-current").ok()
+    }
+
     /// Seek to an absolute position, in seconds.
     pub fn seek_to(&self, seconds: f64) -> Result<()> {
         self.mpv

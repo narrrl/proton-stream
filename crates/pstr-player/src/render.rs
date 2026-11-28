@@ -53,6 +53,38 @@ use crate::player::Player;
 /// it may do is wake the UI — mpv forbids calling back into its API from here.
 type UpdateHook = Box<dyn Fn() + Send + Sync>;
 
+/// The windowing system's display connection the GL context draws on.
+///
+/// mpv needs it to decode in hardware and hand the frames to GL without copying
+/// them back: VAAPI on Intel and AMD finds the GPU through it
+/// (`mpv/render_gl.h`). Without it, mpv decodes in software or copies every
+/// frame back to system memory, which costs dropped frames on 10-bit HEVC and
+/// AV1.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NativeDisplay {
+    /// A Wayland `struct wl_display *`.
+    Wayland(NonNull<c_void>),
+    /// An Xlib `Display *`.
+    X11(NonNull<c_void>),
+}
+
+impl NativeDisplay {
+    /// The render parameter that hands it to mpv. Like the API type, its data
+    /// is the pointer itself.
+    fn param(self) -> libmpv2_sys::mpv_render_param {
+        match self {
+            Self::Wayland(raw) => libmpv2_sys::mpv_render_param {
+                type_: libmpv2_sys::mpv_render_param_type_MPV_RENDER_PARAM_WL_DISPLAY,
+                data: raw.as_ptr(),
+            },
+            Self::X11(raw) => libmpv2_sys::mpv_render_param {
+                type_: libmpv2_sys::mpv_render_param_type_MPV_RENDER_PARAM_X11_DISPLAY,
+                data: raw.as_ptr(),
+            },
+        }
+    }
+}
+
 /// mpv rendering into a framebuffer the caller owns.
 pub struct VideoRenderer {
     ctx: NonNull<libmpv2_sys::mpv_render_context>,
@@ -74,8 +106,9 @@ impl VideoRenderer {
     ///
     /// An OpenGL context must be current on the calling thread, and must stay
     /// current for every later [`Self::render`] call and for the drop. The
-    /// caller must also drop this on that same thread.
-    pub unsafe fn new(player: Arc<Player>) -> Result<Self> {
+    /// caller must also drop this on that same thread. `display`, if given,
+    /// must be the connection that context belongs to, and outlive this value.
+    pub unsafe fn new(player: Arc<Player>, display: Option<NativeDisplay>) -> Result<Self> {
         let loader = Box::new(GlLoader::new());
 
         let mut init = libmpv2_sys::mpv_opengl_init_params {
@@ -85,7 +118,7 @@ impl VideoRenderer {
             get_proc_address_ctx: (&raw const *loader) as *mut c_void,
         };
 
-        let mut params = [
+        let mut params = vec![
             // `MPV_RENDER_PARAM_API_TYPE` is typed `char*`, so the data field is
             // the string itself rather than a pointer to it — unlike every other
             // parameter here.
@@ -97,13 +130,14 @@ impl VideoRenderer {
                 type_: libmpv2_sys::mpv_render_param_type_MPV_RENDER_PARAM_OPENGL_INIT_PARAMS,
                 data: (&raw mut init) as *mut c_void,
             },
-            // The array is NUL-terminated by a zero type, exactly like a C
-            // string; without it mpv walks off the end.
-            libmpv2_sys::mpv_render_param {
-                type_: 0,
-                data: std::ptr::null_mut(),
-            },
         ];
+        params.extend(display.map(NativeDisplay::param));
+        // The array is NUL-terminated by a zero type, exactly like a C string;
+        // without it mpv walks off the end.
+        params.push(libmpv2_sys::mpv_render_param {
+            type_: 0,
+            data: std::ptr::null_mut(),
+        });
 
         let mut ctx: *mut libmpv2_sys::mpv_render_context = std::ptr::null_mut();
         // SAFETY: the handle is live for as long as `player` is held, the

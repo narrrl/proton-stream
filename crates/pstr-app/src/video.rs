@@ -80,10 +80,11 @@ impl VideoSurface {
     pub unsafe fn new(
         player: Arc<Player>,
         gl: Arc<glow::Context>,
+        display: Option<pstr_player::NativeDisplay>,
         wake: impl Fn() + Send + Sync + 'static,
     ) -> pstr_player::Result<Self> {
         // SAFETY: forwarded from this function's own contract.
-        let mut renderer = unsafe { VideoRenderer::new(player)? };
+        let mut renderer = unsafe { VideoRenderer::new(player, display)? };
         renderer.on_update(wake);
 
         Ok(Self {

@@ -150,6 +150,30 @@ The first hardware run also found four defects in the harness itself and five in
 the release build; they are [B43](#b43--the-acceptance-harness-could-not-run-against-the-shipping-build)
 and [B44](#b44--r8-broke-the-app-under-instrumentation-in-five-places).
 
+### B76 — hardware decoding on Intel and AMD could not hand frames to GL
+
+**Symptom.** None reported; found in the playback performance review on
+2026-11-28. Expected: high CPU and dropped frames on 10-bit HEVC and AV1 on
+Intel and AMD graphics. NVIDIA is not affected.
+
+**Cause.** mpv's render API needs the windowing system's display connection to
+set up VAAPI interop with GL (`mpv/render_gl.h`: "Intel/Linux: EGL is required,
+and also the native display resource needs to be provided"). `VideoRenderer`
+passed only the API type and the GL init parameters, so with
+`hwdec=auto-safe` mpv decoded in software or copied every frame back to
+system memory.
+
+**Fix.** `pstr_player::NativeDisplay` carries the Wayland `wl_display` or the
+Xlib `Display` from eframe's window into the render context as
+`MPV_RENDER_PARAM_WL_DISPLAY` or `X11_DISPLAY`. The player logs
+`hwdec-current` once frames come out, so a report says which decoder ran.
+On X11 eframe usually creates a GLX context, which VAAPI cannot share frames
+with whatever the display, so the gain there is limited to EGL setups.
+
+**Verified.** `cargo clippy -p pstr-player -p pstr-app --all-targets`,
+`cargo test -p pstr-player -p pstr-app`. Not yet checked on Intel or AMD
+hardware; `hwdec-current: vaapi` in the log is the check.
+
 ### B75 — Android kept working at full rate when nothing changed or nothing was shown
 
 **Symptom.** None reported; found in the same review as B74. Battery and main

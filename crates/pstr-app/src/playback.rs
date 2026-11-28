@@ -233,7 +233,8 @@ impl Playback {
     ///
     /// Returns immediately; the first frame lands when mpv gets to it. `gl` is
     /// eframe's context — with it the picture is drawn in this window, without
-    /// it mpv opens its own.
+    /// it mpv opens its own. `display` is the connection that context draws on,
+    /// which mpv needs to decode in hardware without copying frames back.
     ///
     /// Must be called from the UI thread, inside the draw function: creating the
     /// render context needs `gl` to be current, and eframe only guarantees that
@@ -243,9 +244,10 @@ impl Playback {
         target: PlaybackTarget,
         stream: VideoStream,
         gl: Option<&Arc<glow::Context>>,
+        display: Option<pstr_player::NativeDisplay>,
     ) -> Result<Self, String> {
         let prefs = engine.playback_prefs();
-        let (player, video) = build_player(engine, &target, &prefs, gl)?;
+        let (player, video) = build_player(engine, &target, &prefs, gl, display)?;
 
         let (commands, orders) = channel::<Command>();
         let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
@@ -522,6 +524,7 @@ fn build_player(
     target: &PlaybackTarget,
     prefs: &PlaybackPrefs,
     gl: Option<&Arc<glow::Context>>,
+    display: Option<pstr_player::NativeDisplay>,
 ) -> Result<(Arc<Player>, Option<VideoSurface>), String> {
     let title = format!("proton-stream — {}", target.name);
 
@@ -544,7 +547,7 @@ fn build_player(
                 // context current, and the surface is dropped from the same
                 // place — see `video.rs`.
                 match unsafe {
-                    VideoSurface::new(Arc::clone(&player), Arc::clone(gl), {
+                    VideoSurface::new(Arc::clone(&player), Arc::clone(gl), display, {
                         let engine = engine.clone();
                         move || engine.wake()
                     })
@@ -660,6 +663,7 @@ fn run(
     let mut duration: Option<f64> = None;
     let mut watched = false;
     let mut last_save = std::time::Instant::now();
+    let mut decoder_reported = false;
 
     'playback: loop {
         match orders.try_recv() {
@@ -709,6 +713,13 @@ fn run(
             PlayerEvent::Duration(value) => duration = Some(*value),
             PlayerEvent::Position(value) => {
                 position = *value;
+                // Once frames come out the decoder is settled: say which one
+                // it is, so a report shows whether hardware decoding works.
+                if !decoder_reported {
+                    decoder_reported = true;
+                    let decoder = player.hardware_decoder();
+                    tracing::info!("hwdec-current: {}", decoder.as_deref().unwrap_or("unknown"));
+                }
                 if last_save.elapsed() >= SAVE_EVERY {
                     last_save = std::time::Instant::now();
                     save(&engine, &target, position, duration, watched);
