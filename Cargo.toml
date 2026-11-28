@@ -28,8 +28,8 @@ authors = ["Nils Pukropp <contact@narl.io>"]
 opt-level = 2
 
 [workspace.dependencies]
-proton-sdk = { version = "0.12.9" }
-proton-drive-rs = { version = "0.12.9" }
+proton-sdk = { version = "0.12.10" }
+proton-drive-rs = { version = "0.12.10" }
 
 # Internal crates.
 pstr-core = { path = "crates/pstr-core" }
