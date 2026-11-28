@@ -2518,6 +2518,9 @@ impl eframe::App for App {
             self.page = Page::Library;
         }
         self.engine.set_picture_shown(self.page == Page::Player);
+        if let Some(playback) = self.playback.as_mut() {
+            playback.show_picture(self.page == Page::Player);
+        }
         // On screen and moving: a film paused, or playing behind another page,
         // is no reason to keep the screen awake.
         self.inhibitor.set(
