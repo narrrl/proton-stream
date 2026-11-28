@@ -7,6 +7,10 @@
 //! added together: a revision open and the requests it made are not two
 //! requests.
 //!
+//! An API call's event carries the number of times it was sent (`attempts`:
+//! the first send, retries and the replay after a token refresh). Those are
+//! reported beside the calls as transport attempts, for calls that carry it.
+//!
 //! Only fixed facts are kept: the operation, a route with its ids replaced,
 //! the outcome, a count and a total time. No URL, name, token or other
 //! attribute is stored, and anything that does not look like a route is
@@ -28,6 +32,10 @@ pub struct Tally {
     pub ok: u64,
     pub failed: u64,
     pub time: Duration,
+    /// Sends of the calls that reported them.
+    pub sends: u64,
+    /// Calls that did not report their sends.
+    pub unreported: u64,
 }
 
 impl Tally {
@@ -67,6 +75,8 @@ impl Counts {
                 ok: a.ok - b.ok,
                 failed: a.failed - b.failed,
                 time: a.time.saturating_sub(b.time),
+                sends: a.sends - b.sends,
+                unreported: a.unreported - b.unreported,
             }
         }
         Counts {
@@ -80,12 +90,26 @@ impl Counts {
         self.api.values().map(Tally::total).sum()
     }
 
+    /// The transport attempts behind the API calls, or why there is no
+    /// number.
+    pub fn api_attempts(&self) -> String {
+        let sends: u64 = self.api.values().map(|t| t.sends).sum();
+        let unreported: u64 = self.api.values().map(|t| t.unreported).sum();
+        match (unreported, self.api_total()) {
+            (_, 0) => "0".to_owned(),
+            (u, total) if u == total => "unavailable".to_owned(),
+            (0, _) => sends.to_string(),
+            (u, _) => format!("{sends}, and {u} calls that did not say"),
+        }
+    }
+
     /// Lines for a report: API calls by route, most first, then storage
     /// and the operations they belong to.
     pub fn report(&self, indent: &str) -> Vec<String> {
         let mut lines = vec![format!(
-            "{indent}api calls: {}   storage downloads: {}   (transport attempts: unavailable)",
+            "{indent}api calls: {}   transport attempts: {}   storage downloads: {}",
             self.api_total(),
+            self.api_attempts(),
             self.storage.total()
         )];
         let mut routes: Vec<_> = self.api.iter().collect();
@@ -112,6 +136,11 @@ fn line(route: &str, t: &Tally) -> String {
     let failed = match t.failed {
         0 => String::new(),
         n => format!(", {n} failed"),
+    };
+    let resent = t.sends.saturating_sub(t.total() - t.unreported);
+    let failed = match resent {
+        0 => failed,
+        n => format!("{failed}, {n} resent"),
     };
     let mean = t.time.as_secs_f64() * 1000.0 / t.total().max(1) as f64;
     format!("{:>4}  {route}  ({mean:.0} ms mean{failed})", t.total())
@@ -159,6 +188,17 @@ impl Telemetry for RequestCounter {
         match event.outcome {
             Outcome::Success => tally.ok += 1,
             _ => tally.failed += 1,
+        }
+        if event.operation == "http_request" {
+            let sends = event
+                .attributes
+                .iter()
+                .find(|(k, _)| *k == "attempts")
+                .and_then(|(_, v)| v.parse::<u64>().ok());
+            match sends {
+                Some(n) => tally.sends += n,
+                None => tally.unreported += 1,
+            }
         }
         tally.time += event.duration;
     }
@@ -297,10 +337,45 @@ mod tests {
             Tally {
                 ok: 1,
                 failed: 1,
-                time: Duration::from_millis(20)
+                time: Duration::from_millis(20),
+                ..Tally::default()
             }
         );
         assert_eq!(read.operations["open_revision"].total(), 1);
+    }
+
+    #[test]
+    fn sends_are_counted_beside_calls_when_reported() {
+        let counter = RequestCounter::default();
+        let call = |attempts: Option<&str>| {
+            let mut attrs = vec![("endpoint", "drive/volumes")];
+            if let Some(n) = attempts {
+                attrs.push(("attempts", n));
+            }
+            counter.record(&event("http_request", Outcome::Success, &attrs));
+        };
+        assert_eq!(counter.snapshot().api_attempts(), "0");
+        call(None);
+        assert_eq!(counter.snapshot().api_attempts(), "unavailable");
+        call(Some("2"));
+        call(Some("1"));
+        let counts = counter.snapshot();
+        assert_eq!(counts.api_attempts(), "3, and 1 calls that did not say");
+        let report = counts.report("").join("\n");
+        assert!(report.contains("1 resent"), "{report}");
+        let only_reported = counts.since(&Counts {
+            api: [(
+                "drive/volumes".to_owned(),
+                Tally {
+                    ok: 1,
+                    unreported: 1,
+                    ..Tally::default()
+                },
+            )]
+            .into(),
+            ..Counts::default()
+        });
+        assert_eq!(only_reported.api_attempts(), "3");
     }
 
     #[test]

@@ -112,9 +112,11 @@ cargo run -p pstr-cli -- bench --file Frieren --disk-cache       # run twice
 revision, the first byte, the cold seeks, the throughput run and the check. It opens only the
 share that holds the file, so the share-open count is that share's alone. API calls are
 listed by route, with ids replaced by `{id}`, and block downloads from storage are counted
-apart. The counts come from the SDK's telemetry, which reports one event per logical call, so
-retries inside a call are not visible ("transport attempts: unavailable"). The report holds no
-URL, name or share token.
+apart. The counts come from the SDK's telemetry, which reports one event per logical call.
+Since SDK 0.12.10 that event also says how often the call was sent: the first send, retries
+and the replay after a token refresh. The report gives those as transport attempts, and a
+route's line says how many sends were repeats. With an older SDK the attempts read
+"unavailable". The report holds no URL, name or share token.
 
 ```bash
 cargo run -p pstr-cli -- bench --file Frieren --requests
