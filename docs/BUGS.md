@@ -150,6 +150,28 @@ The first hardware run also found four defects in the harness itself and five in
 the release build; they are [B43](#b43--the-acceptance-harness-could-not-run-against-the-shipping-build)
 and [B44](#b44--r8-broke-the-app-under-instrumentation-in-five-places).
 
+### B78 — the next episode began with a public-link handshake
+
+**Symptom.** None reported; found in the same review as B76. Expected: a
+slower start for every episode played more than five minutes after the
+share's last refresh, which is every next episode.
+
+**Cause.** `SessionAges` counted only a refresh as proof that a visitor
+session was alive, and refreshed before any operation once
+`SESSION_FRESH_FOR` (5 minutes) had passed since the last one. The requests
+that played an episode did not count. So opening the next episode, and the
+warm of it near the credits, first ran the link's `info` and SRP `auth` on new
+connections and swapped in a session client with a cold connection pool, which
+the episode still playing then read through too.
+
+**Fix.** A successful operation marks the session fresh as well. A session
+that died anyway still gets a refresh and one retry when its next request
+fails, as before.
+
+**Verified.** `a_successful_operation_keeps_the_session_fresh`,
+`a_failed_refresh_and_a_failed_operation_leave_the_session_stale`, and the
+existing `SessionAges` tests.
+
 ### B77 — the desktop picture could judder, and was decoded for nothing behind other pages
 
 **Symptom.** None reported; found in the same review as B76.
