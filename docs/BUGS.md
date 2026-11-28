@@ -150,6 +150,46 @@ The first hardware run also found four defects in the harness itself and five in
 the release build; they are [B43](#b43--the-acceptance-harness-could-not-run-against-the-shipping-build)
 and [B44](#b44--r8-broke-the-app-under-instrumentation-in-five-places).
 
+### B75 — Android kept working at full rate when nothing changed or nothing was shown
+
+**Symptom.** None reported; found in the same review as B74. Battery and main
+thread time spent while playing, paused or playing audio with the screen off.
+
+**Cause.** Four things.
+
+- The service rebuilt the media session on every 250 ms poll:
+  `setPlaybackState` and `setMetadata` with the poster in three bitmap keys,
+  so SystemUI and the lock screen redrew four times a second.
+- The poll ran at 250 ms from the first play until the service ended, paused
+  or not, and read the whole track list every second: seven synchronous mpv
+  property reads per track, under the lock the UI's transport calls wait on.
+- With no surface (background audio, screen off), mpv went on decoding every
+  frame, and the render thread threw each one away.
+- `surfaceChanged`, which follows every `surfaceCreated` and every resize,
+  attached the surface again, destroying and recreating the EGL surface. A
+  paused picture stayed black after any new surface until playback resumed,
+  because mpv sends no new frame while paused.
+
+Also, a resume set `time-pos` once the file had loaded, so mpv read the head
+of the file and then seeked.
+
+**Fix.**
+
+- The session gets a new playback state only when the status, the actions or
+  the clock's course change (a pause, a seek, a stall); it moves the position
+  on by itself. Metadata goes only when the episode, duration or poster change.
+- The poll runs every second while paused, stopped or ended, and only tells
+  its listeners of a change then; a pause, seek or new file wakes it at once.
+  mpv's change notices for `track-list/count`, `aid` and `sid` bump a counter,
+  and the track list is read only when it moves.
+- Detaching the surface sets `vid=no`, attaching it sets `vid=auto` again,
+  as iOS does.
+- `surfaceChanged` only asks for a redraw; a new surface, and a redraw, draw
+  the current picture even when mpv has no new frame.
+- `start` is set before `loadfile`, as on the desktop and iOS.
+
+**Verified.** `scripts/build-android.sh debug`. Not yet run on a device.
+
 ### B74 — Android and iOS still ran the block read-ahead that B8 turned off
 
 **Symptom.** None reported; found in a source review of playback performance

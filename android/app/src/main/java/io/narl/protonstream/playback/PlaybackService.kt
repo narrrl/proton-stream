@@ -91,6 +91,9 @@ class PlaybackService : Service() {
     /** The episode's artwork, and the source key it was fetched for. */
     private var artwork: Pair<String, Bitmap>? = null
     private val binder = PlaybackBinder()
+    /** What the session was last told, so a poll that changes nothing sends nothing. */
+    private var publishedPlayback: PublishedPlayback? = null
+    private var publishedMetadata: PublishedMetadata? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -347,13 +350,29 @@ class PlaybackService : Service() {
             PlaybackState.ACTION_FAST_FORWARD or PlaybackState.ACTION_REWIND
         if (playing?.hasNext == true) actions = actions or PlaybackState.ACTION_SKIP_TO_NEXT
         if (playing?.hasPrevious == true) actions = actions or PlaybackState.ACTION_SKIP_TO_PREVIOUS
-        mediaSession.setPlaybackState(
-            PlaybackState.Builder()
-                .setActions(actions)
-                .setState(status, (state.position * 1_000).toLong(), if (state.paused) 0f else 1f)
-                .build(),
-        )
-        mediaSession.setMetadata(metadata(state, playing))
+        // The session moves the position on by itself from the last state at
+        // its rate, so it needs a new state only when the status, the actions
+        // or the clock's course change: a pause, a seek, a stall. Sending one
+        // every poll had SystemUI and the lock screen redraw four times a second.
+        val now = SystemClock.elapsedRealtime()
+        val rate = if (status == PlaybackState.STATE_PLAYING && !state.stalled) 1f else 0f
+        val playback = PublishedPlayback(status, actions, rate, state.position, now)
+        if (publishedPlayback?.covers(playback) != true) {
+            publishedPlayback = playback
+            mediaSession.setPlaybackState(
+                PlaybackState.Builder()
+                    .setActions(actions)
+                    .setState(status, (state.position * 1_000).toLong(), rate, now)
+                    .build(),
+            )
+        }
+        // The poster goes into three bitmap keys, which the framework scales
+        // and sends to every controller: only when something in it changed.
+        val metadata = PublishedMetadata(playing, state.duration.toLong(), artwork?.second)
+        if (publishedMetadata != metadata) {
+            publishedMetadata = metadata
+            mediaSession.setMetadata(metadata(state, playing))
+        }
         val shape = NotificationShape(
             paused = state.paused,
             media = playing?.media,
@@ -404,6 +423,8 @@ class PlaybackService : Service() {
         if (!sessionPlayback && !foregroundPlayback) return
         sessionPlayback = false
         notified = null
+        publishedPlayback = null
+        publishedMetadata = null
         artwork = null
         mediaSession.isActive = false
         audioFocus?.let(audioManager::abandonAudioFocusRequest)
@@ -514,3 +535,35 @@ class PlaybackService : Service() {
         private const val ACTION_STOP = "io.narl.protonstream.STOP"
     }
 }
+
+/** A playback state the media session holds, read at [at] on the elapsed-realtime clock. */
+private data class PublishedPlayback(
+    val status: Int,
+    val actions: Long,
+    val rate: Float,
+    val position: Double,
+    val at: Long,
+) {
+    /**
+     * Whether [next] is what the session already shows: the same status,
+     * actions and rate, and a position within [SEEK_TOLERANCE_SECONDS] of where
+     * this one's clock has moved to by now.
+     */
+    fun covers(next: PublishedPlayback): Boolean {
+        if (status != next.status || actions != next.actions || rate != next.rate) return false
+        val expected = position + rate * (next.at - at) / 1_000.0
+        return kotlin.math.abs(next.position - expected) < SEEK_TOLERANCE_SECONDS
+    }
+
+    private companion object {
+        /** Drift from mpv's clock that is not yet a seek worth telling the session. */
+        const val SEEK_TOLERANCE_SECONDS = 1.5
+    }
+}
+
+/** What the session's metadata was built from. The bitmap compares by identity. */
+private data class PublishedMetadata(
+    val playing: NowPlaying?,
+    val durationSeconds: Long,
+    val artwork: Bitmap?,
+)

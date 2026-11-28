@@ -8,6 +8,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -15,6 +16,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
@@ -144,6 +146,10 @@ class NativeMpvHost private constructor(private val nativeHandle: Long) : Libmpv
     private val mutableSleep = MutableStateFlow<SleepTimer?>(null)
     private var sleepJob: Job? = null
     private var poller: Job? = null
+    /** Cuts the poller's wait short, so a pause or seek shows at once when idle. */
+    private val wake = Channel<Unit>(Channel.CONFLATED)
+    /** The native `tracks_version` the track list was last read at. */
+    @Volatile private var tracksReadAt: Double = -1.0
     /** The episode key and load generation the native player currently holds. */
     @Volatile private var currentMedia: String? = null
     @Volatile private var currentGeneration: Double = -1.0
@@ -222,6 +228,10 @@ class NativeMpvHost private constructor(private val nativeHandle: Long) : Libmpv
         withOpenHandle { nativeDetachSurface(it) }
     }
 
+    override fun redrawSurface() {
+        withOpenHandle { nativeRedraw(it) }
+    }
+
     override suspend fun play(
         media: String,
         nativeHandle: ULong,
@@ -281,6 +291,7 @@ class NativeMpvHost private constructor(private val nativeHandle: Long) : Libmpv
                 onPlaybackStarted?.invoke()
                 startPolling()
             }
+            wake.trySend(Unit)
         } finally {
             // Whether the next episode arrived or failed to, the gap the
             // foreground service was holding open is over.
@@ -309,9 +320,13 @@ class NativeMpvHost private constructor(private val nativeHandle: Long) : Libmpv
             mutableState.value.copy(paused = paused).also { state -> mutableState.value = state }
         } ?: return
         onStateChanged?.invoke(next)
+        wake.trySend(Unit)
     }
 
-    fun seek(position: Double) { withOpenHandle { nativeSeek(it, position) } }
+    fun seek(position: Double) {
+        withOpenHandle { nativeSeek(it, position) }
+        wake.trySend(Unit)
+    }
 
     /**
      * Take AniSkip's answer for [media], and plan the chapters again with it.
@@ -397,7 +412,7 @@ class NativeMpvHost private constructor(private val nativeHandle: Long) : Libmpv
         // latter — that contend on the core lock the demuxer holds during a
         // fetch. A poll that blocks there blocks the UI thread with it.
         poller = scope.launch(Dispatchers.Default) {
-            var tick = 0
+            var idle = false
             while (isActive) {
                 val values = withOpenHandle(::nativeState) ?: break
                 if (values.size >= FIELDS) {
@@ -415,10 +430,15 @@ class NativeMpvHost private constructor(private val nativeHandle: Long) : Libmpv
                         seeking = values[SEEKING] != 0.0,
                         cachedUntil = values[CACHED_UNTIL],
                     )
+                    // Nothing moves while paused, stopped or ended, so the
+                    // listeners hear only of a change then, and the loop wakes
+                    // less often. A transport call wakes it at once.
+                    idle = (next.paused || next.ended || next.media == null) && !next.seeking && !next.buffering
+                    val changed = next != mutableState.value
                     mutableState.value = next
                     // The listeners drive the media session and the player UI,
                     // both of which are the main thread's.
-                    withContext(Dispatchers.Main) { onStateChanged?.invoke(next) }
+                    if (changed || !idle) withContext(Dispatchers.Main) { onStateChanged?.invoke(next) }
                     refreshChapters(next)
                     if (values[LOADED] != 0.0 && values.generation() == currentGeneration &&
                         subtitlesCheckedFor != currentGeneration
@@ -426,10 +446,16 @@ class NativeMpvHost private constructor(private val nativeHandle: Long) : Libmpv
                         subtitlesCheckedFor = currentGeneration
                         preferFullSubtitles()
                     }
+                    // The list costs several property reads per track, so it is
+                    // read only when mpv said it, or the pick in it, changed.
+                    val version = values[TRACKS_VERSION]
+                    if (version != tracksReadAt) {
+                        tracksReadAt = version
+                        refreshTracks()
+                    }
                 }
                 withOpenHandle(::nativeTakeError)?.let { mutableProblem.value = it }
-                if (tick++ % 4 == 0) refreshTracks()
-                delay(250)
+                withTimeoutOrNull(if (idle) IDLE_POLL_MS else POLL_MS) { wake.receive() }
             }
         }
     }
@@ -529,6 +555,7 @@ class NativeMpvHost private constructor(private val nativeHandle: Long) : Libmpv
     private external fun nativeDestroy(handle: Long)
     private external fun nativeAttachSurface(handle: Long, surface: Surface)
     private external fun nativeDetachSurface(handle: Long)
+    private external fun nativeRedraw(handle: Long)
     private external fun nativeLoad(
         handle: Long,
         stream: Long,
@@ -567,7 +594,7 @@ class NativeMpvHost private constructor(private val nativeHandle: Long) : Libmpv
 
     companion object {
         /** Fields `nativeState` fills, in the order `pstr_mpv.cpp` writes them. */
-        private const val FIELDS = 15
+        private const val FIELDS = 16
         private const val GENERATION = 6
         private const val WIDTH = 7
         private const val HEIGHT = 8
@@ -577,6 +604,13 @@ class NativeMpvHost private constructor(private val nativeHandle: Long) : Libmpv
         private const val SEEKING = 12
         private const val CACHED_UNTIL = 13
         private const val LOADED = 14
+        private const val TRACKS_VERSION = 15
+
+        /** How often the native state is read while something plays. */
+        private const val POLL_MS = 250L
+
+        /** How often while paused, stopped or ended. */
+        private const val IDLE_POLL_MS = 1_000L
 
         /** How long after a track switch mpv's track list is read again. */
         private const val TRACK_SETTLE_MS = 300L
