@@ -150,6 +150,23 @@ The first hardware run also found four defects in the harness itself and five in
 the release build; they are [B43](#b43--the-acceptance-harness-could-not-run-against-the-shipping-build)
 and [B44](#b44--r8-broke-the-app-under-instrumentation-in-five-places).
 
+### B79 — a loaded file waited for its subtitle files on the desktop
+
+**Symptom.** None reported; found in the same review as B76. Expected: a
+frozen clock and late clicks in the first moments of an episode with subtitle
+files beside it, and a remembered audio track switching audibly.
+
+**Cause.** On `FileLoaded` the player thread waited for every subtitle file
+beside the episode to open, each a round trip, before it restored the
+remembered tracks. No event was read and no command ran meanwhile.
+
+**Fix.** The remembered tracks are restored at once. The subtitle files are
+added as soon as they are open, and the remembered subtitle is restored again
+in case it is one of them.
+
+**Verified.** `cargo clippy -p pstr-app --all-targets`,
+`cargo test -p pstr-app`.
+
 ### B78 — the next episode began with a public-link handshake
 
 **Symptom.** None reported; found in the same review as B76. Expected: a
