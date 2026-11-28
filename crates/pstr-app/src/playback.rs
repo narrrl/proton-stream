@@ -672,6 +672,9 @@ fn run(
         async move { engine.open_sidecars(&target).await }
     }));
     let mut subtitles: Vec<StreamHandle> = Vec::new();
+    // Set once mpv has the file: from then on the sidecars are added as soon
+    // as they are open, rather than holding the file's first moments for them.
+    let mut file_loaded = false;
 
     let mut position = target.resume_at.unwrap_or(0.0);
     let mut duration: Option<f64> = None;
@@ -695,6 +698,25 @@ fn run(
             Err(TryRecvError::Disconnected) => {}
         }
 
+        if file_loaded
+            && sidecars
+                .as_ref()
+                .is_some_and(|opening| opening.is_finished())
+            && let Some(opening) = sidecars.take()
+        {
+            // Finished, so this returns at once.
+            let opened = engine.runtime().block_on(opening).unwrap_or_default();
+            if !opened.is_empty() {
+                subtitles = add_sidecars(&engine, &target, &player, opened);
+                // A remembered subtitle may be one of these, which was not
+                // there to restore when the file loaded.
+                if let Some(show) = target.track_prefs.as_deref() {
+                    restore_tracks(&player, show);
+                }
+                emit_tracks(&engine, id, &player);
+            }
+        }
+
         let Some(event) = player.poll_event(POLL_TIMEOUT) else {
             continue;
         };
@@ -702,10 +724,10 @@ fn run(
         match &event {
             PlayerEvent::FileLoaded => {
                 duration = player.duration();
-                if let Some(opening) = sidecars.take() {
-                    let opened = engine.runtime().block_on(opening).unwrap_or_default();
-                    subtitles = add_sidecars(&engine, &target, &player, opened);
-                }
+                // The sidecars are not waited for: each is a round trip to
+                // open, and waiting held every event and command, and left a
+                // remembered audio track to switch audibly once they came.
+                file_loaded = true;
                 // The first moment there is a track list to read: mpv has
                 // demuxed the file and made its own default selection. Put the
                 // title's own choice over it before the menus are told, so they
