@@ -150,6 +150,138 @@ The first hardware run also found four defects in the harness itself and five in
 the release build; they are [B43](#b43--the-acceptance-harness-could-not-run-against-the-shipping-build)
 and [B44](#b44--r8-broke-the-app-under-instrumentation-in-five-places).
 
+### B79 — a loaded file waited for its subtitle files on the desktop
+
+**Symptom.** None reported; found in the same review as B76. Expected: a
+frozen clock and late clicks in the first moments of an episode with subtitle
+files beside it, and a remembered audio track switching audibly.
+
+**Cause.** On `FileLoaded` the player thread waited for every subtitle file
+beside the episode to open, each a round trip, before it restored the
+remembered tracks. No event was read and no command ran meanwhile.
+
+**Fix.** The remembered tracks are restored at once. The subtitle files are
+added as soon as they are open, and the remembered subtitle is restored again
+in case it is one of them.
+
+**Verified.** `cargo clippy -p pstr-app --all-targets`,
+`cargo test -p pstr-app`.
+
+### B78 — the next episode began with a public-link handshake
+
+**Symptom.** None reported; found in the same review as B76. Expected: a
+slower start for every episode played more than five minutes after the
+share's last refresh, which is every next episode.
+
+**Cause.** `SessionAges` counted only a refresh as proof that a visitor
+session was alive, and refreshed before any operation once
+`SESSION_FRESH_FOR` (5 minutes) had passed since the last one. The requests
+that played an episode did not count. So opening the next episode, and the
+warm of it near the credits, first ran the link's `info` and SRP `auth` on new
+connections and swapped in a session client with a cold connection pool, which
+the episode still playing then read through too.
+
+**Fix.** A successful operation marks the session fresh as well. A session
+that died anyway still gets a refresh and one retry when its next request
+fails, as before.
+
+**Verified.** `a_successful_operation_keeps_the_session_fresh`,
+`a_failed_refresh_and_a_failed_operation_leave_the_session_stale`, and the
+existing `SessionAges` tests.
+
+### B77 — the desktop picture could judder, and was decoded for nothing behind other pages
+
+**Symptom.** None reported; found in the same review as B76.
+
+**Cause.** Three things.
+
+- On Wayland, `Pacer::wait` measured each frame's budget from the end of the
+  last sleep. A sleep always runs long, so the overshoots added up and the
+  60 fps cap ran below 60; a 59.94 fps film lost frames against it, and 120 and
+  144 Hz panels were held at 60.
+- Every position and buffer event asked for a frame of its own while the
+  picture was on screen, beside the frame mpv's new picture asks for. The two
+  landed at different moments, so a frame with no new picture came first, and
+  on Wayland the pacer then held the real one back by up to a frame.
+- Behind another page the picture is not drawn, but mpv's video output waits on
+  every frame it hands over. Each was decoded, waited on and dropped, and the
+  picture caught up with a stutter on return.
+
+**Fix.** The pacer sleeps against a fixed schedule and restarts it after a
+quiet spell; the default cap is 144, still a ceiling rather than a rate.
+Position and buffer events only ask for a frame after 250 ms, which a new
+picture makes unnecessary. Behind another page the video track is turned off
+(`Player::show_video`) and put back on return, so audio plays on and nothing
+is decoded.
+
+**Verified.** `a_steady_run_keeps_its_rate_despite_long_sleeps`, the existing
+pacer tests, `cargo clippy -p pstr-player -p pstr-app --all-targets`. Not yet
+timed against a real film.
+
+### B76 — hardware decoding on Intel and AMD could not hand frames to GL
+
+**Symptom.** None reported; found in the playback performance review on
+2026-11-28. Expected: high CPU and dropped frames on 10-bit HEVC and AV1 on
+Intel and AMD graphics. NVIDIA is not affected.
+
+**Cause.** mpv's render API needs the windowing system's display connection to
+set up VAAPI interop with GL (`mpv/render_gl.h`: "Intel/Linux: EGL is required,
+and also the native display resource needs to be provided"). `VideoRenderer`
+passed only the API type and the GL init parameters, so with
+`hwdec=auto-safe` mpv decoded in software or copied every frame back to
+system memory.
+
+**Fix.** `pstr_player::NativeDisplay` carries the Wayland `wl_display` or the
+Xlib `Display` from eframe's window into the render context as
+`MPV_RENDER_PARAM_WL_DISPLAY` or `X11_DISPLAY`. The player logs
+`hwdec-current` once frames come out, so a report says which decoder ran.
+On X11 eframe usually creates a GLX context, which VAAPI cannot share frames
+with whatever the display, so the gain there is limited to EGL setups.
+
+**Verified.** `cargo clippy -p pstr-player -p pstr-app --all-targets`,
+`cargo test -p pstr-player -p pstr-app`. Not yet checked on Intel or AMD
+hardware; `hwdec-current: vaapi` in the log is the check.
+
+### B75 — Android kept working at full rate when nothing changed or nothing was shown
+
+**Symptom.** None reported; found in the same review as B74. Battery and main
+thread time spent while playing, paused or playing audio with the screen off.
+
+**Cause.** Four things.
+
+- The service rebuilt the media session on every 250 ms poll:
+  `setPlaybackState` and `setMetadata` with the poster in three bitmap keys,
+  so SystemUI and the lock screen redrew four times a second.
+- The poll ran at 250 ms from the first play until the service ended, paused
+  or not, and read the whole track list every second: seven synchronous mpv
+  property reads per track, under the lock the UI's transport calls wait on.
+- With no surface (background audio, screen off), mpv went on decoding every
+  frame, and the render thread threw each one away.
+- `surfaceChanged`, which follows every `surfaceCreated` and every resize,
+  attached the surface again, destroying and recreating the EGL surface. A
+  paused picture stayed black after any new surface until playback resumed,
+  because mpv sends no new frame while paused.
+
+Also, a resume set `time-pos` once the file had loaded, so mpv read the head
+of the file and then seeked.
+
+**Fix.**
+
+- The session gets a new playback state only when the status, the actions or
+  the clock's course change (a pause, a seek, a stall); it moves the position
+  on by itself. Metadata goes only when the episode, duration or poster change.
+- The poll runs every second while paused, stopped or ended, and only tells
+  its listeners of a change then; a pause, seek or new file wakes it at once.
+  mpv's change notices for `track-list/count`, `aid` and `sid` bump a counter,
+  and the track list is read only when it moves.
+- Detaching the surface sets `vid=no`, attaching it sets `vid=auto` again,
+  as iOS does.
+- `surfaceChanged` only asks for a redraw; a new surface, and a redraw, draw
+  the current picture even when mpv has no new frame.
+- `start` is set before `loadfile`, as on the desktop and iOS.
+
+**Verified.** `scripts/build-android.sh debug`. Not yet run on a device.
+
 ### B74 — Android and iOS still ran the block read-ahead that B8 turned off
 
 **Symptom.** None reported; found in a source review of playback performance

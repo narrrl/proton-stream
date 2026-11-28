@@ -226,6 +226,8 @@ pub struct Player {
     /// [`Self::play_from`] set mpv's `start`, which holds for every file
     /// after until it is put back.
     start_set: std::sync::atomic::AtomicBool,
+    /// The video track [`Self::show_video`] turned off, to put back.
+    hidden_video: std::sync::Mutex<Option<String>>,
 }
 
 impl Player {
@@ -316,6 +318,7 @@ impl Player {
             mpv,
             registry,
             start_set: std::sync::atomic::AtomicBool::new(false),
+            hidden_video: std::sync::Mutex::new(None),
         };
         player.observe_playback_properties()?;
         Ok(player)
@@ -474,6 +477,38 @@ impl Player {
 
     pub fn duration(&self) -> Option<f64> {
         self.mpv.get_property("duration").ok()
+    }
+
+    /// Stop decoding video while nothing shows it, and start again.
+    ///
+    /// An embedded picture is drawn only when the window draws its page, and
+    /// mpv's video output waits on every frame it hands over. Behind another
+    /// page nothing takes them: each is decoded, waited on and dropped, and
+    /// the picture catches up with a stutter on return. With the track off,
+    /// audio plays on and nothing is decoded; turning it back on makes mpv
+    /// bring the video to where the audio is.
+    pub fn show_video(&self, shown: bool) -> Result<()> {
+        let mut hidden = self
+            .hidden_video
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if shown {
+            if let Some(track) = hidden.take() {
+                self.mpv.set_property("vid", track)?;
+            }
+        } else if hidden.is_none() {
+            let track: String = self.mpv.get_property("vid")?;
+            if track != "no" {
+                self.mpv.set_property("vid", "no")?;
+                *hidden = Some(track);
+            }
+        }
+        Ok(())
+    }
+
+    /// The hardware decoder in use (`hwdec-current`), `no` for software.
+    pub fn hardware_decoder(&self) -> Option<String> {
+        self.mpv.get_property("hwdec-current").ok()
     }
 
     /// Seek to an absolute position, in seconds.

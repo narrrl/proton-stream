@@ -688,8 +688,10 @@ fun PlayerScreen(
                 SurfaceView(viewContext).apply {
                     holder.addCallback(object : SurfaceHolder.Callback {
                         override fun surfaceCreated(holder: SurfaceHolder) = host.attachSurface(holder.surface)
+                        // Same surface, new size: the renderer reads the size
+                        // every frame, so only a paused picture needs drawing.
                         override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) =
-                            host.attachSurface(holder.surface)
+                            host.redrawSurface()
                         override fun surfaceDestroyed(holder: SurfaceHolder) = host.detachSurface()
                     })
                 }
