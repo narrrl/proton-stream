@@ -34,6 +34,7 @@ use proton_drive_tree_rs::{WalkError, WalkOptions, retry, walk};
 use proton_sdk::config::ProtonClientConfiguration;
 use proton_sdk::error::ProtonError;
 use proton_sdk::ids::{DriveEventId, LinkId, NodeUid, VolumeId};
+use proton_sdk::telemetry::{NoopTelemetry, Telemetry};
 use serde::{Deserialize, Serialize};
 
 use crate::account::Account;
@@ -214,7 +215,7 @@ impl ShareStore {
             ));
         }
         let custom_password = custom_password.filter(|password| !password.is_empty());
-        let client = match open_link(url, custom_password).await {
+        let client = match open_link(url, custom_password, None).await {
             Ok(client) => client,
             // Asked only after a refusal: the link's public flags cost a round
             // trip, and most links open without one.
@@ -417,6 +418,22 @@ impl ShareStore {
 
     /// Open a share: a link as a visitor, a folder through `account`.
     pub async fn open(&self, share: &Share, account: Option<&Account>) -> Result<ShareClient> {
+        self.open_observed(share, account, None).await
+    }
+
+    /// [`open`](Self::open), reporting every request the share's client
+    /// makes to `telemetry`, from a link's handshake on.
+    ///
+    /// For a folder of the account the sink goes on the account's Drive
+    /// client, which its clones share, so it then sees every request the
+    /// account makes. That suits a process that opens one share to measure
+    /// it, like `pstr bench --requests`, and nothing else.
+    pub async fn open_observed(
+        &self,
+        share: &Share,
+        account: Option<&Account>,
+        telemetry: Option<Arc<dyn Telemetry>>,
+    ) -> Result<ShareClient> {
         if let Some(folder) = &share.folder {
             let account = account.ok_or_else(|| {
                 Error::SignedOut(format!(
@@ -424,13 +441,17 @@ impl ShareStore {
                     share.name
                 ))
             })?;
+            let mut client = account.drive().clone();
+            if let Some(telemetry) = telemetry {
+                client = client.with_telemetry(telemetry);
+            }
             return Ok(ShareClient::Account {
-                client: account.drive().clone(),
+                client,
                 root: folder.uid(),
             });
         }
         let secrets = self.load_secrets(&share.id)?;
-        open_link(&secrets.url, secrets.custom_password.as_deref()).await
+        open_link(&secrets.url, secrets.custom_password.as_deref(), telemetry).await
     }
 
     fn store_secrets(&self, id: &str, secrets: &ShareSecrets) -> Result<()> {
@@ -451,13 +472,23 @@ impl ShareStore {
 }
 
 /// Open a public link as a visitor.
-async fn open_link(url: &str, custom_password: Option<&str>) -> Result<ShareClient> {
-    let client = ProtonDrivePublicLinkClient::open(client_configuration(), url, custom_password)
-        .await?
-        // The SDK default is sized for a background sync daemon. A player that
-        // seeks wants more blocks in flight; at 4 MiB each this is a 192 MiB
-        // ceiling, which is unremarkable for a desktop app.
-        .with_max_inflight_blocks(48);
+async fn open_link(
+    url: &str,
+    custom_password: Option<&str>,
+    telemetry: Option<Arc<dyn Telemetry>>,
+) -> Result<ShareClient> {
+    let telemetry = telemetry.unwrap_or_else(NoopTelemetry::shared);
+    let client = ProtonDrivePublicLinkClient::open_with_telemetry(
+        client_configuration(),
+        url,
+        custom_password,
+        telemetry,
+    )
+    .await?
+    // The SDK default is sized for a background sync daemon. A player that
+    // seeks wants more blocks in flight; at 4 MiB each this is a 192 MiB
+    // ceiling, which is unremarkable for a desktop app.
+    .with_max_inflight_blocks(48);
     Ok(ShareClient::PublicLink(Box::new(client)))
 }
 
@@ -712,6 +743,18 @@ impl SharedLibrary {
             })
             .map(|(id, client)| (id.clone(), client.clone()))
             .collect()
+    }
+
+    /// A library of one share that is already open, for a caller that
+    /// measures it alone.
+    pub fn single(share_id: String, client: ShareClient) -> Self {
+        let sessions = SessionAges::default();
+        sessions.mark(&share_id);
+        Self {
+            clients: BTreeMap::from([(share_id, client)]),
+            sessions,
+            watch: Default::default(),
+        }
     }
 
     /// The client for one share.

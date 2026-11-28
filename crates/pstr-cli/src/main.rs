@@ -5,6 +5,8 @@
 //! product; this is the thing that tells you *which layer* is broken when it
 //! misbehaves.
 
+mod requests;
+
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use proton_sdk::ids::{LinkId, NodeUid, VolumeId};
@@ -172,6 +174,10 @@ enum Command {
         /// Cross-check a mid-file read against the SDK's own range download.
         #[arg(long)]
         verify: bool,
+        /// Count the Drive requests each step makes, by route. Opens only
+        /// the file's share, so nothing else adds to the count.
+        #[arg(long)]
+        requests: bool,
     },
     /// Play a catalogued file in an mpv window.
     Play {
@@ -540,6 +546,7 @@ async fn run(runtime: std::sync::Arc<tokio::runtime::Runtime>) -> Result<()> {
             disk_cache,
             throughput_mib,
             verify,
+            requests,
         } => {
             bench(
                 &dirs,
@@ -552,6 +559,7 @@ async fn run(runtime: std::sync::Arc<tokio::runtime::Runtime>) -> Result<()> {
                     disk_cache,
                     throughput_mib,
                     verify,
+                    requests,
                 },
             )
             .await?;
@@ -821,6 +829,7 @@ struct BenchArgs {
     disk_cache: bool,
     throughput_mib: u64,
     verify: bool,
+    requests: bool,
 }
 
 const MIB: u64 = 1024 * 1024;
@@ -841,6 +850,9 @@ struct Opened {
     /// How long the cold open took: link details, the ancestor-key unlock, the
     /// revision listing. Everything before the first byte.
     open_ms: f64,
+    /// With a request counter: what opening the share itself cost, before the
+    /// revision was opened.
+    share_open: Option<(f64, requests::Counts)>,
 }
 
 /// Resolve a name fragment to a catalogued file and open a stream on it.
@@ -850,6 +862,7 @@ async fn open_target(
     file: &str,
     share: Option<&str>,
     config: StreamConfig,
+    counter: Option<&std::sync::Arc<requests::RequestCounter>>,
 ) -> Result<Opened> {
     let catalog = Catalog::open(&dirs.catalog_db()).context("open catalog")?;
     let files = match share {
@@ -871,12 +884,34 @@ async fn open_target(
     let account = AccountStore::new(pstr_core::keyring_secrets())
         .resume()
         .context("resume the account")?;
-    let (library, failures) = SharedLibrary::open_all(store, account.as_ref())
-        .await
-        .context("open shares")?;
-    for (share, error) in &failures {
-        eprintln!("[warn] share {} did not open: {error}", share.id);
-    }
+    let mut share_open = None;
+    let library = match counter {
+        // Only the file's share, so the count is that share's alone.
+        Some(counter) => {
+            let share = store
+                .list()?
+                .into_iter()
+                .find(|share| share.id == target.share_id)
+                .ok_or_else(|| anyhow::anyhow!("share {} is not configured", target.share_id))?;
+            let started = std::time::Instant::now();
+            let sink: std::sync::Arc<dyn proton_sdk::telemetry::Telemetry> = counter.clone();
+            let client = store
+                .open_observed(&share, account.as_ref(), Some(sink))
+                .await
+                .context("open the share")?;
+            share_open = Some((started.elapsed().as_secs_f64() * 1000.0, counter.snapshot()));
+            SharedLibrary::single(share.id, client)
+        }
+        None => {
+            let (library, failures) = SharedLibrary::open_all(store, account.as_ref())
+                .await
+                .context("open shares")?;
+            for (share, error) in &failures {
+                eprintln!("[warn] share {} did not open: {error}", share.id);
+            }
+            library
+        }
+    };
 
     let library = std::sync::Arc::new(library);
     let opener = std::sync::Arc::new(LibraryOpener::new(std::sync::Arc::clone(&library)));
@@ -899,6 +934,7 @@ async fn open_target(
         uid,
         stream,
         open_ms,
+        share_open,
     })
 }
 
@@ -922,7 +958,18 @@ fn stream_config(
 async fn bench(dirs: &AppDirs, store: &ShareStore, args: BenchArgs) -> Result<()> {
     let config = stream_config(dirs, args.readahead, args.ring_mib, args.disk_cache);
     // 1. Cold open.
-    let opened = open_target(dirs, store, &args.file, args.share.as_deref(), config).await?;
+    let counter = args
+        .requests
+        .then(|| std::sync::Arc::new(requests::RequestCounter::default()));
+    let opened = open_target(
+        dirs,
+        store,
+        &args.file,
+        args.share.as_deref(),
+        config,
+        counter.as_ref(),
+    )
+    .await?;
     let Opened {
         library,
         source,
@@ -930,8 +977,26 @@ async fn bench(dirs: &AppDirs, store: &ShareStore, args: BenchArgs) -> Result<()
         stream,
         open_ms,
         share_id,
+        share_open,
         ..
     } = opened;
+    // What each step cost in requests, printed together at the end so the
+    // timings above read as they always have.
+    let mut phases: Vec<(&str, requests::Counts)> = Vec::new();
+    let mut last = requests::Counts::default();
+    if let Some((ms, counts)) = &share_open {
+        println!("share:  {ms:.0} ms to open the share");
+        phases.push(("share open", counts.clone()));
+        last = counts.clone();
+    }
+    let mut mark = |phase: &'static str, phases: &mut Vec<(&str, requests::Counts)>| {
+        if let Some(counter) = &counter {
+            let now = counter.snapshot();
+            phases.push((phase, now.since(&last)));
+            last = now;
+        }
+    };
+    mark("revision open", &mut phases);
 
     let size = stream.size();
     println!(
@@ -953,6 +1018,7 @@ async fn bench(dirs: &AppDirs, store: &ShareStore, args: BenchArgs) -> Result<()
         started.elapsed().as_secs_f64() * 1000.0,
         head.len()
     );
+    mark("first byte", &mut phases);
 
     // 3. Cold seeks. Distinct fractions of the file, so each lands in a block
     //    nothing has touched — this is the seek-bar drag.
@@ -967,6 +1033,7 @@ async fn bench(dirs: &AppDirs, store: &ShareStore, args: BenchArgs) -> Result<()
         println!("  {percent:>3}%  {ms:>7.0} ms  {} bytes", bytes.len());
     }
     println!("  worst {worst:.0} ms");
+    mark("cold seeks", &mut phases);
 
     // 4. Sustained sequential throughput, in player-sized reads. Started past
     //    everything the seeks warmed.
@@ -991,6 +1058,7 @@ async fn bench(dirs: &AppDirs, store: &ShareStore, args: BenchArgs) -> Result<()
         read as f64 / MIB as f64 / seconds,
         read as f64 / MIB as f64
     );
+    mark("throughput", &mut phases);
 
     // 5. What it cost to hold.
     let stats = stream.stats();
@@ -1040,6 +1108,20 @@ async fn bench(dirs: &AppDirs, store: &ShareStore, args: BenchArgs) -> Result<()
             actual.len()
         );
         println!("verify: {length} bytes at {offset} match the SDK's range download");
+        mark("verify", &mut phases);
+    }
+
+    if counter.is_some() {
+        // Read-ahead runs on past each step, so a step's count can include
+        // blocks the next one asked for. Run with `--readahead 0` to see
+        // demand reads alone.
+        println!("requests (read-ahead {}):", args.readahead);
+        for (phase, counts) in &phases {
+            println!("  {phase}:");
+            for line in counts.report("    ") {
+                println!("{line}");
+            }
+        }
     }
 
     Ok(())
@@ -1091,7 +1173,7 @@ async fn play(
     args: PlayArgs,
 ) -> Result<()> {
     let config = stream_config(dirs, args.readahead, args.ring_mib, args.disk_cache);
-    let opened = open_target(dirs, store, &args.file, args.share.as_deref(), config).await?;
+    let opened = open_target(dirs, store, &args.file, args.share.as_deref(), config, None).await?;
 
     let size = opened.stream.size();
     if size == 0 {
