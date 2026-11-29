@@ -101,6 +101,18 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="2.6.0" date="2026-11-29">
+      <description>
+        <p>Smoother, faster playback.</p>
+        <ul>
+          <li>Episodes start sooner. The player no longer prefetches blocks that compete with the first frame, and each block downloads faster.</li>
+          <li>A share stays signed in while its requests work, so the next episode starts without signing in to the share again.</li>
+          <li>A loaded episode no longer waits for its subtitle files before it plays.</li>
+          <li>On desktop, hardware decoding on Intel and AMD can hand frames straight to the GPU, the picture runs at a steadier rate up to 144 frames per second, and no video is decoded while another page is open.</li>
+          <li>On Android, the app does much less work while paused or in the background, and a paused picture is drawn again after rotating.</li>
+        </ul>
+      </description>
+    </release>
     <release version="2.5.1" date="2026-11-25">
       <description>
         <p>Fixes for copied episodes and player error messages.</p>
