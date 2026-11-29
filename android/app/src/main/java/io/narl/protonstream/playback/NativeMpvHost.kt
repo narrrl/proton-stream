@@ -19,7 +19,10 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import java.util.concurrent.locks.ReentrantLock
+import java.util.concurrent.locks.ReentrantReadWriteLock
+import kotlin.concurrent.read
 import kotlin.concurrent.withLock
+import kotlin.concurrent.write
 import uniffi.pstr_android.ChapterPlan
 import uniffi.pstr_android.ChapterRecord
 import uniffi.pstr_android.SkipRangeRecord
@@ -137,6 +140,18 @@ data class MpvTrack(
 /** Process-local owner of the libmpv core. PlaybackService owns its lifetime. */
 class NativeMpvHost private constructor(private val nativeHandle: Long) : LibmpvHost, AutoCloseable {
     private val lifecycle = ReentrantLock()
+
+    /**
+     * Held shared by the poller's reads, exclusively by destruction.
+     *
+     * The poller's reads (`nativeState`, `nativeTracks`, `nativeChapters`)
+     * are synchronous property gets that wait on mpv's core lock while the
+     * demuxer fetches a block. Under [lifecycle] they made every pause, seek
+     * and volume step from the UI wait behind that fetch. They only read, and
+     * the native side guards its own state, so they need no more than a
+     * promise that the Player is not destroyed under them: this lock.
+     */
+    private val teardown = ReentrantReadWriteLock()
     @Volatile private var closed = false
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val mutableState = MutableStateFlow(MpvPlaybackState())
@@ -429,7 +444,7 @@ class NativeMpvHost private constructor(private val nativeHandle: Long) : Libmpv
         poller = scope.launch(Dispatchers.Default) {
             var idle = false
             while (isActive) {
-                val values = withOpenHandle(::nativeState) ?: break
+                val values = readOpenHandle(::nativeState) ?: break
                 if (values.size >= FIELDS) {
                     val next = MpvPlaybackState(
                         values[0], values[1], values[2],
@@ -488,7 +503,7 @@ class NativeMpvHost private constructor(private val nativeHandle: Long) : Libmpv
         val wanted = state.duration to generation.toRawBits()
         if (plannedFor == wanted) return
         runCatching {
-            val encoded = withOpenHandle(::nativeChapters) ?: return
+            val encoded = readOpenHandle(::nativeChapters) ?: return
             val values = JSONArray(encoded)
             List(values.length()) { index ->
                 values.getJSONObject(index).run {
@@ -524,7 +539,7 @@ class NativeMpvHost private constructor(private val nativeHandle: Long) : Libmpv
 
     private fun refreshTracks() {
         runCatching {
-            val encoded = withOpenHandle(::nativeTracks) ?: return
+            val encoded = readOpenHandle(::nativeTracks) ?: return
             val values = JSONArray(encoded)
             List(values.length()) { index ->
                 values.getJSONObject(index).run {
@@ -560,11 +575,25 @@ class NativeMpvHost private constructor(private val nativeHandle: Long) : Libmpv
         //
         // Terminating the core closes the open file, and closing it releases the
         // stream — after mpv's last read rather than during it.
-        Thread({ lifecycle.withLock { nativeDestroy(nativeHandle) } }, "pstr-mpv-teardown").start()
+        Thread({
+            lifecycle.withLock { teardown.write { nativeDestroy(nativeHandle) } }
+        }, "pstr-mpv-teardown").start()
     }
 
     /** Serializes destruction against every JNI use of the raw Player pointer. */
     private inline fun <T> withOpenHandle(block: (Long) -> T): T? = lifecycle.withLock {
+        if (closed) null else block(nativeHandle)
+    }
+
+    /**
+     * A read-only native call that does not wait for [lifecycle].
+     *
+     * Only for calls that change nothing, Kotlin-side or native. [closed] is
+     * checked under the shared [teardown] lock, which destruction takes
+     * exclusively after setting it, so a reader either sees it set or holds
+     * the Player alive until it returns.
+     */
+    private inline fun <T> readOpenHandle(block: (Long) -> T): T? = teardown.read {
         if (closed) null else block(nativeHandle)
     }
 
