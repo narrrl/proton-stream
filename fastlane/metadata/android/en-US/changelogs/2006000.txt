@@ -1,0 +1,6 @@
+Smoother, faster playback.
+
+- Episodes start sooner: no more block prefetch competing with the first frame, and faster block downloads.
+- A share stays signed in while it works, so the next episode starts without a new login.
+- Android: less battery use while paused or in the background, and the paused picture comes back after rotating.
+- Desktop: hardware decoding can hand frames straight to the GPU, and the picture runs at a steadier rate.

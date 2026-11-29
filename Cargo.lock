@@ -5236,9 +5236,9 @@ dependencies = [
 
 [[package]]
 name = "proton-drive-rs"
-version = "0.12.10"
+version = "0.12.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0558015f601a266b8c9f66acf1c9dc3b1d9e2b06dbc9f2142fb70523465db61f"
+checksum = "565678cfddb76b2277f7db27ac1eec4c301d3a8d010de460d9fd583de49cf9f4"
 dependencies = [
  "async-trait",
  "base64 0.23.0",
@@ -5279,9 +5279,9 @@ dependencies = [
 
 [[package]]
 name = "proton-media-rs"
-version = "0.2.0"
+version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7fddf61ea720071805ece42a0040899db90c4696cd016fe5227dc9c981733d0a"
+checksum = "88843c71f2f24580a4d2b35d0398a3e0dec6419bc1ea370b30e4baf90631add0"
 dependencies = [
  "async-trait",
  "futures",
@@ -5296,9 +5296,9 @@ dependencies = [
 
 [[package]]
 name = "proton-sdk"
-version = "0.12.10"
+version = "0.12.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8e87666bc657dc72dcc891370ab5588792fc856905704838f62c7f2a9c622764"
+checksum = "7e4675eca8fbbedd4e2dc9e67d69eeef1d2bba593503783d98f9f2725a8669e8"
 dependencies = [
  "aes-gcm 0.11.0",
  "async-trait",
@@ -5330,7 +5330,7 @@ dependencies = [
 
 [[package]]
 name = "pstr-android"
-version = "2.5.1"
+version = "2.6.0"
 dependencies = [
  "android_logger",
  "futures",
@@ -5350,7 +5350,7 @@ dependencies = [
 
 [[package]]
 name = "pstr-app"
-version = "2.5.1"
+version = "2.6.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -5384,7 +5384,7 @@ dependencies = [
 
 [[package]]
 name = "pstr-cli"
-version = "2.5.1"
+version = "2.6.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -5403,7 +5403,7 @@ dependencies = [
 
 [[package]]
 name = "pstr-core"
-version = "2.5.1"
+version = "2.6.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -5429,7 +5429,7 @@ dependencies = [
 
 [[package]]
 name = "pstr-meta"
-version = "2.5.1"
+version = "2.6.0"
 dependencies = [
  "pstr-core",
  "reqwest",
@@ -5442,7 +5442,7 @@ dependencies = [
 
 [[package]]
 name = "pstr-player"
-version = "2.5.1"
+version = "2.6.0"
 dependencies = [
  "async-trait",
  "libloading",
@@ -5457,7 +5457,7 @@ dependencies = [
 
 [[package]]
 name = "pstr-stream"
-version = "2.5.1"
+version = "2.6.0"
 dependencies = [
  "async-trait",
  "futures",
