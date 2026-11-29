@@ -5,6 +5,7 @@
 #include <android/native_window.h>
 #include <android/native_window_jni.h>
 #include <jni.h>
+#include <sys/system_properties.h>
 #include <mpv/client.h>
 #include <mpv/render_gl.h>
 #include <mpv/stream_cb.h>
@@ -18,6 +19,7 @@ extern "C" {
 #include <charconv>
 #include <chrono>
 #include <condition_variable>
+#include <cstdio>
 #include <cstring>
 #include <cstdint>
 #include <memory>
@@ -33,17 +35,22 @@ namespace {
 
 constexpr const char *kProtocol = "pstr";
 /// mpv's `hwdec` when hardware decoding is on. Why this value: `Player()`.
-constexpr const char *kHardwareDecoding = "auto-copy-safe";
-/// The codecs mpv may hand to that decoder: mpv's default list without `av1`.
+constexpr const char *kHardwareDecoding = "mediacodec,mediacodec-copy";
+
+#ifdef PSTR_DEBUG_KNOBS
+/// A debug build's mpv option override, from `debug.pstr.mpv.<name>`.
 ///
-/// AV1 through MediaCodec's copy path leaks. On a Pixel 6, 4K AV1 with
-/// `c2.google.av1.decoder` in ByteBuffer mode loses one frame-sized buffer per
-/// frame below any process (about 250 MB/s at 24 fps). Within 20 seconds the
-/// phone is out of memory, the system server dies and the phone restarts.
-/// The same file decodes in software (dav1d) at a flat footprint, and without
-/// the green line the copy path draws along the bottom edge.
-/// mpv-android tracks the same leak as issue 1213. See `docs/BUGS.md` B80.
-constexpr const char *kHardwareCodecs = "h264,vc1,hevc,vp8,vp9,prores,prores_raw,ffv1,dpx,apv";
+/// Set with `adb shell setprop debug.pstr.mpv.hwdec mediacodec` and read when
+/// the player is created, so a decoder or buffer experiment on a phone needs
+/// no rebuild. Empty when unset. Release builds have none of this.
+std::string debug_knob(const char *name) {
+    char key[96];
+    std::snprintf(key, sizeof key, "debug.pstr.mpv.%s", name);
+    char value[PROP_VALUE_MAX] = {};
+    __system_property_get(key, value);
+    return value;
+}
+#endif
 
 struct StreamCookie {
     uint64_t handle;
@@ -247,16 +254,16 @@ class Player {
         option("force-window", "no");
         option("video-timing-offset", "0");
         // The default; `load` sets it per file from the viewer's setting.
-        // `-copy-safe`, not `-safe`. The direct MediaCodec decoders render into
-        // an `ANativeWindow` the decoder is handed at init, and this player has
-        // none to give: the picture goes through `vo_libmpv` and an EGL pbuffer,
-        // and the SurfaceView — when there is one at all — attaches later than
-        // the load. `auto-safe` picks them anyway and every file opens with
-        // `hevc_mediacodec: Both surface and native_window are NULL` before
-        // falling back. The copy variants decode in hardware and hand back
-        // ordinary frames, which is what this render path can actually use.
+        // Zero-copy first. `mediacodec` needs no window of ours: mpv's
+        // `aimagereader` interop, loaded with the render context, gives the
+        // decoder the Surface of its own AImageReader and samples each frame as
+        // an EGLImage. No frame crosses the CPU, so 4K stays cheap, and the
+        // picture keeps working with no SurfaceView (background audio).
+        // `mediacodec-copy` is the fallback for a device whose interop fails to
+        // load. All codecs, AV1 included: `guard_av1_copy` keeps AV1 off the
+        // copy path, which leaks (B80).
         option("hwdec", kHardwareDecoding);
-        option("hwdec-codecs", kHardwareCodecs);
+        option("hwdec-codecs", "all");
         // A box that cannot keep up must drop frames, not slow the picture:
         // with the default (`vo` only) a late decoder falls further behind
         // the audio and the video plays in slow motion beside it.
@@ -266,6 +273,11 @@ class Player {
         option("demuxer-readahead-secs", "30");
         option("demuxer-max-bytes", "50331648");
         option("audio-focus", "no"); // Android AudioManager owns focus.
+        const char *log_level = "warn";
+#ifdef PSTR_DEBUG_KNOBS
+        apply_debug_knobs();
+        if (!debug_log_level_.empty()) log_level = debug_log_level_.c_str();
+#endif
         if (mpv_stream_cb_add_ro(mpv_, kProtocol, nullptr, stream_open) < 0 ||
             mpv_initialize(mpv_) < 0) {
             mpv_terminate_destroy(mpv_);
@@ -287,11 +299,13 @@ class Player {
         observe("track-list/count", 11, MPV_FORMAT_NONE);
         observe("aid", 12, MPV_FORMAT_NONE);
         observe("sid", 13, MPV_FORMAT_NONE);
+        // Which decoder the open file got. Logged, not shown: see `log_decoder`.
+        observe("hwdec-current", kDecoderChanged, MPV_FORMAT_NONE);
         // Errors mpv reports about the file itself, rather than about the
         // request that opened it. Without these a failed demux is silent.
         // Warnings too, for logcat: what mpv complained about is the first thing
         // a playback report needs, and the viewer only ever sees one line.
-        mpv_request_log_messages(mpv_, "warn");
+        mpv_request_log_messages(mpv_, log_level);
         events_ = std::thread([this] { event_loop(); });
         renderer_ = std::thread([this] { render_loop(); });
     }
@@ -380,7 +394,11 @@ class Player {
         if (!mpv_) return false;
         // Per file, before `loadfile`: a device whose decoder shows green
         // frames is fixed from the next episode without restarting the core.
-        set_string("hwdec", hardware_decoding ? kHardwareDecoding : "no");
+        std::string hwdec = hardware_decoding ? kHardwareDecoding : "no";
+#ifdef PSTR_DEBUG_KNOBS
+        if (!debug_hwdec_.empty()) hwdec = debug_hwdec_;
+#endif
+        set_string("hwdec", hwdec);
         // No wait for a render context. It is created with the render thread and
         // needs no window, and a load that cannot get one plays audio anyway —
         // waiting for a surface here is what made background playback fail after
@@ -552,6 +570,107 @@ class Player {
     }
 
   private:
+    static constexpr uint64_t kDecoderChanged = 14;
+
+#ifdef PSTR_DEBUG_KNOBS
+    /// Debug builds only: mpv options from `debug.pstr.mpv.*` system properties.
+    ///
+    /// Named keys for the options that come up in every playback report, and
+    /// `debug.pstr.mpv.extra` as `name=value,name=value` for anything else.
+    /// `debug.pstr.mpv.log` is the level mpv's log reaches logcat at (`v`,
+    /// `debug`), and `debug.pstr.mpv.stats` set to anything logs drops and the
+    /// cache every ten seconds.
+    void apply_debug_knobs() {
+        for (const char *name : {"hwdec", "hwdec-codecs", "gpu-hwdec-interop", "demuxer-max-bytes",
+                                 "demuxer-max-back-bytes", "vd-lavc-threads", "video-sync"}) {
+            const std::string value = debug_knob(name);
+            if (value.empty()) continue;
+            option(name, value.c_str());
+            __android_log_print(ANDROID_LOG_INFO, "pstr-mpv", "debug knob %s=%s", name, value.c_str());
+        }
+        debug_hwdec_ = debug_knob("hwdec");
+        debug_log_level_ = debug_knob("log");
+        debug_stats_ = !debug_knob("stats").empty();
+        const std::string extra = debug_knob("extra");
+        size_t start = 0;
+        while (start < extra.size()) {
+            size_t end = extra.find(',', start);
+            if (end == std::string::npos) end = extra.size();
+            const std::string pair = extra.substr(start, end - start);
+            const size_t equals = pair.find('=');
+            if (equals != std::string::npos) {
+                const std::string name = pair.substr(0, equals), value = pair.substr(equals + 1);
+                option(name.c_str(), value.c_str());
+                __android_log_print(ANDROID_LOG_INFO, "pstr-mpv", "debug knob %s=%s", name.c_str(), value.c_str());
+            }
+            start = end + 1;
+        }
+    }
+
+    /// Drops and cache, every ten seconds while a file is open.
+    void log_stats() {
+        const auto now = std::chrono::steady_clock::now();
+        if (now - last_stats_ < std::chrono::seconds(10)) return;
+        last_stats_ = now;
+        int64_t frame_drops = 0, decoder_drops = 0, buffering = 0;
+        double cached = 0;
+        if (mpv_get_property(mpv_, "frame-drop-count", MPV_FORMAT_INT64, &frame_drops) < 0) return;
+        mpv_get_property(mpv_, "decoder-frame-drop-count", MPV_FORMAT_INT64, &decoder_drops);
+        mpv_get_property(mpv_, "demuxer-cache-duration", MPV_FORMAT_DOUBLE, &cached);
+        mpv_get_property(mpv_, "cache-buffering-state", MPV_FORMAT_INT64, &buffering);
+        __android_log_print(ANDROID_LOG_INFO, "pstr-mpv",
+                            "stats: vo drops %lld, decoder drops %lld, cache %.1f s, buffering %lld%%",
+                            static_cast<long long>(frame_drops), static_cast<long long>(decoder_drops), cached,
+                            static_cast<long long>(buffering));
+    }
+
+    std::string debug_hwdec_;
+    std::string debug_log_level_;
+    bool debug_stats_ = false;
+    std::chrono::steady_clock::time_point last_stats_{};
+#endif
+
+    std::string get_string(const char *name) {
+        char *value = mpv_get_property_string(mpv_, name);
+        if (!value) return {};
+        std::string out(value);
+        mpv_free(value);
+        return out;
+    }
+
+    /// One line per decoder choice, in release builds too.
+    ///
+    /// Which decoder a file got, and in which mode, is the first thing a
+    /// playback report needs, and mpv logs it only at verbose level. B80 took a
+    /// phone restart to find because no line said `mediacodec-copy`.
+    void log_decoder() {
+        const std::string codec = get_string("video-codec");
+        if (codec.empty()) return;
+        const std::string hwdec = get_string("hwdec-current");
+        std::string format = get_string("video-params/hw-pixelformat");
+        if (format.empty()) format = get_string("video-params/pixelformat");
+        __android_log_print(ANDROID_LOG_INFO, "pstr-mpv", "video: %s %sx%s %s, decoder %s", codec.c_str(),
+                            get_string("video-params/w").c_str(), get_string("video-params/h").c_str(),
+                            format.c_str(), hwdec.empty() || hwdec == "no" ? "software" : hwdec.c_str());
+        guard_av1_copy(hwdec);
+    }
+
+    /// AV1 never decodes through MediaCodec's copy path: software instead.
+    ///
+    /// On a Pixel 6, 4K AV1 with `c2.google.av1.decoder` in copy mode
+    /// (ByteBuffer output) loses one frame-sized buffer per frame below any
+    /// process, about 250 MB/s at 24 fps. Within 20 seconds the phone is out of
+    /// memory, the system server dies and the phone restarts, and the copy
+    /// path also draws a green line along the bottom edge. mpv-android tracks
+    /// the same leak as issue 1213. Zero-copy decoding of the same file has a
+    /// flat footprint, so the copy path is only reached on a device whose
+    /// zero-copy interop failed; dav1d plays the file there. See B80.
+    void guard_av1_copy(const std::string &hwdec) {
+        if (hwdec != "mediacodec-copy" || get_string("video-format") != "av1") return;
+        __android_log_print(ANDROID_LOG_WARN, "pstr-mpv", "AV1 on the MediaCodec copy path leaks (B80), decoding in software");
+        mpv_set_property_string(mpv_, "hwdec", "no");
+    }
+
     void attach_subtitle(const Subtitle &subtitle) {
         bool showing = false;
         if (char *sid = mpv_get_property_string(mpv_, "sid")) {
@@ -676,6 +795,9 @@ class Player {
     void event_loop() {
         while (running_.load()) {
             mpv_event *event = mpv_wait_event(mpv_, 0.25);
+#ifdef PSTR_DEBUG_KNOBS
+            if (debug_stats_) log_stats();
+#endif
             if (event->event_id == MPV_EVENT_NONE) continue;
             if (event->event_id == MPV_EVENT_SHUTDOWN) break;
             if (event->event_id == MPV_EVENT_FILE_LOADED) {
@@ -714,6 +836,8 @@ class Player {
                 state_.seeking = false;
             } else if (event->event_id == MPV_EVENT_LOG_MESSAGE) {
                 record_log(*static_cast<mpv_event_log_message *>(event->data));
+            } else if (event->event_id == MPV_EVENT_PROPERTY_CHANGE && event->reply_userdata == kDecoderChanged) {
+                log_decoder();
             } else if (event->event_id == MPV_EVENT_PROPERTY_CHANGE) {
                 update_property(*static_cast<mpv_event_property *>(event->data));
             }
@@ -740,7 +864,11 @@ class Player {
     /// episode without them.
     void record_log(const mpv_event_log_message &message) {
         if (!message.text) return;
-        __android_log_print(message.log_level <= MPV_LOG_LEVEL_ERROR ? ANDROID_LOG_ERROR : ANDROID_LOG_WARN,
+        const int priority = message.log_level <= MPV_LOG_LEVEL_ERROR  ? ANDROID_LOG_ERROR
+                             : message.log_level <= MPV_LOG_LEVEL_WARN ? ANDROID_LOG_WARN
+                             : message.log_level <= MPV_LOG_LEVEL_INFO ? ANDROID_LOG_INFO
+                                                                       : ANDROID_LOG_DEBUG;
+        __android_log_print(priority,
                             "pstr-mpv", "%s: %s", message.prefix ? message.prefix : "", message.text);
         if (message.log_level > MPV_LOG_LEVEL_ERROR) return;
         if (message.prefix && !std::strncmp(message.prefix, "ffmpeg", 6)) return;

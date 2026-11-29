@@ -21,6 +21,9 @@ set_target_properties(avcodec PROPERTIES
 
 target_compile_features(pstr_mpv PRIVATE cxx_std_20)
 target_compile_options(pstr_mpv PRIVATE -Wall -Wextra -Werror)
+# Debug builds read mpv option overrides from `debug.pstr.mpv.*` system
+# properties (`adb shell setprop`), for decoder experiments without a rebuild.
+target_compile_definitions(pstr_mpv PRIVATE $<$<CONFIG:Debug>:PSTR_DEBUG_KNOBS>)
 target_include_directories(pstr_mpv PRIVATE "${PSTR_MPV_ROOT}/include")
 # Link by soname rather than by absolute build path. Both libraries are
 # packaged into the same ABI directory in the APK.

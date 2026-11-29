@@ -150,37 +150,6 @@ The first hardware run also found four defects in the harness itself and five in
 the release build; they are [B43](#b43--the-acceptance-harness-could-not-run-against-the-shipping-build)
 and [B44](#b44--r8-broke-the-app-under-instrumentation-in-five-places).
 
-### B80 — 4K AV1 with hardware decoding ran an Android phone out of memory
-
-**Symptom.** On a Pixel 6 (Android 17), a 4K AV1 episode (3840×1604) with
-hardware decoding on stuttered from the start, with audio underruns and mpv's
-"Audio/Video desynchronisation detected". A green line ran along the bottom
-of the picture. After 20 to 40 seconds Android killed the app. On the second
-run the system server died as well and the phone restarted.
-
-**Cause.** mpv opened the file with `av1_mediacodec` in copy mode
-(`hwdec=auto-copy-safe`), which runs `c2.google.av1.decoder` in ByteBuffer mode
-(`2D-BB-Output`). The decoder's own buffer pool stayed at five buffers and the
-app at about 600 MB. But MemAvailable fell from 4.3 GB to 67 MB in 18 seconds,
-about one 13 MB frame per decoded frame, and no process accounted for it. So
-the memory is lost below the app, in MediaCodec's copy path or the driver
-under it. mpv-android sees the same pattern, ending in a crash about a minute
-in
-([mpv-android#1213](https://github.com/mpv-android/mpv-android/issues/1213)).
-The green line is that same copy path reading the padded frame wrongly.
-
-**Fix.** `pstr_mpv.cpp` sets `hwdec-codecs` to mpv's default list without
-`av1`, so AV1 decodes in software (dav1d). Other codecs keep the hardware
-decoder.
-
-**Verified.** The same file with hardware decoding off played smoothly on the
-Pixel 6. MemAvailable settled at about 1.6 GB, then stayed flat after the
-first background apps were closed, and there was no green line. The build with
-the fix is still to be played on the phone. Still unknown: whether 4K HEVC
-through the same copy path leaks too, and how slow dav1d is on weaker phones.
-The full fix is the zero-copy MediaCodec path, which hands frames to a surface
-rather than back through memory.
-
 ### B79 — a loaded file waited for its subtitle files on the desktop
 
 **Symptom.** None reported; found in the same review as B76. Expected: a
@@ -551,6 +520,46 @@ read from the ring again, so evicting it costs nothing. Android keeps 48 MiB.
 on the laptop is still to be confirmed.
 
 ## Fixed
+
+### B80 — 4K AV1 with hardware decoding ran an Android phone out of memory
+
+**Symptom.** On a Pixel 6 (Android 17), a 4K AV1 episode (3840×1604) with
+hardware decoding on stuttered from the start, with audio underruns and mpv's
+"Audio/Video desynchronisation detected". A green line ran along the bottom
+of the picture. After 20 to 40 seconds Android killed the app. On the second
+run the system server died as well and the phone restarted.
+
+**Cause.** mpv opened the file with `av1_mediacodec` in copy mode
+(`hwdec=auto-copy-safe`), which runs `c2.google.av1.decoder` in ByteBuffer mode
+(`2D-BB-Output`). The decoder's own buffer pool stayed at five buffers and the
+app at about 600 MB. But MemAvailable fell from 4.3 GB to 67 MB in 18 seconds,
+about one 13 MB frame per decoded frame, and no process accounted for it. So
+the memory is lost below the app, in MediaCodec's copy path or the driver
+under it. mpv-android sees the same pattern, ending in a crash about a minute
+in
+([mpv-android#1213](https://github.com/mpv-android/mpv-android/issues/1213)).
+The green line is that same copy path reading the padded frame wrongly.
+
+**Fix.** Zero-copy hardware decoding. `hwdec` is now
+`mediacodec,mediacodec-copy` with every codec allowed. `mediacodec` goes
+through mpv's `aimagereader` interop: the decoder writes into an AImageReader's
+Surface and mpv samples each frame as an EGLImage, so no frame comes back
+through memory. The copy path is left only for a device whose interop fails to
+load, and there `guard_av1_copy` switches an AV1 file to software (dav1d) as
+soon as `hwdec-current` reads `mediacodec-copy`.
+
+A first stopgap dropped `av1` from `hwdec-codecs` instead. dav1d plays the
+file at a flat footprint, but it dropped 127 frames in the first 100 seconds
+and the picture lagged now and then.
+
+**Verified.** Pixel 6, the same 4K AV1 file, debug build with
+`hwdec=mediacodec`. The log reads `Using hardware decoding (mediacodec)` and
+`MediaCodec started successfully: codec = c2.google.av1.decoder`.
+MemAvailable stayed between 690 and 860 MB for the whole run and never fell,
+there was no green line, and mpv dropped 20 frames in about 140 seconds. The
+app used about 1.3 cores in total. Still unknown: devices whose interop fails
+(the guard is checked only by reading the log path), and 4K HEVC through the
+copy path.
 
 ### B65 — the desktop app quit at start on a variable CJK font
 
@@ -1018,6 +1027,13 @@ ignores the `ffmpeg/…` prefix: mpv reports the failures that are actually fata
 under a prefix of its own.
 
 **Verified.** `gradlew externalNativeBuildDebug`.
+
+**Correction (B80).** The cause given above was wrong, and so was the fix's
+reason. The direct decoder needs no window of ours. mpv's `aimagereader`
+interop gives it the Surface of its own AImageReader, and it loads with the
+render context, on a pbuffer, with no SurfaceView. It was never checked in a
+log. The `Both surface and native_window are NULL` line is printed while the
+copy path probes the decoder, too. B80 moves the default to `mediacodec` first.
 
 ### B48 — tonal buttons were grey shapes on a grey page
 
