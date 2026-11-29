@@ -34,6 +34,16 @@ namespace {
 constexpr const char *kProtocol = "pstr";
 /// mpv's `hwdec` when hardware decoding is on. Why this value: `Player()`.
 constexpr const char *kHardwareDecoding = "auto-copy-safe";
+/// The codecs mpv may hand to that decoder: mpv's default list without `av1`.
+///
+/// AV1 through MediaCodec's copy path leaks. On a Pixel 6, 4K AV1 with
+/// `c2.google.av1.decoder` in ByteBuffer mode loses one frame-sized buffer per
+/// frame below any process (about 250 MB/s at 24 fps). Within 20 seconds the
+/// phone is out of memory, the system server dies and the phone restarts.
+/// The same file decodes in software (dav1d) at a flat footprint, and without
+/// the green line the copy path draws along the bottom edge.
+/// mpv-android tracks the same leak as issue 1213. See `docs/BUGS.md` B80.
+constexpr const char *kHardwareCodecs = "h264,vc1,hevc,vp8,vp9,prores,prores_raw,ffv1,dpx,apv";
 
 struct StreamCookie {
     uint64_t handle;
@@ -246,6 +256,7 @@ class Player {
         // falling back. The copy variants decode in hardware and hand back
         // ordinary frames, which is what this render path can actually use.
         option("hwdec", kHardwareDecoding);
+        option("hwdec-codecs", kHardwareCodecs);
         // A box that cannot keep up must drop frames, not slow the picture:
         // with the default (`vo` only) a late decoder falls further behind
         // the audio and the video plays in slow motion beside it.
