@@ -653,6 +653,8 @@ class Player {
     std::chrono::steady_clock::time_point last_stats_{};
 #endif
 
+    std::string last_decoder_line_;
+
     std::string get_string(const char *name) {
         char *value = mpv_get_property_string(mpv_, name);
         if (!value) return {};
@@ -666,15 +668,23 @@ class Player {
     /// Which decoder a file got, and in which mode, is the first thing a
     /// playback report needs, and mpv logs it only at verbose level. B80 took a
     /// phone restart to find because no line said `mediacodec-copy`.
+    ///
+    /// `hwdec-current` changes several times while MediaCodec starts, and again
+    /// on every surface re-attach, so the line is only logged when it differs
+    /// from the last one. A new file logs it again.
     void log_decoder() {
         const std::string codec = get_string("video-codec");
         if (codec.empty()) return;
         const std::string hwdec = get_string("hwdec-current");
         std::string format = get_string("video-params/hw-pixelformat");
         if (format.empty()) format = get_string("video-params/pixelformat");
-        __android_log_print(ANDROID_LOG_INFO, "pstr-mpv", "video: %s %sx%s %s, decoder %s", codec.c_str(),
-                            get_string("video-params/w").c_str(), get_string("video-params/h").c_str(),
-                            format.c_str(), hwdec.empty() || hwdec == "no" ? "software" : hwdec.c_str());
+        const std::string line = "video: " + codec + " " + get_string("video-params/w") + "x" +
+                                 get_string("video-params/h") + " " + format + ", decoder " +
+                                 (hwdec.empty() || hwdec == "no" ? "software" : hwdec);
+        if (line != last_decoder_line_) {
+            __android_log_print(ANDROID_LOG_INFO, "pstr-mpv", "%s", line.c_str());
+            last_decoder_line_ = line;
+        }
         guard_av1_copy(hwdec);
     }
 
@@ -846,6 +856,7 @@ class Player {
                 state_.ended = true;
                 state_.end_reason = end ? end_reason_of(end->reason) : EndReason::Other;
             } else if (event->event_id == MPV_EVENT_START_FILE) {
+                last_decoder_line_.clear();
                 std::lock_guard lock(state_mutex_);
                 state_.loading = false;
                 state_.ended = false;
