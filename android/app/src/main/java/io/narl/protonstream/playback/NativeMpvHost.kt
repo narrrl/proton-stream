@@ -84,6 +84,8 @@ data class MpvPlaybackState(
     val seeking: Boolean = false,
     /** How far the demuxer has read ahead, in seconds into the file. */
     val cachedUntil: Double = 0.0,
+    /** The file's frame rate from its container, or zero when it names none. */
+    val frameRate: Double = 0.0,
 ) {
     /** Whether the picture is stopped for a reason the viewer did not choose. */
     val stalled: Boolean get() = (buffering || seeking) && !paused && !ended
@@ -429,6 +431,7 @@ class NativeMpvHost private constructor(private val nativeHandle: Long) : Libmpv
                         cachePercent = values[CACHE_PERCENT],
                         seeking = values[SEEKING] != 0.0,
                         cachedUntil = values[CACHED_UNTIL],
+                        frameRate = values[FRAME_RATE],
                     )
                     // Nothing moves while paused, stopped or ended, so the
                     // listeners hear only of a change then, and the loop wakes
@@ -594,7 +597,7 @@ class NativeMpvHost private constructor(private val nativeHandle: Long) : Libmpv
 
     companion object {
         /** Fields `nativeState` fills, in the order `pstr_mpv.cpp` writes them. */
-        private const val FIELDS = 16
+        private const val FIELDS = 17
         private const val GENERATION = 6
         private const val WIDTH = 7
         private const val HEIGHT = 8
@@ -605,6 +608,7 @@ class NativeMpvHost private constructor(private val nativeHandle: Long) : Libmpv
         private const val CACHED_UNTIL = 13
         private const val LOADED = 14
         private const val TRACKS_VERSION = 15
+        private const val FRAME_RATE = 16
 
         /** How often the native state is read while something plays. */
         private const val POLL_MS = 250L
@@ -627,9 +631,12 @@ class NativeMpvHost private constructor(private val nativeHandle: Long) : Libmpv
          * by the system, so a throw out of the constructor takes the process
          * with it — and the app has a graceful "this build does not include
          * libmpv" screen that a crash makes unreachable.
+         *
+         * [demuxerBytes] is how far mpv may read ahead: [demuxerBudgetBytes].
          */
-        fun createOrNull(): NativeMpvHost? = nativeCreate().takeIf { it != 0L }?.let(::NativeMpvHost)
+        fun createOrNull(demuxerBytes: Long): NativeMpvHost? =
+            nativeCreate(demuxerBytes).takeIf { it != 0L }?.let(::NativeMpvHost)
 
-        @JvmStatic private external fun nativeCreate(): Long
+        @JvmStatic private external fun nativeCreate(demuxerBytes: Long): Long
     }
 }

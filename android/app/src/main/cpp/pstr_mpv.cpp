@@ -223,6 +223,9 @@ struct PlaybackState {
     /// Zero until then.
     double video_width = 0.0;
     double video_height = 0.0;
+    /// The file's frame rate from its container, or zero when it names none.
+    /// The player hands it to the display as a refresh-rate hint.
+    double frame_rate = 0.0;
     /// Which loaded file this state describes. Bumped by every load, so a
     /// reader can tell "episode two, second zero" from a leftover reading of
     /// episode one — which is the difference between resuming an episode where
@@ -246,7 +249,9 @@ struct Subtitle {
 
 class Player {
   public:
-    Player() {
+    /// `demuxer_bytes` is how much the demuxer may read ahead, sized by the
+    /// app from the device's RAM (`BufferBudget.kt`).
+    explicit Player(int64_t demuxer_bytes) {
         mpv_ = mpv_create();
         if (!mpv_) return;
         option("config", "no");
@@ -271,7 +276,11 @@ class Player {
         option("cache", "yes");
         option("cache-secs", "30");
         option("demuxer-readahead-secs", "30");
-        option("demuxer-max-bytes", "50331648");
+        // Sized to the device: 30 s of 4K at 40 Mbps is 150 MB, and a fixed
+        // 48 MiB held only 10 s of it. Seeking back keeps a quarter as much,
+        // below mpv's own 50 MiB, so a small phone holds less than before.
+        option("demuxer-max-bytes", std::to_string(demuxer_bytes).c_str());
+        option("demuxer-max-back-bytes", std::to_string(demuxer_bytes / 4).c_str());
         option("audio-focus", "no"); // Android AudioManager owns focus.
         const char *log_level = "warn";
 #ifdef PSTR_DEBUG_KNOBS
@@ -294,6 +303,7 @@ class Player {
         observe("paused-for-cache", 8, MPV_FORMAT_FLAG);
         observe("cache-buffering-state", 9, MPV_FORMAT_INT64);
         observe("demuxer-cache-time", 10, MPV_FORMAT_DOUBLE);
+        observe("container-fps", 15, MPV_FORMAT_DOUBLE);
         // Change notices only: the reader fetches the list itself, and only
         // when one of these has moved (`tracks_version`).
         observe("track-list/count", 11, MPV_FORMAT_NONE);
@@ -902,6 +912,7 @@ class Player {
         else if (!std::strcmp(property.name, "paused-for-cache")) state_.buffering = *static_cast<int *>(property.data);
         else if (!std::strcmp(property.name, "cache-buffering-state")) state_.cache_percent = static_cast<double>(*static_cast<int64_t *>(property.data));
         else if (!std::strcmp(property.name, "demuxer-cache-time")) state_.cached_until = *static_cast<double *>(property.data);
+        else if (!std::strcmp(property.name, "container-fps")) state_.frame_rate = *static_cast<double *>(property.data);
     }
 
     static void render_update(void *opaque) noexcept {
@@ -1131,9 +1142,9 @@ extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *) {
     return JNI_VERSION_1_6;
 }
 
-extern "C" JNIEXPORT jlong JNICALL Java_io_narl_protonstream_playback_NativeMpvHost_nativeCreate(JNIEnv *, jclass) noexcept {
-    return c_boundary<jlong>(0, [] {
-        auto player = std::make_unique<Player>();
+extern "C" JNIEXPORT jlong JNICALL Java_io_narl_protonstream_playback_NativeMpvHost_nativeCreate(JNIEnv *, jclass, jlong demuxer_bytes) noexcept {
+    return c_boundary<jlong>(0, [=] {
+        auto player = std::make_unique<Player>(demuxer_bytes);
         return player->valid() ? reinterpret_cast<jlong>(player.release()) : 0;
     });
 }
@@ -1228,8 +1239,9 @@ extern "C" JNIEXPORT jdoubleArray JNICALL Java_io_narl_protonstream_playback_Nat
                                   state.buffering ? 1.0 : 0.0, state.cache_percent,
                                   state.seeking ? 1.0 : 0.0, state.cached_until,
                                   state.loaded ? 1.0 : 0.0,
-                                  static_cast<jdouble>(state.tracks_version)};
-        constexpr jsize kFields = 16;
+                                  static_cast<jdouble>(state.tracks_version),
+                                  state.frame_rate};
+        constexpr jsize kFields = 17;
         jdoubleArray result = env->NewDoubleArray(kFields);
         if (!result) return static_cast<jdoubleArray>(nullptr);
         env->SetDoubleArrayRegion(result, 0, kFields, values);

@@ -105,7 +105,7 @@ class PlaybackService : Service() {
             ContextCompat.RECEIVER_NOT_EXPORTED,
         )
         audioManager = getSystemService(AudioManager::class.java)
-        host = NativeMpvHost.createOrNull()?.apply {
+        host = NativeMpvHost.createOrNull(demuxerBudgetBytes(this))?.apply {
             onPlaybackStarted = {
                 // A refusal is rare — a call in progress — but playing over it
                 // is worse than not playing, and the viewer can simply press
