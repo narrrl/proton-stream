@@ -331,6 +331,19 @@ class NativeMpvHost private constructor(private val nativeHandle: Long) : Libmpv
     }
 
     /**
+     * Jump [seconds] from where mpv is now.
+     *
+     * For the ten-second taps, keys and buttons. Unlike [seek] with a position
+     * read here, it needs no fresh reading: mpv adds the jump to its own
+     * position, or to a seek still queued, so ten presses are one jump of a
+     * hundred seconds. [exact] false lands on a keyframe, for a key held down.
+     */
+    fun seekBy(seconds: Double, exact: Boolean = true) {
+        withOpenHandle { nativeSeekBy(it, seconds, exact) }
+        wake.trySend(Unit)
+    }
+
+    /**
      * Take AniSkip's answer for [media], and plan the chapters again with it.
      * Dropped when another episode has opened since it was asked for.
      */
@@ -579,6 +592,7 @@ class NativeMpvHost private constructor(private val nativeHandle: Long) : Libmpv
     )
     private external fun nativePause(handle: Long, paused: Boolean)
     private external fun nativeSeek(handle: Long, position: Double)
+    private external fun nativeSeekBy(handle: Long, seconds: Double, exact: Boolean)
     private external fun nativeVolume(handle: Long, volume: Double)
     private external fun nativeSpeed(handle: Long, speed: Double)
     private external fun nativeMute(handle: Long, muted: Boolean)

@@ -336,7 +336,7 @@ class PlaybackService : Service() {
 
     private fun nudge(seconds: Double) {
         val core = host ?: return
-        core.seek((core.state.value.position + seconds).coerceAtLeast(0.0))
+        core.seekBy(seconds)
     }
 
     private fun refreshSession(state: MpvPlaybackState, playing: NowPlaying?) {

@@ -610,11 +610,13 @@ fun PlayerScreen(
                     unlockShown++
                     return@onKeyEvent true
                 }
+                // A held key repeats: every repeat jumps again from where mpv is,
+                // to a keyframe, so holding scans without a fetch per press.
                 when (event.key) {
                     Key.DirectionLeft, Key.DirectionRight -> {
                         if (showControls) return@onKeyEvent false
                         val seconds = if (event.key == Key.DirectionLeft) -DOUBLE_TAP_SECONDS else DOUBLE_TAP_SECONDS
-                        host.seek((current.position + seconds).coerceAtLeast(0.0))
+                        host.seekBy(seconds.toDouble(), exact = event.nativeKeyEvent.repeatCount == 0)
                         nudge = seconds to (nudge?.second ?: 0) + 1
                         true
                     }
@@ -623,7 +625,7 @@ fun PlayerScreen(
                     Key.MediaRewind, Key.MediaFastForward, Key.MediaSkipBackward, Key.MediaSkipForward -> {
                         val back = event.key == Key.MediaRewind || event.key == Key.MediaSkipBackward
                         val seconds = if (back) -DOUBLE_TAP_SECONDS else DOUBLE_TAP_SECONDS
-                        host.seek((current.position + seconds).coerceAtLeast(0.0))
+                        host.seekBy(seconds.toDouble(), exact = event.nativeKeyEvent.repeatCount == 0)
                         nudge = seconds to (nudge?.second ?: 0) + 1
                         true
                     }
@@ -680,7 +682,7 @@ fun PlayerScreen(
                         if (seconds == 0) {
                             host.setPaused(!current.paused)
                         } else {
-                            host.seek((current.position + seconds).coerceAtLeast(0.0))
+                            host.seekBy(seconds.toDouble())
                             nudge = seconds to (nudge?.second ?: 0) + 1
                         }
                     },
@@ -1164,7 +1166,7 @@ private fun PlayerControls(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 CompactIcon(Icons.Default.SkipPrevious, "Previous episode", enabled = hasPrevious, onClick = onPrevious)
-                CompactIcon(Icons.Default.Replay10, "Back ten seconds") { host.seek(state.position - 10) }
+                CompactIcon(Icons.Default.Replay10, "Back ten seconds") { host.seekBy(-10.0) }
                 IconButton(
                     onClick = { host.setPaused(!state.paused) },
                     modifier = Modifier.focusHighlight(CircleShape).focusRequester(playFocus),
@@ -1176,7 +1178,7 @@ private fun PlayerControls(
                         modifier = Modifier.size(32.dp),
                     )
                 }
-                CompactIcon(Icons.Default.Forward30, "Forward thirty seconds") { host.seek(state.position + 30) }
+                CompactIcon(Icons.Default.Forward30, "Forward thirty seconds") { host.seekBy(30.0) }
                 CompactIcon(Icons.Default.SkipNext, "Next episode", enabled = hasNext, onClick = onNext)
             }
             Row(verticalAlignment = Alignment.CenterVertically) {

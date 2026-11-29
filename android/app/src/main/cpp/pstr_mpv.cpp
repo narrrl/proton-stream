@@ -470,6 +470,19 @@ class Player {
         state_.paused = value;
     }
     void seek(double seconds) { set_double("time-pos", std::max(0.0, seconds)); }
+    /// A jump of `seconds` from where mpv is, not from where the app last read.
+    ///
+    /// mpv merges a relative seek into one still queued, so held keys or fast
+    /// taps add up to one jump instead of a seek per press, each cancelling the
+    /// block the last one was fetching. Async: the caller is the UI thread, and
+    /// a synchronous call waits on the core lock the demuxer holds through a
+    /// fetch. `exact` lands on the frame; without it, on the nearest keyframe,
+    /// which is what a held key wants while it is still moving.
+    void seek_by(double seconds, bool exact) {
+        const std::string amount = std::to_string(seconds);
+        const char *command[] = {"seek", amount.c_str(), exact ? "relative+exact" : "relative+keyframes", nullptr};
+        mpv_command_async(mpv_, 0, command);
+    }
     void volume(double value) { set_double("volume", std::clamp(value, 0.0, 100.0)); }
     void speed(double value) { set_double("speed", std::clamp(value, 0.25, 4.0)); }
     void mute(bool value) { set_flag("mute", value); }
@@ -1208,6 +1221,9 @@ extern "C" JNIEXPORT void JNICALL Java_io_narl_protonstream_playback_NativeMpvHo
 }
 extern "C" JNIEXPORT void JNICALL Java_io_narl_protonstream_playback_NativeMpvHost_nativePause(JNIEnv *, jobject, jlong h, jboolean value) noexcept {
     c_boundary([=] { if (auto *p = from(h)) p->pause(value == JNI_TRUE); });
+}
+extern "C" JNIEXPORT void JNICALL Java_io_narl_protonstream_playback_NativeMpvHost_nativeSeekBy(JNIEnv *, jobject, jlong h, jdouble seconds, jboolean exact) noexcept {
+    c_boundary([=] { if (auto *p = from(h)) p->seek_by(seconds, exact != JNI_FALSE); });
 }
 extern "C" JNIEXPORT void JNICALL Java_io_narl_protonstream_playback_NativeMpvHost_nativeSeek(JNIEnv *, jobject, jlong h, jdouble value) noexcept {
     c_boundary([=] { if (auto *p = from(h)) p->seek(value); });
