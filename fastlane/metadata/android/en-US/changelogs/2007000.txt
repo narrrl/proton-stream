@@ -1,0 +1,6 @@
+Hardware AV1 and a smoother Android player.
+
+- AV1 decodes on the phone's hardware again, with frames handed straight to the GPU. 4K AV1 plays with flat memory and much less CPU.
+- The read-ahead buffer is sized to the phone's memory, so 4K keeps playing through slow stretches.
+- The display switches to a refresh rate that matches the video.
+- Skip buttons, double taps and keys seek faster, and the controls stay responsive while playing.

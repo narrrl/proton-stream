@@ -105,7 +105,7 @@ class PlaybackService : Service() {
             ContextCompat.RECEIVER_NOT_EXPORTED,
         )
         audioManager = getSystemService(AudioManager::class.java)
-        host = NativeMpvHost.createOrNull()?.apply {
+        host = NativeMpvHost.createOrNull(demuxerBudgetBytes(this))?.apply {
             onPlaybackStarted = {
                 // A refusal is rare — a call in progress — but playing over it
                 // is worse than not playing, and the viewer can simply press
@@ -336,7 +336,7 @@ class PlaybackService : Service() {
 
     private fun nudge(seconds: Double) {
         val core = host ?: return
-        core.seek((core.state.value.position + seconds).coerceAtLeast(0.0))
+        core.seekBy(seconds)
     }
 
     private fun refreshSession(state: MpvPlaybackState, playing: NowPlaying?) {

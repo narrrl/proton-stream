@@ -4,6 +4,7 @@ import io.narl.protonstream.native.reason
 import android.app.Activity
 import android.content.pm.ActivityInfo
 import android.os.SystemClock
+import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.WindowManager
@@ -436,6 +437,16 @@ fun PlayerScreen(
     // the last one's credits play on until it is loaded, and read against the
     // new index they offered the episode after the next as up next.
     val playingThis = state.media == key
+    // The picture's Surface while it exists, for the refresh-rate hint below.
+    var videoSurface by remember { mutableStateOf<Surface?>(null) }
+    // Tell the display the file's frame rate, so a 24 or 30 fps episode gets
+    // a refresh rate it divides evenly (60 Hz rather than 90 Hz on a Pixel)
+    // and every frame stays on screen equally long. Seamless switches only:
+    // no blank screen for a mode change. Cleared when the episode ends.
+    val frameRate = if (playingThis && !state.ended) state.frameRate else 0.0
+    LaunchedEffect(videoSurface, frameRate) {
+        videoSurface?.hintFrameRate(frameRate)
+    }
     val offer = remember(chapters, key, playingThis, (state.position * 4).roundToInt()) {
         if (!playingThis) return@remember null
         runCatching { skipOffer(chapters, state.position) }.getOrNull()
@@ -599,11 +610,13 @@ fun PlayerScreen(
                     unlockShown++
                     return@onKeyEvent true
                 }
+                // A held key repeats: every repeat jumps again from where mpv is,
+                // to a keyframe, so holding scans without a fetch per press.
                 when (event.key) {
                     Key.DirectionLeft, Key.DirectionRight -> {
                         if (showControls) return@onKeyEvent false
                         val seconds = if (event.key == Key.DirectionLeft) -DOUBLE_TAP_SECONDS else DOUBLE_TAP_SECONDS
-                        host.seek((current.position + seconds).coerceAtLeast(0.0))
+                        host.seekBy(seconds.toDouble(), exact = event.nativeKeyEvent.repeatCount == 0)
                         nudge = seconds to (nudge?.second ?: 0) + 1
                         true
                     }
@@ -612,7 +625,7 @@ fun PlayerScreen(
                     Key.MediaRewind, Key.MediaFastForward, Key.MediaSkipBackward, Key.MediaSkipForward -> {
                         val back = event.key == Key.MediaRewind || event.key == Key.MediaSkipBackward
                         val seconds = if (back) -DOUBLE_TAP_SECONDS else DOUBLE_TAP_SECONDS
-                        host.seek((current.position + seconds).coerceAtLeast(0.0))
+                        host.seekBy(seconds.toDouble(), exact = event.nativeKeyEvent.repeatCount == 0)
                         nudge = seconds to (nudge?.second ?: 0) + 1
                         true
                     }
@@ -669,7 +682,7 @@ fun PlayerScreen(
                         if (seconds == 0) {
                             host.setPaused(!current.paused)
                         } else {
-                            host.seek((current.position + seconds).coerceAtLeast(0.0))
+                            host.seekBy(seconds.toDouble())
                             nudge = seconds to (nudge?.second ?: 0) + 1
                         }
                     },
@@ -687,12 +700,18 @@ fun PlayerScreen(
             factory = { viewContext ->
                 SurfaceView(viewContext).apply {
                     holder.addCallback(object : SurfaceHolder.Callback {
-                        override fun surfaceCreated(holder: SurfaceHolder) = host.attachSurface(holder.surface)
+                        override fun surfaceCreated(holder: SurfaceHolder) {
+                            videoSurface = holder.surface
+                            host.attachSurface(holder.surface)
+                        }
                         // Same surface, new size: the renderer reads the size
                         // every frame, so only a paused picture needs drawing.
                         override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) =
                             host.redrawSurface()
-                        override fun surfaceDestroyed(holder: SurfaceHolder) = host.detachSurface()
+                        override fun surfaceDestroyed(holder: SurfaceHolder) {
+                            videoSurface = null
+                            host.detachSurface()
+                        }
                     })
                 }
             },
@@ -970,6 +989,20 @@ private data class Startup(
  * and a cutout mode the picture stops at the notch and at the gesture bar, which
  * is the "not really fullscreen" everyone notices.
  */
+/** A refresh-rate hint for this surface, or none for a zero [fps]. */
+private fun Surface.hintFrameRate(fps: Double) {
+    if (!isValid) return
+    // A surface released between the check and the call throws; the hint is
+    // only a hint.
+    runCatching {
+        if (fps > 0.0) {
+            setFrameRate(fps.toFloat(), Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE)
+        } else {
+            setFrameRate(0f, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT)
+        }
+    }
+}
+
 @Composable
 private fun ImmersiveWindow(activity: Activity?) {
     DisposableEffect(activity) {
@@ -1133,7 +1166,7 @@ private fun PlayerControls(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 CompactIcon(Icons.Default.SkipPrevious, "Previous episode", enabled = hasPrevious, onClick = onPrevious)
-                CompactIcon(Icons.Default.Replay10, "Back ten seconds") { host.seek(state.position - 10) }
+                CompactIcon(Icons.Default.Replay10, "Back ten seconds") { host.seekBy(-10.0) }
                 IconButton(
                     onClick = { host.setPaused(!state.paused) },
                     modifier = Modifier.focusHighlight(CircleShape).focusRequester(playFocus),
@@ -1145,7 +1178,7 @@ private fun PlayerControls(
                         modifier = Modifier.size(32.dp),
                     )
                 }
-                CompactIcon(Icons.Default.Forward30, "Forward thirty seconds") { host.seek(state.position + 30) }
+                CompactIcon(Icons.Default.Forward30, "Forward thirty seconds") { host.seekBy(30.0) }
                 CompactIcon(Icons.Default.SkipNext, "Next episode", enabled = hasNext, onClick = onNext)
             }
             Row(verticalAlignment = Alignment.CenterVertically) {

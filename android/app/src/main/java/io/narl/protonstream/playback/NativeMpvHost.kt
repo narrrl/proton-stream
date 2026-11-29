@@ -19,7 +19,10 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import java.util.concurrent.locks.ReentrantLock
+import java.util.concurrent.locks.ReentrantReadWriteLock
+import kotlin.concurrent.read
 import kotlin.concurrent.withLock
+import kotlin.concurrent.write
 import uniffi.pstr_android.ChapterPlan
 import uniffi.pstr_android.ChapterRecord
 import uniffi.pstr_android.SkipRangeRecord
@@ -84,6 +87,8 @@ data class MpvPlaybackState(
     val seeking: Boolean = false,
     /** How far the demuxer has read ahead, in seconds into the file. */
     val cachedUntil: Double = 0.0,
+    /** The file's frame rate from its container, or zero when it names none. */
+    val frameRate: Double = 0.0,
 ) {
     /** Whether the picture is stopped for a reason the viewer did not choose. */
     val stalled: Boolean get() = (buffering || seeking) && !paused && !ended
@@ -135,6 +140,18 @@ data class MpvTrack(
 /** Process-local owner of the libmpv core. PlaybackService owns its lifetime. */
 class NativeMpvHost private constructor(private val nativeHandle: Long) : LibmpvHost, AutoCloseable {
     private val lifecycle = ReentrantLock()
+
+    /**
+     * Held shared by the poller's reads, exclusively by destruction.
+     *
+     * The poller's reads (`nativeState`, `nativeTracks`, `nativeChapters`)
+     * are synchronous property gets that wait on mpv's core lock while the
+     * demuxer fetches a block. Under [lifecycle] they made every pause, seek
+     * and volume step from the UI wait behind that fetch. They only read, and
+     * the native side guards its own state, so they need no more than a
+     * promise that the Player is not destroyed under them: this lock.
+     */
+    private val teardown = ReentrantReadWriteLock()
     @Volatile private var closed = false
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val mutableState = MutableStateFlow(MpvPlaybackState())
@@ -329,6 +346,19 @@ class NativeMpvHost private constructor(private val nativeHandle: Long) : Libmpv
     }
 
     /**
+     * Jump [seconds] from where mpv is now.
+     *
+     * For the ten-second taps, keys and buttons. Unlike [seek] with a position
+     * read here, it needs no fresh reading: mpv adds the jump to its own
+     * position, or to a seek still queued, so ten presses are one jump of a
+     * hundred seconds. [exact] false lands on a keyframe, for a key held down.
+     */
+    fun seekBy(seconds: Double, exact: Boolean = true) {
+        withOpenHandle { nativeSeekBy(it, seconds, exact) }
+        wake.trySend(Unit)
+    }
+
+    /**
      * Take AniSkip's answer for [media], and plan the chapters again with it.
      * Dropped when another episode has opened since it was asked for.
      */
@@ -414,7 +444,7 @@ class NativeMpvHost private constructor(private val nativeHandle: Long) : Libmpv
         poller = scope.launch(Dispatchers.Default) {
             var idle = false
             while (isActive) {
-                val values = withOpenHandle(::nativeState) ?: break
+                val values = readOpenHandle(::nativeState) ?: break
                 if (values.size >= FIELDS) {
                     val next = MpvPlaybackState(
                         values[0], values[1], values[2],
@@ -429,6 +459,7 @@ class NativeMpvHost private constructor(private val nativeHandle: Long) : Libmpv
                         cachePercent = values[CACHE_PERCENT],
                         seeking = values[SEEKING] != 0.0,
                         cachedUntil = values[CACHED_UNTIL],
+                        frameRate = values[FRAME_RATE],
                     )
                     // Nothing moves while paused, stopped or ended, so the
                     // listeners hear only of a change then, and the loop wakes
@@ -472,7 +503,7 @@ class NativeMpvHost private constructor(private val nativeHandle: Long) : Libmpv
         val wanted = state.duration to generation.toRawBits()
         if (plannedFor == wanted) return
         runCatching {
-            val encoded = withOpenHandle(::nativeChapters) ?: return
+            val encoded = readOpenHandle(::nativeChapters) ?: return
             val values = JSONArray(encoded)
             List(values.length()) { index ->
                 values.getJSONObject(index).run {
@@ -508,7 +539,7 @@ class NativeMpvHost private constructor(private val nativeHandle: Long) : Libmpv
 
     private fun refreshTracks() {
         runCatching {
-            val encoded = withOpenHandle(::nativeTracks) ?: return
+            val encoded = readOpenHandle(::nativeTracks) ?: return
             val values = JSONArray(encoded)
             List(values.length()) { index ->
                 values.getJSONObject(index).run {
@@ -544,11 +575,25 @@ class NativeMpvHost private constructor(private val nativeHandle: Long) : Libmpv
         //
         // Terminating the core closes the open file, and closing it releases the
         // stream — after mpv's last read rather than during it.
-        Thread({ lifecycle.withLock { nativeDestroy(nativeHandle) } }, "pstr-mpv-teardown").start()
+        Thread({
+            lifecycle.withLock { teardown.write { nativeDestroy(nativeHandle) } }
+        }, "pstr-mpv-teardown").start()
     }
 
     /** Serializes destruction against every JNI use of the raw Player pointer. */
     private inline fun <T> withOpenHandle(block: (Long) -> T): T? = lifecycle.withLock {
+        if (closed) null else block(nativeHandle)
+    }
+
+    /**
+     * A read-only native call that does not wait for [lifecycle].
+     *
+     * Only for calls that change nothing, Kotlin-side or native. [closed] is
+     * checked under the shared [teardown] lock, which destruction takes
+     * exclusively after setting it, so a reader either sees it set or holds
+     * the Player alive until it returns.
+     */
+    private inline fun <T> readOpenHandle(block: (Long) -> T): T? = teardown.read {
         if (closed) null else block(nativeHandle)
     }
 
@@ -576,6 +621,7 @@ class NativeMpvHost private constructor(private val nativeHandle: Long) : Libmpv
     )
     private external fun nativePause(handle: Long, paused: Boolean)
     private external fun nativeSeek(handle: Long, position: Double)
+    private external fun nativeSeekBy(handle: Long, seconds: Double, exact: Boolean)
     private external fun nativeVolume(handle: Long, volume: Double)
     private external fun nativeSpeed(handle: Long, speed: Double)
     private external fun nativeMute(handle: Long, muted: Boolean)
@@ -594,7 +640,7 @@ class NativeMpvHost private constructor(private val nativeHandle: Long) : Libmpv
 
     companion object {
         /** Fields `nativeState` fills, in the order `pstr_mpv.cpp` writes them. */
-        private const val FIELDS = 16
+        private const val FIELDS = 17
         private const val GENERATION = 6
         private const val WIDTH = 7
         private const val HEIGHT = 8
@@ -605,6 +651,7 @@ class NativeMpvHost private constructor(private val nativeHandle: Long) : Libmpv
         private const val CACHED_UNTIL = 13
         private const val LOADED = 14
         private const val TRACKS_VERSION = 15
+        private const val FRAME_RATE = 16
 
         /** How often the native state is read while something plays. */
         private const val POLL_MS = 250L
@@ -627,9 +674,12 @@ class NativeMpvHost private constructor(private val nativeHandle: Long) : Libmpv
          * by the system, so a throw out of the constructor takes the process
          * with it — and the app has a graceful "this build does not include
          * libmpv" screen that a crash makes unreachable.
+         *
+         * [demuxerBytes] is how far mpv may read ahead: [demuxerBudgetBytes].
          */
-        fun createOrNull(): NativeMpvHost? = nativeCreate().takeIf { it != 0L }?.let(::NativeMpvHost)
+        fun createOrNull(demuxerBytes: Long): NativeMpvHost? =
+            nativeCreate(demuxerBytes).takeIf { it != 0L }?.let(::NativeMpvHost)
 
-        @JvmStatic private external fun nativeCreate(): Long
+        @JvmStatic private external fun nativeCreate(demuxerBytes: Long): Long
     }
 }
