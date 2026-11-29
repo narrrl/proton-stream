@@ -101,6 +101,16 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="2.7.0" date="2026-11-29">
+      <description>
+        <p>Hardware AV1 and a smoother Android player.</p>
+        <ul>
+          <li>On Android, AV1 decodes on the phone's hardware again, and decoded frames go straight to the GPU without a copy. 4K AV1 plays with flat memory use and much less CPU.</li>
+          <li>On Android, the read-ahead buffer is sized to the phone's memory, and the display switches to a refresh rate that matches the video.</li>
+          <li>On Android, skip buttons, double taps and keys seek faster, and the controls no longer wait for the player's status reads.</li>
+        </ul>
+      </description>
+    </release>
     <release version="2.6.0" date="2026-11-29">
       <description>
         <p>Smoother, faster playback.</p>
