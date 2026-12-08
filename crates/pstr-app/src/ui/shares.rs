@@ -17,6 +17,7 @@ use crate::app::{Action, ShareForm};
 use crate::theme;
 use crate::ui;
 
+#[cfg_attr(feature = "axion", allow(clippy::too_many_arguments))]
 pub fn show(
     ui: &mut egui::Ui,
     shares: &[Share],
@@ -24,6 +25,7 @@ pub fn show(
     library: &Library,
     form: &mut ShareForm,
     account: &mut ui::account::AccountPanel,
+    #[cfg(feature = "axion")] axion: &mut crate::axion::Panel,
     actions: &mut Vec<Action>,
 ) {
     egui::ScrollArea::vertical()
@@ -64,6 +66,8 @@ pub fn show(
             ui.add_space(theme::space::XXL);
             ui::account::section(ui, account, actions);
             ui::account::browser(ui, account, shares, actions);
+            #[cfg(feature = "axion")]
+            crate::axion::section(ui, axion, shares, actions);
         });
 
     let ctx = ui.ctx().clone();
@@ -313,9 +317,11 @@ fn share_row(
                     // What is in it, rather than what it is called inside the
                     // app. The id is still a hover away for a bug report.
                     let mut detail = ui::library::plural(titles, "title");
-                    if share.folder.is_some() {
+                    if share.folder.is_some() && share.account() == pstr_core::AccountKind::Proton {
                         detail.push_str("  ·  from your Drive");
                     }
+                    #[cfg(feature = "axion")]
+                    crate::axion::describe(share, &mut detail);
                     if share.has_custom_password {
                         detail.push_str("  ·  password protected");
                     }
@@ -630,6 +636,7 @@ mod tests {
             token: token.into(),
             has_custom_password: false,
             folder: None,
+            server: None,
         }
     }
 

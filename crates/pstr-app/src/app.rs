@@ -211,6 +211,9 @@ pub enum Action {
     BrowsePlaces,
     /// List one folder in the Drive browser.
     BrowseFolder(pstr_core::proton_sdk::ids::NodeUid),
+    /// The self-hosted account's side of the above.
+    #[cfg(feature = "axion")]
+    Axion(crate::axion::Action),
     /// Ask whether to forget a share. [`Action::ForgetShare`] does it.
     RemoveShare(String),
     ForgetShare(String),
@@ -748,6 +751,9 @@ pub struct App {
     pub form: ShareForm,
     /// The Proton account section of the shares page.
     pub account: ui::account::AccountPanel,
+    /// The self-hosted account's section, below the Proton one.
+    #[cfg(feature = "axion")]
+    pub axion: crate::axion::Panel,
     pub playback: Option<Playback>,
     /// Whether the player page's controls are showing, and why.
     pub overlay: ui::player::Overlay,
@@ -868,6 +874,8 @@ impl App {
             loaded: false,
             form: ShareForm::default(),
             account: ui::account::AccountPanel::default(),
+            #[cfg(feature = "axion")]
+            axion: crate::axion::Panel::default(),
             playback: None,
             overlay: ui::player::Overlay::default(),
             up_next: UpNext::default(),
@@ -1327,6 +1335,16 @@ impl App {
                 Event::Places(places) => self.account.browser.places_arrived(places),
                 Event::Folder { uid, entries } => self.account.browser.folder_arrived(uid, entries),
                 Event::BrowseFailed(error) => self.account.browser.failed(error),
+                #[cfg(feature = "axion")]
+                Event::Axion(event) => {
+                    if let crate::axion::Event::Account(AccountStatus::SignedIn(username), _) =
+                        &event
+                        && self.axion.account.busy
+                    {
+                        self.note(ctx, format!("signed in as {username}"), false);
+                    }
+                    self.axion.take(event);
+                }
             }
         }
         // Pictures become textures a few per frame; the rest wait for the next.
@@ -2057,6 +2075,13 @@ impl App {
             Action::SyncNow => self.engine.sync_watch_history(),
             Action::BrowsePlaces => self.engine.browse_places(),
             Action::BrowseFolder(uid) => self.engine.browse_folder(uid),
+            #[cfg(feature = "axion")]
+            Action::Axion(action) => {
+                if matches!(action, crate::axion::Action::AddFolder { .. }) {
+                    self.crawling = true;
+                }
+                self.engine.axion(action);
+            }
             Action::RemoveShare(id) => self.confirm_remove_share = Some(id),
             Action::ForgetShare(id) => {
                 self.confirm_remove_share = None;
@@ -2801,6 +2826,8 @@ impl eframe::App for App {
                 loaded,
                 form,
                 account,
+                #[cfg(feature = "axion")]
+                axion,
                 matcher,
                 playback,
                 opening,
@@ -2943,6 +2970,8 @@ impl eframe::App for App {
                             library,
                             form,
                             account,
+                            #[cfg(feature = "axion")]
+                            axion,
                             &mut actions,
                         ),
                         Page::Settings => {

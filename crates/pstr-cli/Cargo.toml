@@ -12,6 +12,11 @@ authors.workspace = true
 name = "pstr"
 path = "src/main.rs"
 
+[features]
+# Opens the folders of a self-hosted Axion account the Axion desktop build
+# signed in. Off by default.
+axion = ["pstr-core/axion"]
+
 [dependencies]
 pstr-core.workspace = true
 pstr-meta.workspace = true

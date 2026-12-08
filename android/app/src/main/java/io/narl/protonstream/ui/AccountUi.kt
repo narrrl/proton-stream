@@ -257,7 +257,7 @@ internal fun SignInDialog(account: AccountUiState, actions: AccountActions, onDi
 }
 
 @Composable
-private fun PasswordField(value: String, onChange: (String) -> Unit, label: String) = OutlinedTextField(
+internal fun PasswordField(value: String, onChange: (String) -> Unit, label: String) = OutlinedTextField(
     value,
     onChange,
     label = { Text(label) },
@@ -341,7 +341,7 @@ private fun VerificationDialog(url: String, onToken: (String) -> Unit, onDismiss
  * Security keys need WebAuthn, which the sign-in here does not speak. An account
  * with nothing else is refused before this form (`AccountStore::sign_in`).
  */
-private const val SECURITY_KEY_NOTE =
+internal const val SECURITY_KEY_NOTE =
     "Security keys are not supported here — use the code from your authenticator app."
 
 /** Installed once per page, at start and again at finish in case the first ran too early. */
@@ -372,6 +372,13 @@ internal fun isProtonPage(scheme: String?, host: String?): Boolean =
 internal fun DriveBrowserDialog(
     actions: AccountActions,
     onDismiss: () -> Unit,
+    /** What the top of the tree is called. */
+    title: String = "Your Drive",
+    /** The account's places and folders; the Proton account's unless given. */
+    listPlaces: suspend () -> List<DrivePlaceRecord> = { NativeRuntime.engine().drivePlaces() },
+    listFolder: suspend (String, String) -> List<DriveEntryRecord> = { volumeId, linkId ->
+        NativeRuntime.engine().driveFolder(volumeId, linkId)
+    },
 ) {
     val trail = remember { mutableStateListOf<Pair<String, DrivePlaceRecord>>() }
     var places by remember { mutableStateOf<List<DrivePlaceRecord>?>(null) }
@@ -383,13 +390,13 @@ internal fun DriveBrowserDialog(
         error = null
         if (current == null) {
             if (places == null) {
-                runCatching { NativeRuntime.engine().drivePlaces() }
+                runCatching { listPlaces() }
                     .onSuccess { places = it }
                     .onFailure { error = it.reason }
             }
         } else {
             entries = null
-            runCatching { NativeRuntime.engine().driveFolder(current.volumeId, current.linkId) }
+            runCatching { listFolder(current.volumeId, current.linkId) }
                 .onSuccess { entries = it }
                 .onFailure { error = it.reason }
         }
@@ -402,7 +409,7 @@ internal fun DriveBrowserDialog(
                 TopAppBar(
                     title = {
                         Text(
-                            trail.lastOrNull()?.first ?: "Your Drive",
+                            trail.lastOrNull()?.first ?: title,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )

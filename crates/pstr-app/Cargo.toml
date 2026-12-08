@@ -12,6 +12,11 @@ authors.workspace = true
 name = "proton-stream"
 path = "src/main.rs"
 
+[features]
+# The Axion build: an account on a self-hosted Axion server next to the
+# Proton one, under its own name and icon. Off by default.
+axion = ["pstr-core/axion"]
+
 [dependencies]
 pstr-core.workspace = true
 pstr-meta.workspace = true

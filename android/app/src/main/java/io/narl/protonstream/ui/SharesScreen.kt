@@ -88,6 +88,8 @@ internal fun SharesScreen(
     onAddInvited: suspend (List<InvitedShareRecord>) -> String? = { null },
     /** The invite for these shares, or for every share when empty. */
     inviteLink: (suspend (List<String>) -> Result<InviteRecord>)? = null,
+    /** Accounts a build adds below the Proton one; none in the Proton build. */
+    moreAccounts: @Composable () -> Unit = {},
 ) {
     var showAdd by remember { mutableStateOf(false) }
     var typing by remember { mutableStateOf(false) }
@@ -112,6 +114,7 @@ internal fun SharesScreen(
                                 onBrowse = { browsing = true },
                             )
                         }
+                        item(key = "more-accounts") { moreAccounts() }
                     }
                     if (shares.isEmpty()) {
                         item(key = "empty") {

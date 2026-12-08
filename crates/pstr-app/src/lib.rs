@@ -20,6 +20,8 @@
 //! `examples/embedded_video.rs`, which is the smoke test for [`video`].
 
 pub mod app;
+#[cfg(feature = "axion")]
+pub mod axion;
 pub mod desktop_prefs;
 pub mod engine;
 pub mod inhibit;
@@ -33,3 +35,19 @@ pub mod ui;
 pub mod verify;
 pub mod video;
 pub mod window;
+
+/// What the app calls itself, where the desktop knows it from, and its icon.
+#[cfg(not(feature = "axion"))]
+mod identity {
+    pub const APP_NAME: &str = "Proton Stream";
+    /// The binary, window title and MPRIS name.
+    pub const BIN: &str = "proton-stream";
+    /// The desktop entry and Wayland app id.
+    pub const APP_ID: &str = "io.narl.proton-stream";
+    pub const ICON: &[u8] = include_bytes!("../assets/icon-256.png");
+}
+#[cfg(feature = "axion")]
+mod identity {
+    pub use crate::axion::{APP_ID, APP_NAME, BIN, ICON};
+}
+pub use identity::{APP_ID, APP_NAME, BIN, ICON};

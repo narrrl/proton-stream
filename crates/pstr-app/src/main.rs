@@ -68,17 +68,17 @@ fn main() -> anyhow::Result<()> {
     let mut viewport = egui::ViewportBuilder::default();
     // X11 and Windows take the icon from the window. Wayland ignores this and
     // looks the app id up in the installed desktop entry instead.
-    match eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon-256.png")) {
+    match eframe::icon_data::from_png_bytes(pstr_app::ICON) {
         Ok(icon) => viewport = viewport.with_icon(icon),
         Err(error) => tracing::debug!("window icon: {error}"),
     }
     let mut options = eframe::NativeOptions {
         viewport: viewport
-            .with_title("proton-stream")
+            .with_title(pstr_app::BIN)
             .with_inner_size(window.map_or([1180.0, 780.0], |state| [state.width, state.height]))
             .with_maximized(window.is_some_and(|state| state.maximized))
             .with_min_inner_size([720.0, 480.0])
-            .with_app_id("io.narl.proton-stream"),
+            .with_app_id(pstr_app::APP_ID),
         ..Default::default()
     };
     // Off on Wayland, where a swap on a window nobody is looking at never
@@ -87,7 +87,7 @@ fn main() -> anyhow::Result<()> {
     options.glow_options.vsync = pstr_app::pacing::vsync();
 
     eframe::run_native(
-        "proton-stream",
+        pstr_app::BIN,
         options,
         Box::new(move |cc| {
             pstr_app::app::App::new(cc, runtime, dirs, instance, request)

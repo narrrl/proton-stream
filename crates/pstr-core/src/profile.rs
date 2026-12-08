@@ -47,11 +47,15 @@ use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::account::AccountKind;
 use crate::catalog::{Catalog, TitleTrackPrefs};
 use crate::config::{AppDirs, read_json, write_json};
 use crate::error::Result;
 use crate::metadata::{MetadataConfig, MetadataRecord, ProviderId, TitleMetadata};
-use crate::shares::{AccountFolder, Share, ShareSecrets, ShareStore};
+use crate::shares::{
+    AccountFolder, Share, ShareSecrets, ShareStore, link_origin, link_share_id, share_account,
+    token_from_url,
+};
 
 const SHARE: &str = "share/";
 const TRACKS: &str = "tracks/";
@@ -151,6 +155,10 @@ impl ProfileChanges {
 pub(crate) struct Profile<'a> {
     pub store: &'a ShareStore,
     pub catalog: &'a Mutex<Catalog>,
+    /// Whose profile this is. Only that account's shares are read into it or
+    /// taken out of it: a Proton profile never holds a self-hosted server's
+    /// link or folder, nor the other way round.
+    pub kind: AccountKind,
 }
 
 /// What is on this device, register by register.
@@ -167,8 +175,12 @@ struct Observed {
     list_read: bool,
 }
 
-fn state_file(dirs: &AppDirs) -> PathBuf {
-    dirs.config.join("sync-state.json")
+/// What `kind`'s profile last synced. Proton's is the file there always was.
+fn state_file(dirs: &AppDirs, kind: AccountKind) -> PathBuf {
+    dirs.config.join(match kind {
+        AccountKind::Proton => "sync-state.json",
+        AccountKind::Axion => "sync-state-axion.json",
+    })
 }
 
 fn tmdb_secret() -> String {
@@ -190,7 +202,7 @@ impl Profile<'_> {
         remote: impl IntoIterator<Item = &'r Registers>,
         now: i64,
     ) -> Result<(Registers, ProfileChanges)> {
-        let path = state_file(self.dirs());
+        let path = state_file(self.dirs(), self.kind);
         let stored = read_json::<State>(&path)?;
         let first = stored.is_none();
         let mut state = stored.unwrap_or_default();
@@ -233,7 +245,10 @@ impl Profile<'_> {
 
         if let Ok(shares) = self.store.list() {
             observed.shares_listed = true;
-            for share in shares {
+            for share in shares
+                .into_iter()
+                .filter(|share| share.account() == self.kind)
+            {
                 let key = format!("{SHARE}{}", share.id);
                 let secrets = if share.folder.is_some() {
                     None
@@ -397,6 +412,11 @@ impl Profile<'_> {
         value: Option<&Value>,
         changes: &mut ProfileChanges,
     ) -> Result<()> {
+        if share_account(id) != self.kind {
+            return Err(invalid(
+                "a share of another account is in this account's profile",
+            ));
+        }
         let existing = self.store.list()?.into_iter().find(|share| share.id == id);
         let Some(value) = value else {
             if existing.is_some() {
@@ -406,9 +426,15 @@ impl Profile<'_> {
             return Ok(());
         };
         let synced: SyncedShare = parse(value)?;
-        let expected = match (&synced.folder, &synced.url) {
-            (Some(folder), _) => folder.share_id(),
-            (None, Some(_)) => format!("share-{}", synced.token),
+        let (expected, server) = match (&synced.folder, &synced.url) {
+            (Some(folder), _) => (folder.share_id(), None),
+            (None, Some(url)) => {
+                let (kind, server) = link_origin(url)?;
+                if token_from_url(url)? != synced.token {
+                    return Err(invalid("a synced link's token does not match its URL"));
+                }
+                (link_share_id(kind, &synced.token), server)
+            }
             (None, None) => return Err(invalid("a synced link has no URL")),
         };
         if expected != id {
@@ -426,6 +452,7 @@ impl Profile<'_> {
                 .as_ref()
                 .is_some_and(|secrets| secrets.custom_password.is_some()),
             folder: synced.folder,
+            server,
         };
         if existing.as_ref() == Some(&share)
             && secrets.as_ref().is_none_or(|secrets| {
@@ -499,6 +526,17 @@ fn stamp(registers: &mut Registers, observed: Observed, now: i64) {
 /// time the provider is asked again, and a register re-stamped by every
 /// refresh would bounce between devices for ever.
 fn same(key: &str, a: Option<&Value>, b: Option<&Value>) -> bool {
+    // A share is compared as what it reads as: a folder written before its
+    // account was recorded is the same Proton folder as one written after,
+    // and re-stamping it would bounce between older builds and this one.
+    if key.starts_with(SHARE) {
+        let read = |value: Option<&Value>| {
+            value.map(|value| serde_json::from_value::<SyncedShare>(value.clone()).ok())
+        };
+        if let (Some(Some(a)), Some(Some(b))) = (read(a), read(b)) {
+            return a == b;
+        }
+    }
     if key.starts_with(MATCH) {
         let pointer = |value: Option<&Value>| {
             value.map(|value| {
@@ -618,9 +656,14 @@ pub(crate) mod tests {
         }
 
         pub(crate) fn profile(&self) -> Profile<'_> {
+            self.profile_of(AccountKind::Proton)
+        }
+
+        pub(crate) fn profile_of(&self, kind: AccountKind) -> Profile<'_> {
             Profile {
                 store: &self.store,
                 catalog: &self.catalog,
+                kind,
             }
         }
 
@@ -894,5 +937,120 @@ pub(crate) mod tests {
         let (registers, changes) = phone.sync(&[&forged], 20);
         assert!(changes.shares_added.is_empty());
         assert!(!registers.contains_key("share/share-OTHER"));
+    }
+
+    /// A share of the other account, as `put_synced` would record it.
+    fn put_axion_folder(device: &Device) -> String {
+        let folder = AccountFolder {
+            volume_id: "v".into(),
+            link_id: "l".into(),
+            account: AccountKind::Axion,
+        };
+        let id = folder.share_id();
+        device
+            .store
+            .put_synced(
+                Share {
+                    id: id.clone(),
+                    name: "Home server".into(),
+                    token: String::new(),
+                    has_custom_password: false,
+                    folder: Some(folder),
+                    server: None,
+                },
+                None,
+            )
+            .unwrap();
+        id
+    }
+
+    #[test]
+    fn each_accounts_profile_carries_only_its_own_shares() {
+        let laptop = Device::new("laptop-split");
+        laptop.store.add("Anime", LINK, None).unwrap();
+        let axion = put_axion_folder(&laptop);
+
+        let (proton, _) = laptop.profile().sync([], 10).unwrap();
+        assert!(proton.contains_key("share/share-ABCDEFGHIJ"));
+        assert!(
+            !proton.keys().any(|key| key.contains("axion")),
+            "{proton:?}"
+        );
+
+        let (theirs, _) = laptop.profile_of(AccountKind::Axion).sync([], 10).unwrap();
+        assert!(theirs.contains_key(&format!("share/{axion}")));
+        assert!(!theirs.contains_key("share/share-ABCDEFGHIJ"));
+
+        // Neither profile reads the other's share as removed.
+        let (proton, _) = laptop.profile().sync([], 20).unwrap();
+        assert!(!proton.contains_key(&format!("share/{axion}")));
+        assert_eq!(laptop.store.list().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn a_share_of_the_other_account_is_never_taken_from_a_profile() {
+        let laptop = Device::new("laptop-foreign");
+        put_axion_folder(&laptop);
+        let (axion, _) = laptop.profile_of(AccountKind::Axion).sync([], 10).unwrap();
+
+        // Another account's share in the Proton profile is refused...
+        let phone = Device::new("phone-foreign");
+        let (registers, changes) = phone.sync(&[&axion], 20);
+        assert!(changes.shares_added.is_empty());
+        assert!(!registers.keys().any(|key| key.contains("axion")));
+        assert!(phone.store.list().unwrap().is_empty());
+
+        // ...and a Proton link in the other's profile, under either id.
+        let mut forged = Registers::new();
+        for id in ["share-ABCDEFGHIJ", "axion-share-ABCDEFGHIJ"] {
+            forged.insert(
+                format!("share/{id}"),
+                Register {
+                    value: Some(serde_json::json!({
+                        "name": "x", "token": "ABCDEFGHIJ", "url": LINK
+                    })),
+                    updated_at: 10,
+                },
+            );
+        }
+        let (_, changes) = phone
+            .profile_of(AccountKind::Axion)
+            .sync([&forged], 30)
+            .unwrap();
+        assert!(changes.shares_added.is_empty());
+        assert!(phone.store.list().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_proton_folder_from_before_accounts_were_named_is_not_stamped_again() {
+        let laptop = Device::new("laptop-old-folder");
+        laptop
+            .store
+            .add_folder(
+                "Mine",
+                AccountFolder {
+                    volume_id: "v".into(),
+                    link_id: "l".into(),
+                    account: AccountKind::Proton,
+                },
+            )
+            .unwrap();
+        let (mut registers, _) = laptop.sync(&[], 10);
+        // What an older build wrote for the same folder.
+        let key = registers
+            .keys()
+            .find(|key| key.starts_with("share/drive-"))
+            .unwrap()
+            .clone();
+        let old = Register {
+            value: Some(serde_json::json!({
+                "name": "Mine", "folder": {"volume_id": "v", "link_id": "l"}
+            })),
+            updated_at: 15,
+        };
+        registers.insert(key.clone(), old.clone());
+        let (after, changes) = laptop.sync(&[&registers], 20);
+        assert!(changes.shares_changed.is_empty());
+        assert_eq!(after[&key].updated_at, 15);
     }
 }

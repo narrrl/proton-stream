@@ -149,7 +149,7 @@ mod platform {
         directories::BaseDirs::new()
             .and_then(|base| base.runtime_dir().map(std::path::Path::to_path_buf))
             .unwrap_or_else(|| dirs.cache.clone())
-            .join("io.narl.proton-stream.sock")
+            .join(format!("{}.sock", crate::APP_ID))
     }
 
     pub fn claim(_: &tokio::runtime::Runtime, dirs: &AppDirs, request: &Request) -> Claim {
@@ -238,7 +238,7 @@ mod platform {
                 }
                 key
             });
-        format!(r"\\.\pipe\io.narl.proton-stream.{key}")
+        format!(r"\\.\pipe\{}.{key}", crate::APP_ID)
     }
 
     fn server(name: &str, first: bool) -> std::io::Result<NamedPipeServer> {

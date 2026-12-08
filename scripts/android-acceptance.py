@@ -45,8 +45,8 @@ PACKAGE = f"{APPLICATION_ID}.debug"
 
 LIVE_TEST_CLASS = "io.narl.protonstream.live.LiveShareTest"
 
-DEBUG_APK = REPO_ROOT / "android/app/build/outputs/apk/debug/app-debug.apk"
-RELEASE_APK = REPO_ROOT / "android/app/build/outputs/apk/release/app-release.apk"
+DEBUG_APK = REPO_ROOT / "android/app/build/outputs/apk/proton/debug/app-proton-debug.apk"
+RELEASE_APK = REPO_ROOT / "android/app/build/outputs/apk/proton/release/app-proton-release.apk"
 
 
 class CaseError(Exception):
@@ -449,7 +449,7 @@ def run_instrumentation(
         if not shutil.which("gradle"):
             raise CaseSkipped("no android/gradlew and no gradle on PATH")
         gradle = ["gradle"]
-    task = "connectedReleaseAndroidTest" if options.test_release else "connectedDebugAndroidTest"
+    task = "connectedProtonReleaseAndroidTest" if options.test_release else "connectedProtonDebugAndroidTest"
     env = dict(os.environ)
     # `testBuildType` is read from this variable in build.gradle.kts, so without
     # it Gradle configures the debug variant and the release task simply does

@@ -6,6 +6,7 @@
 //! because "sign in" alone does not say why an app that streams public links
 //! would want a password.
 
+use pstr_core::AccountKind;
 use pstr_core::account::{DriveEntry, DrivePlace, PlaceKind};
 use pstr_core::proton_sdk::ids::NodeUid;
 use pstr_core::sync::SyncReport;
@@ -155,7 +156,7 @@ pub fn section(ui: &mut egui::Ui, panel: &mut AccountPanel, actions: &mut Vec<Ac
     });
 }
 
-fn card(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
+pub(crate) fn card(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
     egui::Frame::new()
         .fill(theme::card())
         .corner_radius(egui::CornerRadius::same(theme::radius::MD))
@@ -201,7 +202,7 @@ fn sign_in_form(ui: &mut egui::Ui, panel: &mut AccountPanel, actions: &mut Vec<A
     });
 }
 
-fn code_form(ui: &mut egui::Ui, panel: &mut AccountPanel, actions: &mut Vec<Action>) {
+pub(crate) fn code_form(ui: &mut egui::Ui, panel: &mut AccountPanel, actions: &mut Vec<Action>) {
     ui.label(ui::muted("Two-factor code from your authenticator app"));
     let field = ui.add(
         egui::TextEdit::singleline(&mut panel.code)
@@ -235,7 +236,7 @@ fn code_form(ui: &mut egui::Ui, panel: &mut AccountPanel, actions: &mut Vec<Acti
     });
 }
 
-fn mailbox_form(ui: &mut egui::Ui, panel: &mut AccountPanel, actions: &mut Vec<Action>) {
+pub(crate) fn mailbox_form(ui: &mut egui::Ui, panel: &mut AccountPanel, actions: &mut Vec<Action>) {
     ui.label(ui::muted(
         "This account has a separate mailbox password. It unlocks your files, and is kept \
          in your system keyring.",
@@ -315,7 +316,7 @@ fn signed_in(
 }
 
 /// "Synced 3 min ago · 2 positions from other devices".
-fn sync_line(at: i64, report: &SyncReport, now: i64) -> String {
+pub(crate) fn sync_line(at: i64, report: &SyncReport, now: i64) -> String {
     let mut line = format!("Synced {}", ui::ago(at, now));
     if report.applied > 0 {
         line.push_str(&format!(
@@ -326,14 +327,14 @@ fn sync_line(at: i64, report: &SyncReport, now: i64) -> String {
     line
 }
 
-fn error_line(ui: &mut egui::Ui, panel: &AccountPanel) {
+pub(crate) fn error_line(ui: &mut egui::Ui, panel: &AccountPanel) {
     if let Some(error) = &panel.error {
         ui.label(theme::Role::Caption.rich(error).color(theme::danger()));
         ui.add_space(theme::space::S);
     }
 }
 
-fn busy_line(ui: &mut egui::Ui, panel: &AccountPanel, text: &str) {
+pub(crate) fn busy_line(ui: &mut egui::Ui, panel: &AccountPanel, text: &str) {
     if panel.busy {
         ui.add(egui::Spinner::new().size(14.0));
         ui.label(ui::muted(text));
@@ -352,7 +353,27 @@ pub fn browser(
     }
     ui.add_space(theme::space::XXL);
     ui::section(ui, "Add from your Drive");
-    let browser = &mut panel.browser;
+    drive_browser(
+        ui,
+        &mut panel.browser,
+        shares,
+        AccountKind::Proton,
+        ("Drive", "Browse your Drive"),
+        actions,
+    );
+}
+
+/// The Drive browser's card: places, then folders, and adding one. `kind`
+/// is whose Drive it is, so a folder of the other account is not taken for
+/// this one's.
+pub(crate) fn drive_browser(
+    ui: &mut egui::Ui,
+    browser: &mut DriveBrowser,
+    shares: &[pstr_core::Share],
+    kind: AccountKind,
+    (root, browse): (&str, &str),
+    actions: &mut Vec<Action>,
+) {
     if !browser.open {
         ui.label(ui::muted(
             "A folder of your own Drive becomes a share like any link: crawled, browsable and \
@@ -360,10 +381,7 @@ pub fn browser(
         ));
         ui.add_space(theme::space::L);
         if ui
-            .button(format!(
-                "{}  Browse your Drive",
-                egui_phosphor::regular::FOLDER
-            ))
+            .button(format!("{}  {browse}", egui_phosphor::regular::FOLDER))
             .clicked()
         {
             browser.open = true;
@@ -385,7 +403,7 @@ pub fn browser(
             {
                 browser.up(actions);
             }
-            let mut crumbs = vec!["Drive".to_owned()];
+            let mut crumbs = vec![root.to_owned()];
             crumbs.extend(browser.trail.iter().map(|(name, _)| name.clone()));
             ui.label(
                 egui::RichText::new(
@@ -471,7 +489,7 @@ pub fn browser(
                 share
                     .folder
                     .as_ref()
-                    .is_some_and(|folder| folder.uid() == *uid)
+                    .is_some_and(|folder| folder.account == kind && folder.uid() == *uid)
             });
             ui.horizontal(|ui| {
                 if added {

@@ -37,13 +37,19 @@ use proton_sdk::ids::{DriveEventId, LinkId, NodeUid, VolumeId};
 use proton_sdk::telemetry::{NoopTelemetry, Telemetry};
 use serde::{Deserialize, Serialize};
 
-use crate::account::Account;
+use crate::account::{AccountKind, Accounts};
 use crate::config::{AppDirs, read_json, write_json};
 use crate::error::{Error, Result};
 
 /// The credential-store service name. One entry per share, keyed by share id.
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
+/// The Axion build is a separate app with a keyring service of its own.
+#[cfg(all(
+    not(any(target_os = "android", target_os = "ios")),
+    not(feature = "axion")
+))]
 const KEYRING_SERVICE: &str = "proton-stream";
+#[cfg(all(not(any(target_os = "android", target_os = "ios")), feature = "axion"))]
+const KEYRING_SERVICE: &str = "axion-stream";
 
 /// Secret persistence supplied by the platform.
 ///
@@ -87,13 +93,54 @@ pub struct Share {
     /// public link; `token` is then empty and there are no secrets.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folder: Option<AccountFolder>,
+    /// The self-hosted server a link lives on, as its API base URL; `None`
+    /// for Proton's links and for folders. For showing only: a link always
+    /// opens on the server its own URL names.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server: Option<String>,
 }
 
-/// A folder of the signed-in account, kept as a library share.
+impl Share {
+    /// Whose share this is. See [`share_account`].
+    pub fn account(&self) -> AccountKind {
+        share_account(&self.id)
+    }
+}
+
+/// What the ids of a self-hosted server's shares start with. Proton's are
+/// `share-…` and `drive-…` as they always were.
+const AXION_ID_PREFIX: &str = "axion-";
+
+/// Whose share `id` is: a self-hosted server's ids carry their own prefix, so
+/// a share's id says which account it belongs to wherever the id travels —
+/// the catalog, watch history, the synced profile.
+pub fn share_account(id: &str) -> AccountKind {
+    if id.starts_with(AXION_ID_PREFIX) {
+        AccountKind::Axion
+    } else {
+        AccountKind::Proton
+    }
+}
+
+/// The id of the link share `token` names on `kind`'s server.
+pub(crate) fn link_share_id(kind: AccountKind, token: &str) -> String {
+    match kind {
+        AccountKind::Proton => format!("share-{token}"),
+        AccountKind::Axion => format!("{AXION_ID_PREFIX}share-{token}"),
+    }
+}
+
+/// A folder of a signed-in account, kept as a library share.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AccountFolder {
     pub volume_id: String,
     pub link_id: String,
+    /// Which account it opens through. Always written, so a build that reads
+    /// it can never take a self-hosted server's folder for a Proton one;
+    /// missing in what builds before there was a choice wrote, which were
+    /// all Proton's.
+    #[serde(default)]
+    pub account: AccountKind,
 }
 
 impl AccountFolder {
@@ -122,7 +169,10 @@ impl AccountFolder {
             .iter()
             .map(|byte| format!("{byte:02x}"))
             .collect();
-        format!("drive-{hex}")
+        match self.account {
+            AccountKind::Proton => format!("drive-{hex}"),
+            AccountKind::Axion => format!("{AXION_ID_PREFIX}drive-{hex}"),
+        }
     }
 }
 
@@ -163,8 +213,9 @@ impl ShareStore {
     /// failure then leaves no config row pointing at credentials that do not
     /// exist, which would read as a share that exists but can never be opened.
     pub fn add(&self, name: &str, url: &str, custom_password: Option<&str>) -> Result<Share> {
+        let host = LinkHost::of(url)?;
         let token = token_from_url(url)?;
-        let id = format!("share-{token}");
+        let id = link_share_id(host.kind(), &token);
 
         let mut shares = self.list()?;
         if shares.iter().any(|share| share.id == id) {
@@ -187,6 +238,7 @@ impl ShareStore {
             token,
             has_custom_password: secrets.custom_password.is_some(),
             folder: None,
+            server: host.server_url(),
         };
         shares.push(share.clone());
         write_json(&self.dirs.shares_file(), &shares)?;
@@ -207,20 +259,24 @@ impl ShareStore {
         url: &str,
         custom_password: Option<&str>,
     ) -> Result<(Share, ShareClient)> {
+        let host = LinkHost::of(url)?;
         let token = token_from_url(url)?;
-        let id = format!("share-{token}");
+        let id = link_share_id(host.kind(), &token);
         if self.list()?.iter().any(|share| share.id == id) {
             return Err(Error::Config(
                 "that link is already in the library".to_owned(),
             ));
         }
+        // For a self-hosted server this asks it who it is, so a link to
+        // anything that is not an Axion server fails saying so.
+        let config = host.configuration(self.secrets.as_ref()).await?;
         let custom_password = custom_password.filter(|password| !password.is_empty());
-        let client = match open_link(url, custom_password, None).await {
+        let client = match open_link(config.clone(), url, custom_password, None).await {
             Ok(client) => client,
             // Asked only after a refusal: the link's public flags cost a round
             // trip, and most links open without one.
             Err(error) if custom_password.is_none() => {
-                let protected = ProtonDrivePublicLinkClient::info(client_configuration(), url)
+                let protected = ProtonDrivePublicLinkClient::info(config, url)
                     .await
                     .is_ok_and(|info| info.is_custom_password_protected);
                 return Err(if protected {
@@ -283,7 +339,7 @@ impl ShareStore {
 
     /// Whether the library already holds the share `url` links to.
     pub fn contains_link(&self, url: &str) -> Result<bool> {
-        let id = format!("share-{}", token_from_url(url)?);
+        let id = link_share_id(LinkHost::of(url)?.kind(), &token_from_url(url)?);
         Ok(self.list()?.iter().any(|share| share.id == id))
     }
 
@@ -312,6 +368,12 @@ impl ShareStore {
     /// Nothing goes in the credential store: the folder opens through the
     /// account's session, which [`crate::account::AccountStore`] keeps.
     pub fn add_folder(&self, name: &str, folder: AccountFolder) -> Result<Share> {
+        #[cfg(not(feature = "axion"))]
+        if folder.account != AccountKind::Proton {
+            return Err(Error::Config(
+                "this build adds folders of a Proton account only".to_owned(),
+            ));
+        }
         let id = folder.share_id();
         let mut shares = self.list()?;
         if shares.iter().any(|share| share.id == id) {
@@ -325,6 +387,7 @@ impl ShareStore {
             token: String::new(),
             has_custom_password: false,
             folder: Some(folder),
+            server: None,
         };
         shares.push(share.clone());
         write_json(&self.dirs.shares_file(), &shares)?;
@@ -349,6 +412,7 @@ impl ShareStore {
         url: &str,
         custom_password: Option<&str>,
     ) -> Result<Share> {
+        let host = LinkHost::of(url)?;
         let token = token_from_url(url)?;
         let mut shares = self.list()?;
         let share = shares
@@ -360,7 +424,7 @@ impl ShareStore {
                 "that share is a folder of your account and has no link".to_owned(),
             ));
         }
-        if share.token != token {
+        if share.token != token || share.id != link_share_id(host.kind(), &token) {
             return Err(Error::Config(
                 "that link is for a different share; add it as a new one".to_owned(),
             ));
@@ -416,9 +480,10 @@ impl ShareStore {
         Ok(self.secrets.delete(id)?)
     }
 
-    /// Open a share: a link as a visitor, a folder through `account`.
-    pub async fn open(&self, share: &Share, account: Option<&Account>) -> Result<ShareClient> {
-        self.open_observed(share, account, None).await
+    /// Open a share: a link as a visitor, a folder through the account it
+    /// belongs to in `accounts`.
+    pub async fn open(&self, share: &Share, accounts: &Accounts) -> Result<ShareClient> {
+        self.open_observed(share, accounts, None).await
     }
 
     /// [`open`](Self::open), reporting every request the share's client
@@ -431,15 +496,27 @@ impl ShareStore {
     pub async fn open_observed(
         &self,
         share: &Share,
-        account: Option<&Account>,
+        accounts: &Accounts,
         telemetry: Option<Arc<dyn Telemetry>>,
     ) -> Result<ShareClient> {
         if let Some(folder) = &share.folder {
-            let account = account.ok_or_else(|| {
-                Error::SignedOut(format!(
-                    "sign in to Proton to open {}, a folder of your account",
+            if folder.account != share.account() {
+                return Err(Error::Config(format!(
+                    "{} names one account and belongs to another; remove and re-add it",
                     share.name
-                ))
+                )));
+            }
+            let account = accounts.get(folder.account).ok_or_else(|| {
+                Error::SignedOut(match folder.account {
+                    AccountKind::Proton => format!(
+                        "sign in to Proton to open {}, a folder of your account",
+                        share.name
+                    ),
+                    AccountKind::Axion => format!(
+                        "sign in to your server to open {}, a folder of your account there",
+                        share.name
+                    ),
+                })
             })?;
             let mut client = account.drive().clone();
             if let Some(telemetry) = telemetry {
@@ -451,7 +528,23 @@ impl ShareStore {
             });
         }
         let secrets = self.load_secrets(&share.id)?;
-        open_link(&secrets.url, secrets.custom_password.as_deref(), telemetry).await
+        // The id was made from the link's host when it was added; a link
+        // whose host now reads as another server's is not opened at all.
+        let host = LinkHost::of(&secrets.url)?;
+        if host.kind() != share.account() {
+            return Err(Error::Config(format!(
+                "{}'s link is not on the server it was added from; remove and re-add it",
+                share.name
+            )));
+        }
+        let config = host.configuration(self.secrets.as_ref()).await?;
+        open_link(
+            config,
+            &secrets.url,
+            secrets.custom_password.as_deref(),
+            telemetry,
+        )
+        .await
     }
 
     fn store_secrets(&self, id: &str, secrets: &ShareSecrets) -> Result<()> {
@@ -473,22 +566,19 @@ impl ShareStore {
 
 /// Open a public link as a visitor.
 async fn open_link(
+    config: ProtonClientConfiguration,
     url: &str,
     custom_password: Option<&str>,
     telemetry: Option<Arc<dyn Telemetry>>,
 ) -> Result<ShareClient> {
     let telemetry = telemetry.unwrap_or_else(NoopTelemetry::shared);
-    let client = ProtonDrivePublicLinkClient::open_with_telemetry(
-        client_configuration(),
-        url,
-        custom_password,
-        telemetry,
-    )
-    .await?
-    // The SDK default is sized for a background sync daemon. A player that
-    // seeks wants more blocks in flight; at 4 MiB each this is a 192 MiB
-    // ceiling, which is unremarkable for a desktop app.
-    .with_max_inflight_blocks(48);
+    let client =
+        ProtonDrivePublicLinkClient::open_with_telemetry(config, url, custom_password, telemetry)
+            .await?
+            // The SDK default is sized for a background sync daemon. A player that
+            // seeks wants more blocks in flight; at 4 MiB each this is a 192 MiB
+            // ceiling, which is unremarkable for a desktop app.
+            .with_max_inflight_blocks(48);
     Ok(ShareClient::PublicLink(Box::new(client)))
 }
 
@@ -689,9 +779,9 @@ impl SharedLibrary {
     /// reported as failures like any other share that will not open.
     pub async fn open_all(
         store: &ShareStore,
-        account: Option<&Account>,
+        accounts: &Accounts,
     ) -> Result<(Self, Vec<(Share, Error)>)> {
-        Self::open_all_reusing(store, BTreeMap::new(), account).await
+        Self::open_all_reusing(store, BTreeMap::new(), accounts).await
     }
 
     /// Open every configured share, reusing the clients in `reusable`.
@@ -704,7 +794,7 @@ impl SharedLibrary {
     pub async fn open_all_reusing(
         store: &ShareStore,
         mut reusable: BTreeMap<String, ShareClient>,
-        account: Option<&Account>,
+        accounts: &Accounts,
     ) -> Result<(Self, Vec<(Share, Error)>)> {
         let mut clients = BTreeMap::new();
         let mut failures = Vec::new();
@@ -717,7 +807,7 @@ impl SharedLibrary {
                 clients.insert(share.id, client);
                 continue;
             }
-            match store.open(&share, account).await {
+            match store.open(&share, accounts).await {
                 Ok(client) => {
                     sessions.mark(&share.id);
                     clients.insert(share.id.clone(), client);
@@ -978,9 +1068,72 @@ const APP_VERSION: &str = concat!("external-drive-stream@", env!("CARGO_PKG_VERS
 
 const USER_AGENT: &str = concat!("proton-stream/", env!("CARGO_PKG_VERSION"));
 
-/// The API configuration every visitor client is built from.
+/// The API configuration every client is built from: Proton's. A
+/// self-hosted server's starts from it too (see the `axion` module).
 pub(crate) fn client_configuration() -> ProtonClientConfiguration {
     ProtonClientConfiguration::new(APP_VERSION).with_user_agent(USER_AGENT)
+}
+
+/// Whose server the link `url` is on, and that server's base URL when it is
+/// not Proton's. Refused like [`ShareStore::add`] refuses it.
+pub(crate) fn link_origin(url: &str) -> Result<(AccountKind, Option<String>)> {
+    let host = LinkHost::of(url)?;
+    Ok((host.kind(), host.server_url()))
+}
+
+/// The server a public share link opens on, from its host.
+///
+/// Proton's links go to Proton's API, and nothing about them is asked of any
+/// other server. A build without the `axion` feature knows no other server,
+/// and refuses a link on any other host before a request is made.
+enum LinkHost {
+    Proton,
+    #[cfg(feature = "axion")]
+    Axion(crate::axion::Server),
+}
+
+impl LinkHost {
+    fn of(url: &str) -> Result<Self> {
+        if proton_sdk::config::is_proton_url(url.trim()) {
+            return Ok(Self::Proton);
+        }
+        #[cfg(feature = "axion")]
+        if let Some(server) = crate::axion::Server::of_share_link(url) {
+            return Ok(Self::Axion(server));
+        }
+        Err(Error::Config("not a Proton Drive share link".to_owned()))
+    }
+
+    fn kind(&self) -> AccountKind {
+        match self {
+            Self::Proton => AccountKind::Proton,
+            #[cfg(feature = "axion")]
+            Self::Axion(_) => AccountKind::Axion,
+        }
+    }
+
+    /// The configuration to open a link on this host with. A self-hosted
+    /// server's is the one remembered for it, or, the first time, what it
+    /// says about itself when asked; see the `axion` module.
+    async fn configuration(&self, secrets: &dyn SecretStore) -> Result<ProtonClientConfiguration> {
+        match self {
+            Self::Proton => {
+                let _ = secrets;
+                Ok(client_configuration())
+            }
+            #[cfg(feature = "axion")]
+            Self::Axion(server) => crate::axion::server_configuration(secrets, server).await,
+        }
+    }
+
+    /// The self-hosted server's base URL, for [`Share::server`].
+    fn server_url(&self) -> Option<String> {
+        match self {
+            Self::Proton => None,
+            #[cfg(feature = "axion")]
+            Self::Axion(server) => Some(server.base_url().to_owned()),
+        }
+    }
 }
 
 /// The share token a link names, or why it is not a usable share link.
@@ -998,7 +1151,7 @@ pub fn share_token(url: &str) -> Result<String> {
 
 /// The SDK's parser, with messages that say what to fix. None of them repeat
 /// the URL, whose fragment is the password.
-fn token_from_url(url: &str) -> Result<String> {
+pub(crate) fn token_from_url(url: &str) -> Result<String> {
     match proton_drive_rs::parse_public_link_url(url) {
         Ok((token, _password)) => Ok(token),
         Err(_) if !url.contains("/urls/") => {
@@ -1261,6 +1414,7 @@ mod tests {
                 AccountFolder {
                     volume_id: "v".into(),
                     link_id: "l".into(),
+                    account: AccountKind::Proton,
                 },
             )
             .expect("add folder");
@@ -1296,6 +1450,7 @@ mod tests {
                 AccountFolder {
                     volume_id: "v".into(),
                     link_id: "l".into(),
+                    account: AccountKind::Proton,
                 },
             )
             .expect("add folder");
@@ -1355,5 +1510,127 @@ mod tests {
         let token = token_from_url("https://drive.proton.me/urls/ABC123#s3cr3t").unwrap();
         let id = format!("share-{token}");
         assert!(!id.contains("s3cr3t"), "id must not embed the password");
+    }
+
+    fn folder(account: AccountKind) -> AccountFolder {
+        AccountFolder {
+            volume_id: "vol".into(),
+            link_id: "link".into(),
+            account,
+        }
+    }
+
+    #[test]
+    fn a_folders_share_id_says_whose_folder_it_is() {
+        let proton = folder(AccountKind::Proton).share_id();
+        let axion = folder(AccountKind::Axion).share_id();
+        // Proton's ids are the ones there always were.
+        assert!(proton.starts_with("drive-"), "{proton}");
+        assert_eq!(axion, format!("axion-{proton}"));
+        assert_eq!(share_account(&proton), AccountKind::Proton);
+        assert_eq!(share_account(&axion), AccountKind::Axion);
+        assert_eq!(share_account("share-ABC"), AccountKind::Proton);
+        assert_eq!(
+            share_account(&link_share_id(AccountKind::Axion, "ABC")),
+            AccountKind::Axion
+        );
+    }
+
+    #[test]
+    fn a_folder_always_names_its_account_and_an_old_one_reads_as_protons() {
+        assert_eq!(
+            serde_json::to_string(&folder(AccountKind::Proton)).unwrap(),
+            r#"{"volume_id":"vol","link_id":"link","account":"proton"}"#
+        );
+        assert!(
+            serde_json::to_string(&folder(AccountKind::Axion))
+                .unwrap()
+                .contains(r#""account":"axion""#)
+        );
+        let old: AccountFolder =
+            serde_json::from_str(r#"{"volume_id":"vol","link_id":"link"}"#).unwrap();
+        assert_eq!(old.account, AccountKind::Proton);
+        assert_eq!(old.share_id(), folder(AccountKind::Proton).share_id());
+    }
+
+    #[tokio::test]
+    async fn a_folder_opens_only_through_its_own_account() {
+        let (store, _) = store_in("folder-account");
+        let proton = store
+            .add_folder("Mine", folder(AccountKind::Proton))
+            .expect("add folder");
+        let error = store
+            .open(&proton, &Accounts::default())
+            .await
+            .err()
+            .expect("signed out");
+        assert!(error.to_string().contains("sign in to Proton"), "{error}");
+
+        // A share that claims an account its id does not carry is refused
+        // before any account is looked at.
+        let mut forged = proton.clone();
+        forged.folder = Some(folder(AccountKind::Axion));
+        let error = store
+            .open(&forged, &Accounts::default())
+            .await
+            .err()
+            .expect("refused");
+        assert!(error.to_string().contains("another"), "{error}");
+    }
+
+    #[cfg(not(feature = "axion"))]
+    #[test]
+    fn the_proton_build_takes_proton_links_and_folders_only() {
+        let (store, _) = store_in("proton-only");
+        for link in [
+            "https://drive.example.org/urls/ABC123#s3cr3t",
+            "http://192.168.1.5:8080/urls/ABC123#s3cr3t",
+            "https://proton.me.example.org/urls/ABC123#s3cr3t",
+        ] {
+            let error = store.add("x", link, None).unwrap_err();
+            assert_eq!(error.to_string(), "config: not a Proton Drive share link");
+            assert!(store.contains_link(link).is_err());
+        }
+        assert!(
+            store
+                .add_folder("Theirs", folder(AccountKind::Axion))
+                .is_err()
+        );
+        let share = store
+            .add("Films", "https://drive.proton.me/urls/DEF456#s3cr3t", None)
+            .expect("add");
+        assert_eq!(share.id, "share-DEF456");
+        assert_eq!(share.server, None);
+        assert!(
+            store
+                .list()
+                .unwrap()
+                .iter()
+                .all(|share| share.account() == AccountKind::Proton)
+        );
+    }
+
+    #[cfg(feature = "axion")]
+    #[test]
+    fn a_self_hosted_link_is_kept_apart_from_protons() {
+        let (store, _) = store_in("axion-link");
+        let axion = store
+            .add("Home", "https://drive.example.org/urls/ABC123#s3cr3t", None)
+            .expect("add");
+        assert_eq!(axion.id, "axion-share-ABC123");
+        assert_eq!(axion.account(), AccountKind::Axion);
+        assert_eq!(axion.server.as_deref(), Some("https://drive.example.org/"));
+        // The same token on Proton is another share.
+        let proton = store
+            .add("Films", "https://drive.proton.me/urls/ABC123#s3cr3t", None)
+            .expect("add");
+        assert_eq!(proton.id, "share-ABC123");
+        assert_eq!(proton.server, None);
+        // A link cannot be repaired with one on the other server.
+        assert!(
+            store
+                .replace_secrets(&proton.id, "https://drive.example.org/urls/ABC123#x", None)
+                .is_err()
+        );
     }
 }

@@ -465,6 +465,7 @@ private fun Page(
                         onError = model::reportError,
                     ),
                     onRename = model::renameShare,
+                    moreAccounts = { io.narl.protonstream.flavor.FlavorAccounts(model) },
                     startHandoff = model::startShareHandoff,
                     decodeInvite = model::decodeInvite,
                     onAddInvited = model::addInvited,

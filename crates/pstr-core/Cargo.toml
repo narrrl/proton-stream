@@ -8,7 +8,13 @@ repository.workspace = true
 rust-version.workspace = true
 authors.workspace = true
 
+[features]
+# Self-hosted Axion servers: an account and share links of their own, kept
+# apart from Proton's. Off by default: the Proton build has no Axion code.
+axion = ["dep:axion-client"]
+
 [dependencies]
+axion-client = { workspace = true, optional = true }
 proton-sdk.workspace = true
 proton-drive-rs.workspace = true
 # `net` for the share hand-off's listener (`handoff`).

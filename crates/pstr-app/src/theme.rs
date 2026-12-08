@@ -717,7 +717,7 @@ pub fn brand_mark(ctx: &egui::Context) -> TextureHandle {
     if let Some(mark) = ctx.data(|data| data.get_temp::<TextureHandle>(id)) {
         return mark;
     }
-    let image = match eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon-256.png")) {
+    let image = match eframe::icon_data::from_png_bytes(crate::ICON) {
         Ok(icon) => egui::ColorImage::from_rgba_unmultiplied(
             [icon.width as usize, icon.height as usize],
             &icon.rgba,

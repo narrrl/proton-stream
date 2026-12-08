@@ -39,6 +39,7 @@ use parking_lot::Mutex;
 use proton_drive_rs::{NodeKind, ProtonDriveClient};
 use proton_sdk::account::KeyPassphrases;
 use proton_sdk::api::{HumanVerification, HumanVerificationCredential};
+use proton_sdk::config::ProtonClientConfiguration;
 use proton_sdk::ids::NodeUid;
 use proton_sdk::login::{self, LoginError, Step};
 use proton_sdk::session::{PasswordMode, ProtonApiSession, ResumeParameters};
@@ -47,9 +48,85 @@ use serde::{Deserialize, Serialize};
 use crate::error::{Error, Result};
 use crate::shares::{SecretStore, client_configuration};
 
-/// The secret-store key the session is kept under. Share secrets are keyed
-/// `share-…`, so the two cannot collide.
-const SESSION_KEY: &str = "proton-account";
+/// Which account a session, a library folder or a share belongs to: the
+/// viewer's Proton account, or (in a build with the `axion` feature) one on a
+/// self-hosted Axion server.
+///
+/// The two never mix. Each has its own stored session, its own watch history
+/// and its own synced profile, and a share of one is never opened, listed or
+/// synced through the other. A build without the `axion` feature only ever
+/// has the Proton one, and refuses anything tagged otherwise.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AccountKind {
+    #[default]
+    Proton,
+    Axion,
+}
+
+impl AccountKind {
+    /// The secret-store key the kind's session is kept under. Share secrets
+    /// are keyed by share id (`share-…`, `axion-share-…`), so none of them
+    /// can collide. Proton's is the key the single account always had.
+    pub(crate) fn session_key(self) -> &'static str {
+        match self {
+            Self::Proton => "proton-account",
+            Self::Axion => "axion-account",
+        }
+    }
+}
+
+/// The signed-in accounts, by kind. Cheap to clone.
+///
+/// A build without the `axion` feature holds a Proton account at most.
+#[derive(Clone, Default)]
+pub struct Accounts {
+    proton: Option<Account>,
+    #[cfg(feature = "axion")]
+    axion: Option<Account>,
+}
+
+impl Accounts {
+    /// Just a Proton account, or none.
+    pub fn proton(account: Option<Account>) -> Self {
+        Self {
+            proton: account,
+            #[cfg(feature = "axion")]
+            axion: None,
+        }
+    }
+
+    /// The account of `kind`, if signed in.
+    pub fn get(&self, kind: AccountKind) -> Option<&Account> {
+        match kind {
+            AccountKind::Proton => self.proton.as_ref(),
+            #[cfg(feature = "axion")]
+            AccountKind::Axion => self.axion.as_ref(),
+            #[cfg(not(feature = "axion"))]
+            AccountKind::Axion => None,
+        }
+    }
+
+    /// Put `account` in its kind's place, or empty `kind`'s.
+    #[cfg(feature = "axion")]
+    pub fn set(&mut self, kind: AccountKind, account: Option<Account>) {
+        debug_assert!(
+            account
+                .as_ref()
+                .is_none_or(|account| account.kind() == kind)
+        );
+        match kind {
+            AccountKind::Proton => self.proton = account,
+            AccountKind::Axion => self.axion = account,
+        }
+    }
+
+    /// Every signed-in account.
+    pub fn iter(&self) -> impl Iterator<Item = &Account> {
+        let axion: Option<&Account> = self.get(AccountKind::Axion);
+        self.proton.iter().chain(axion)
+    }
+}
 
 /// Blocks in flight for streaming from the account, as for a public link —
 /// see `ShareStore::open`.
@@ -68,11 +145,43 @@ struct StoredSession {
     password_mode: u8,
     /// Key id → the passphrase that unlocks it. ASCII: they are bcrypt output.
     key_passphrases: HashMap<String, String>,
+    /// The server the session was made on, when it is not Proton.
+    #[serde(flatten)]
+    origin: Origin,
+}
+
+/// Where a session lives. Empty for Proton, which is also what every session
+/// stored before there was anything else reads as.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Origin {
+    /// The self-hosted server, as `axion_client::Pinned` encodes it: its
+    /// address, the SRP modulus key trusted on first use and where it serves
+    /// public links. Opaque here; only the `axion` module reads it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) server: Option<String>,
+    /// What that server calls itself, for showing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) server_name: Option<String>,
+}
+
+impl Origin {
+    pub(crate) fn kind(&self) -> AccountKind {
+        if self.server.is_some() {
+            AccountKind::Axion
+        } else {
+            AccountKind::Proton
+        }
+    }
 }
 
 impl StoredSession {
-    fn capture(params: ResumeParameters, key_passphrases: HashMap<String, String>) -> Self {
+    fn capture(
+        params: ResumeParameters,
+        key_passphrases: HashMap<String, String>,
+        origin: &Origin,
+    ) -> Self {
         Self {
+            origin: origin.clone(),
             session_id: params.session_id.as_str().to_owned(),
             username: params.username,
             user_id: params.user_id.as_str().to_owned(),
@@ -113,9 +222,15 @@ impl StoredSession {
 pub struct Account {
     session: ProtonApiSession,
     drive: ProtonDriveClient,
+    pub(crate) origin: Origin,
 }
 
 impl Account {
+    /// Whose account this is: Proton's, or a self-hosted server's.
+    pub fn kind(&self) -> AccountKind {
+        self.origin.kind()
+    }
+
     /// The address the viewer signed in with.
     pub fn username(&self) -> &str {
         self.session.username()
@@ -306,6 +421,13 @@ impl Generation {
 struct Sink {
     secrets: Arc<dyn SecretStore>,
     generation: Generation,
+    origin: Origin,
+}
+
+impl Sink {
+    fn key(&self) -> &'static str {
+        self.origin.kind().session_key()
+    }
 }
 
 /// A sign-in waiting on the viewer.
@@ -344,26 +466,48 @@ impl PendingSignIn {
     }
 }
 
-/// The signed-in account, if any, and signing in and out.
+/// One kind's signed-in account, if any, and signing in and out.
+///
+/// Each kind has a store of its own, with its own stored session and its own
+/// generation, so signing out of one never touches the other.
 #[derive(Clone)]
 pub struct AccountStore {
-    secrets: Arc<dyn SecretStore>,
+    pub(crate) secrets: Arc<dyn SecretStore>,
     generation: Generation,
+    kind: AccountKind,
 }
 
 impl AccountStore {
+    /// The Proton account's store.
     pub fn new(secrets: Arc<dyn SecretStore>) -> Self {
+        Self::of_kind(secrets, AccountKind::Proton)
+    }
+
+    pub(crate) fn of_kind(secrets: Arc<dyn SecretStore>, kind: AccountKind) -> Self {
         Self {
             secrets,
             generation: Generation::default(),
+            kind,
         }
     }
 
-    fn sink(&self) -> Sink {
+    /// Whose account this store keeps.
+    pub fn kind(&self) -> AccountKind {
+        self.kind
+    }
+
+    fn sink(&self, origin: Origin) -> Sink {
         Sink {
             secrets: Arc::clone(&self.secrets),
             generation: self.generation.clone(),
+            origin,
         }
+    }
+
+    /// Where the stored account lives, without touching the network.
+    #[cfg(feature = "axion")]
+    pub(crate) fn stored_origin(&self) -> Result<Option<Origin>> {
+        Ok(self.load()?.map(|stored| stored.origin))
     }
 
     /// The address of the stored account, without touching the network.
@@ -382,15 +526,36 @@ impl AccountStore {
         password: &str,
         verification: Option<HumanVerificationCredential>,
     ) -> Result<SignIn> {
-        let step = login::begin(
+        if self.kind != AccountKind::Proton {
+            return Err(Error::SignIn(
+                "this account signs in to its own server, not to Proton".to_owned(),
+            ));
+        }
+        self.sign_in_with(
             client_configuration(),
+            Origin::default(),
             username,
             password,
-            verification.as_ref(),
+            verification,
         )
         .await
-        .map_err(sign_in_error)?;
-        advance(self.sink(), step).await
+    }
+
+    /// Start signing in with `config`, storing the session as made on
+    /// `origin`.
+    pub(crate) async fn sign_in_with(
+        &self,
+        config: ProtonClientConfiguration,
+        origin: Origin,
+        username: &str,
+        password: &str,
+        verification: Option<HumanVerificationCredential>,
+    ) -> Result<SignIn> {
+        debug_assert_eq!(origin.kind(), self.kind);
+        let step = login::begin(config, username, password, verification.as_ref())
+            .await
+            .map_err(sign_in_error)?;
+        advance(self.sink(origin), step).await
     }
 
     /// The stored account, resumed, or `None` when nobody is signed in.
@@ -401,15 +566,37 @@ impl AccountStore {
         let Some(stored) = self.load()? else {
             return Ok(None);
         };
-        let session = ProtonApiSession::resume(client_configuration(), stored.resume_parameters())?;
+        let config = self.configuration(&stored.origin)?;
+        let session = ProtonApiSession::resume(config, stored.resume_parameters())?;
         persist_refreshed_tokens(
-            &self.sink(),
+            &self.sink(stored.origin.clone()),
             self.generation.current(),
             &session,
             stored.key_passphrases.clone(),
         );
         let drive = ProtonDriveClient::with_key_passphrases(&session, stored.unlock());
-        Ok(Some(account(session, drive)))
+        Ok(Some(account(session, drive, stored.origin)))
+    }
+
+    /// The client configuration a stored session resumes with: Proton's, or
+    /// its own server's. A session whose origin is not this store's kind is
+    /// refused, never resumed somewhere else: its tokens must only ever go
+    /// back to the server that issued them.
+    fn configuration(&self, origin: &Origin) -> Result<ProtonClientConfiguration> {
+        if origin.kind() != self.kind {
+            return Err(Error::SignedOut(
+                "the stored session belongs to another server; sign in again".to_owned(),
+            ));
+        }
+        match self.kind {
+            AccountKind::Proton => Ok(client_configuration()),
+            #[cfg(feature = "axion")]
+            AccountKind::Axion => crate::axion::resume_configuration(origin),
+            #[cfg(not(feature = "axion"))]
+            AccountKind::Axion => Err(Error::SignedOut(
+                "this build signs in to Proton only".to_owned(),
+            )),
+        }
     }
 
     /// Forget the account: end its session and delete what was stored.
@@ -420,7 +607,7 @@ impl AccountStore {
     pub async fn sign_out(&self, account: Option<&Account>) -> Result<()> {
         // Before ending it: ending the session can itself refresh the token.
         self.generation
-            .advance(|| self.secrets.delete(SESSION_KEY))
+            .advance(|| self.secrets.delete(self.kind.session_key()))
             .1?;
         if let Some(account) = account {
             account.end().await;
@@ -433,7 +620,7 @@ impl AccountStore {
     /// kept the mailbox password. Signing in again is the only fix for either,
     /// and it replaces what is there.
     fn load(&self) -> Result<Option<StoredSession>> {
-        let Some(encoded) = self.secrets.get(SESSION_KEY)? else {
+        let Some(encoded) = self.secrets.get(self.kind.session_key())? else {
             return Ok(None);
         };
         Ok(serde_json::from_str(&encoded)
@@ -470,29 +657,40 @@ async fn finish(sink: Sink, unlocked: login::Unlocked) -> Result<Account> {
         })
         .collect::<Result<HashMap<_, _>>>()?;
 
-    let stored =
-        StoredSession::capture(unlocked.resume_parameters().await, key_passphrases.clone());
+    let stored = StoredSession::capture(
+        unlocked.resume_parameters().await,
+        key_passphrases.clone(),
+        &sink.origin,
+    );
     let encoded = serde_json::to_string(&stored)
         .map_err(|e| Error::Config(format!("serialize the Proton session: {e}")))?;
     // A new generation: the session this one replaces, if any, must not
     // write its refreshes over it.
     let (generation, stored_it) = sink
         .generation
-        .advance(|| sink.secrets.set(SESSION_KEY, &encoded));
+        .advance(|| sink.secrets.set(sink.key(), &encoded));
     stored_it?;
     persist_refreshed_tokens(&sink, generation, &unlocked.session, key_passphrases);
+    #[cfg(feature = "axion")]
+    crate::axion::signed_in(sink.secrets.as_ref(), &sink.origin);
 
     let drive = ProtonDriveClient::with_key_passphrases(&unlocked.session, stored.unlock());
-    Ok(account(unlocked.session, drive))
+    Ok(account(unlocked.session, drive, sink.origin))
 }
 
-fn account(session: ProtonApiSession, drive: ProtonDriveClient) -> Account {
+fn account(session: ProtonApiSession, drive: ProtonDriveClient, origin: Origin) -> Account {
     let drive = drive
         .with_max_inflight_blocks(MAX_INFLIGHT_BLOCKS)
         // A watch-history file is one small block; the single-request upload
         // is one failure point where the draft dance is three.
         .with_small_file_upload(true);
-    Account { session, drive }
+    #[cfg(feature = "axion")]
+    let drive = crate::axion::drive_client(drive, &origin);
+    Account {
+        session,
+        drive,
+        origin,
+    }
 }
 
 /// Write every refreshed token pair back to the secret store.
@@ -513,6 +711,7 @@ fn persist_refreshed_tokens(
         let stored = StoredSession::capture(
             template.resume_parameters_with(tokens),
             key_passphrases.clone(),
+            &sink.origin,
         );
         store_refreshed(&sink, generation, &stored);
     });
@@ -523,7 +722,7 @@ fn store_refreshed(sink: &Sink, generation: u64, stored: &StoredSession) {
     sink.generation.write_if_current(generation, || {
         let written = serde_json::to_string(stored)
             .map_err(|e| Error::Config(e.to_string()))
-            .and_then(|encoded| Ok(sink.secrets.set(SESSION_KEY, &encoded)?));
+            .and_then(|encoded| Ok(sink.secrets.set(sink.key(), &encoded)?));
         if let Err(error) = written {
             tracing::warn!(%error, "the refreshed Proton session could not be stored");
         }
@@ -582,8 +781,11 @@ mod tests {
             scopes: vec!["drive".to_owned()],
             password_mode: 2,
             key_passphrases: HashMap::from([("key-1".to_owned(), "derived".to_owned())]),
+            origin: Origin::default(),
         }
     }
+
+    const SESSION_KEY: &str = "proton-account";
 
     #[test]
     fn nobody_is_signed_in_until_a_session_is_stored() {
@@ -622,11 +824,11 @@ mod tests {
     async fn a_refresh_after_signing_out_does_not_sign_the_viewer_back_in() {
         let store = AccountStore::new(Arc::new(MemorySecrets::default()));
         let (generation, _) = store.generation.advance(|| ());
-        store_refreshed(&store.sink(), generation, &stored());
+        store_refreshed(&store.sink(Origin::default()), generation, &stored());
         assert!(store.username().expect("read").is_some());
 
         store.sign_out(None).await.expect("sign out");
-        store_refreshed(&store.sink(), generation, &stored());
+        store_refreshed(&store.sink(Origin::default()), generation, &stored());
         assert_eq!(store.username().expect("read"), None);
     }
 
@@ -637,9 +839,9 @@ mod tests {
         let (new, _) = store.generation.advance(|| ());
         let mut newer = stored();
         newer.username = "other@proton.me".to_owned();
-        store_refreshed(&store.sink(), new, &newer);
+        store_refreshed(&store.sink(Origin::default()), new, &newer);
 
-        store_refreshed(&store.sink(), old, &stored());
+        store_refreshed(&store.sink(Origin::default()), old, &stored());
         assert_eq!(
             store.username().expect("read").as_deref(),
             Some("other@proton.me")
@@ -730,5 +932,71 @@ mod tests {
         ] {
             assert!(verification_token(raw).is_none(), "accepted: {raw}");
         }
+    }
+
+    #[test]
+    fn a_session_on_another_server_never_resumes_as_proton() {
+        let secrets = Arc::new(MemorySecrets::default());
+        let mut elsewhere = stored();
+        elsewhere.origin.server = Some(r#"{"server":"https://drive.example.org/"}"#.to_owned());
+        secrets
+            .set(SESSION_KEY, &serde_json::to_string(&elsewhere).unwrap())
+            .unwrap();
+        assert!(AccountStore::new(secrets).resume().is_err());
+    }
+
+    #[test]
+    fn a_session_from_before_there_were_kinds_is_protons() {
+        let encoded = serde_json::to_string(&stored()).unwrap();
+        assert!(!encoded.contains("server"), "{encoded}");
+        let secrets = Arc::new(MemorySecrets::default());
+        secrets.set(SESSION_KEY, &encoded).unwrap();
+        let account = AccountStore::new(secrets).resume().unwrap().unwrap();
+        assert_eq!(account.kind(), AccountKind::Proton);
+        assert_eq!(Accounts::proton(Some(account)).iter().count(), 1);
+    }
+
+    #[test]
+    fn the_proton_store_keeps_the_key_its_session_always_had() {
+        assert_eq!(AccountKind::Proton.session_key(), SESSION_KEY);
+        assert_ne!(AccountKind::Axion.session_key(), SESSION_KEY);
+        assert!(Accounts::default().get(AccountKind::Axion).is_none());
+    }
+
+    #[cfg(feature = "axion")]
+    #[tokio::test]
+    async fn the_two_accounts_keep_separate_sessions() {
+        let secrets: Arc<MemorySecrets> = Arc::new(MemorySecrets::default());
+        let proton = AccountStore::new(secrets.clone());
+        let axion = AccountStore::axion(secrets.clone());
+        let mut on_axion = stored();
+        on_axion.username = "viewer@home".to_owned();
+        on_axion.origin = Origin {
+            server: Some(
+                axion_client::Pinned {
+                    server: "https://drive.example.org/".to_owned(),
+                    modulus_key: None,
+                    public_link_base: "https://drive.example.org".to_owned(),
+                }
+                .encode(),
+            ),
+            server_name: Some("Home".to_owned()),
+        };
+        let (generation, _) = axion.generation.advance(|| ());
+        store_refreshed(&axion.sink(on_axion.origin.clone()), generation, &on_axion);
+
+        assert_eq!(proton.username().unwrap(), None);
+        assert!(proton.resume().unwrap().is_none());
+        let account = axion.resume().unwrap().expect("signed in");
+        assert_eq!(account.kind(), AccountKind::Axion);
+        assert_eq!(account.server().unwrap().name, "Home");
+
+        // Signing out of Proton leaves the other account signed in.
+        proton.sign_out(None).await.unwrap();
+        assert!(axion.resume().unwrap().is_some());
+        let mut accounts = Accounts::default();
+        accounts.set(AccountKind::Axion, Some(account));
+        assert!(accounts.get(AccountKind::Proton).is_none());
+        assert!(accounts.get(AccountKind::Axion).is_some());
     }
 }

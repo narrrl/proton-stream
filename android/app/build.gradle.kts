@@ -10,6 +10,16 @@ plugins {
 }
 
 val repositoryRoot = rootProject.projectDir.parentFile
+
+/** The product flavours, each with its own Rust build; see `productFlavors`. */
+val brands = listOf("proton", "axion")
+fun rustJniDir(brand: String) = layout.buildDirectory.dir("generated/$brand/jniLibs")
+fun uniffiSourceDir(brand: String) = layout.buildDirectory.dir("generated/$brand/source/uniffi")
+/** Cargo features of a flavour's Rust library: none for Proton. */
+fun rustFeatures(brand: String) = if (brand == "axion") listOf("--features", "axion") else emptyList()
+/** Each flavour builds in its own target directory, so neither rebuilds the other's. */
+fun hostTargetDir(brand: String) = repositoryRoot.resolve(if (brand == "proton") "target" else "target/host-$brand")
+fun hostRustLibrary(brand: String) = hostTargetDir(brand).resolve("debug/${System.mapLibraryName("pstr_android")}")
 val workspaceVersion = Regex("""(?m)^version\s*=\s*\"([^\"]+)\"""")
     .find(repositoryRoot.resolve("Cargo.toml").readText())
     ?.groupValues?.get(1)
@@ -66,8 +76,30 @@ android {
         externalNativeBuild {
             cmake {
                 arguments += "-DPSTR_MPV_ROOT=${layout.buildDirectory.dir("generated/mpv").get().asFile.absolutePath}"
-                arguments += "-DPSTR_RUST_JNI_ROOT=${layout.buildDirectory.dir("generated/jniLibs").get().asFile.absolutePath}"
                 cppFlags += listOf("-std=c++20")
+            }
+        }
+    }
+
+    // Two products from one tree. `proton` is Proton Stream as it always was:
+    // Proton's servers only, with no Axion code in its Rust library. `axion`
+    // is Axion Stream, its own app next to it: the same app plus an account on
+    // a self-hosted Axion server, with its own name, icon and data. Each has
+    // its own Rust build (`brands` below), so what one ships the other lacks.
+    flavorDimensions += "brand"
+    productFlavors {
+        create("proton") {
+            dimension = "brand"
+        }
+        create("axion") {
+            dimension = "brand"
+            applicationIdSuffix = ".axion"
+        }
+    }
+    productFlavors.configureEach {
+        externalNativeBuild {
+            cmake {
+                arguments += "-DPSTR_RUST_JNI_ROOT=${rustJniDir(name).get().asFile.absolutePath}"
             }
         }
     }
@@ -78,9 +110,13 @@ android {
     }
 
     sourceSets.named("main") {
-        java.srcDir(layout.buildDirectory.dir("generated/source/uniffi"))
-        jniLibs.srcDir(layout.buildDirectory.dir("generated/jniLibs"))
         jniLibs.srcDir(layout.buildDirectory.dir("generated/mpv/jniLibs"))
+    }
+    for (brand in brands) {
+        sourceSets.named(brand) {
+            java.srcDir(uniffiSourceDir(brand))
+            jniLibs.srcDir(rustJniDir(brand))
+        }
     }
 
     externalNativeBuild {
@@ -140,7 +176,7 @@ android {
         disable += setOf("UnusedIds")
         // Dependency freshness is not a defect, and as errors these break the
         // gate whenever someone else cuts a release. Upgrades are a deliberate
-        // act with their own verification; `gradlew lintDebug -Dlint...` or a
+        // act with their own verification; `gradlew lintProtonDebug -Dlint...` or a
         // dependency bot is the right place to surface them, not CI.
         informational += setOf(
             "GradleDependency",
@@ -178,12 +214,6 @@ kotlin {
     }
 }
 
-val rustJniDir = layout.buildDirectory.dir("generated/jniLibs")
-val uniffiSourceDir = layout.buildDirectory.dir("generated/source/uniffi")
-val hostRustLibrary = repositoryRoot.resolve(
-    "target/debug/${System.mapLibraryName("pstr_android")}",
-)
-
 val buildLibmpvAndroid by tasks.registering(Exec::class) {
     group = "native"
     description = "Builds the pinned GPL libmpv and stages every Android ABI."
@@ -195,58 +225,90 @@ val buildLibmpvAndroid by tasks.registering(Exec::class) {
     // rebuilt libmpv from source on every run.
 }
 
-val buildRustHost by tasks.registering(Exec::class) {
-    group = "rust"
-    description = "Builds the host cdylib used by UniFFI binding generation."
-    workingDir(repositoryRoot)
-    commandLine("cargo", "build", "-p", "pstr-android", "--lib")
-    inputs.files(fileTree(repositoryRoot.resolve("crates")) { include("**/*.rs", "**/Cargo.toml") })
-    outputs.file(hostRustLibrary)
+val rustSources = fileTree(repositoryRoot.resolve("crates")) { include("**/*.rs", "**/Cargo.toml") }
+
+/** Per flavour: the host library for binding generation, the bindings, and every ABI. */
+class RustTasks(val bindings: TaskProvider<Exec>, val android: TaskProvider<Exec>)
+
+val rustTasks = brands.associateWith { brand ->
+    val title = brand.replaceFirstChar(Char::uppercase)
+    val hostLibrary = hostRustLibrary(brand)
+    val buildRustHost = tasks.register<Exec>("buildRustHost$title") {
+        group = "rust"
+        description = "Builds the $brand host cdylib used by UniFFI binding generation."
+        workingDir(repositoryRoot)
+        commandLine(listOf("cargo", "build", "-p", "pstr-android", "--lib") + rustFeatures(brand))
+        environment("CARGO_TARGET_DIR", hostTargetDir(brand).absolutePath)
+        inputs.files(rustSources)
+        outputs.file(hostLibrary)
+    }
+    val bindings = tasks.register<Exec>("generateUniFfiBindings$title") {
+        group = "rust"
+        description = "Generates the $brand flavour's Kotlin bindings from its pstr-android cdylib."
+        dependsOn(buildRustHost)
+        workingDir(repositoryRoot)
+        val out = uniffiSourceDir(brand).get().asFile
+        doFirst {
+            // A binding the library no longer exports must not linger.
+            out.deleteRecursively()
+            out.mkdirs()
+        }
+        commandLine(
+            "cargo", "run", "-p", "pstr-android", "--features", "bindgen", "--bin", "uniffi-bindgen", "--", "generate",
+            "--library", hostLibrary.absolutePath,
+            "--language", "kotlin",
+            "--no-format",
+            "--out-dir", out.absolutePath,
+        )
+        inputs.file(hostLibrary)
+        outputs.dir(out)
+    }
+    val android = tasks.register<Exec>("buildRustAndroid$title") {
+        group = "rust"
+        description = "Builds the $brand flavour's pstr-android for every supported ABI with cargo-ndk."
+        workingDir(repositoryRoot)
+        val out = rustJniDir(brand).get().asFile
+        doFirst { out.mkdirs() }
+        commandLine(
+            listOf(
+                "cargo", "ndk",
+                "--target", "arm64-v8a",
+                "--target", "armeabi-v7a",
+                "--target", "x86_64",
+                "--platform", "31",
+                "--output-dir", out.absolutePath,
+                "build", "--release", "-p", "pstr-android", "--lib",
+            ) + rustFeatures(brand),
+        )
+        val targetDir = if (brand == "proton") "target/android" else "target/android-$brand"
+        environment("CARGO_TARGET_DIR", repositoryRoot.resolve(targetDir).absolutePath)
+        inputs.files(rustSources)
+        outputs.dir(out)
+    }
+    RustTasks(bindings, android)
 }
 
-val generateUniFfiBindings by tasks.registering(Exec::class) {
-    group = "rust"
-    description = "Generates Kotlin bindings from the pstr-android cdylib."
-    dependsOn(buildRustHost)
-    workingDir(repositoryRoot)
-    doFirst { uniffiSourceDir.get().asFile.mkdirs() }
-    commandLine(
-        "cargo", "run", "-p", "pstr-android", "--features", "bindgen", "--bin", "uniffi-bindgen", "--", "generate",
-        "--library", hostRustLibrary.absolutePath,
-        "--language", "kotlin",
-        "--no-format",
-        "--out-dir", uniffiSourceDir.get().asFile.absolutePath,
-    )
-    inputs.file(hostRustLibrary)
-    outputs.dir(uniffiSourceDir)
-}
+/** The flavour a variant task belongs to, from its name; null for one of neither. */
+fun brandOf(taskName: String): String? =
+    brands.firstOrNull { taskName.contains(it.replaceFirstChar(Char::uppercase)) }
 
-val buildRustAndroid by tasks.registering(Exec::class) {
-    group = "rust"
-    description = "Builds pstr-android for every supported ABI with cargo-ndk."
-    workingDir(repositoryRoot)
-    doFirst { rustJniDir.get().asFile.mkdirs() }
-    commandLine(
-        "cargo", "ndk",
-        "--target", "arm64-v8a",
-        "--target", "armeabi-v7a",
-        "--target", "x86_64",
-        "--platform", "31",
-        "--output-dir", rustJniDir.get().asFile.absolutePath,
-        "build", "--release", "-p", "pstr-android", "--lib",
-    )
-    environment("CARGO_TARGET_DIR", repositoryRoot.resolve("target/android").absolutePath)
-    inputs.files(fileTree(repositoryRoot.resolve("crates")) { include("**/*.rs", "**/Cargo.toml") })
-    outputs.dir(rustJniDir)
-}
-
-tasks.named("preBuild") {
-    dependsOn(generateUniFfiBindings, buildRustAndroid, buildLibmpvAndroid)
-}
-
+// A variant's bindings come before anything of it compiles; its libraries for
+// every ABI only before they are linked against or packaged, so compiling one
+// flavour's Kotlin needs no cargo-ndk.
 tasks.configureEach {
-    if (name.contains("CMake", ignoreCase = true)) {
-        dependsOn(buildRustAndroid, buildLibmpvAndroid)
+    val brand = brandOf(name)
+    val wanted = if (brand != null) listOf(brand) else brands
+    when {
+        Regex("""^pre\w*Build$""").matches(name) -> {
+            dependsOn(buildLibmpvAndroid)
+            for (it in wanted) dependsOn(rustTasks.getValue(it).bindings)
+        }
+        name.contains("CMake", ignoreCase = true) ||
+            name.contains("JniLibFolders") ||
+            name.contains("NativeLibs") -> {
+            dependsOn(buildLibmpvAndroid)
+            for (it in wanted) dependsOn(rustTasks.getValue(it).android)
+        }
     }
 }
 
@@ -337,8 +399,8 @@ ktlint {
 }
 
 // Screenshot baselines live beside the tests that draw them, so a change to how
-// a screen looks shows up in review as a changed image. `recordRoborazziDebug`
-// rewrites them; `verifyRoborazziDebug` fails on any difference.
+// a screen looks shows up in review as a changed image. `recordRoborazziProtonDebug`
+// rewrites them; `verifyRoborazziProtonDebug` fails on any difference.
 roborazzi {
     outputDir.set(file("src/test/screenshots"))
 }
@@ -347,4 +409,7 @@ roborazzi {
 // though the filter above drops every file in it. Without this, Gradle refuses
 // the build for an undeclared dependency between the two tasks.
 tasks.matching { it.name.startsWith("runKtlintCheckOver") || it.name.startsWith("runKtlintFormatOver") }
-    .configureEach { dependsOn(generateUniFfiBindings) }
+    .configureEach {
+        val brand = brandOf(name)
+        for (it in if (brand != null) listOf(brand) else brands) dependsOn(rustTasks.getValue(it).bindings)
+    }

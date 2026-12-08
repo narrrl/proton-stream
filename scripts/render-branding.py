@@ -26,6 +26,9 @@ ROOT = Path(__file__).resolve().parent.parent
 BACKGROUND = "#F4F0FA"
 # Adaptive icon plate: lit from the top left like the copper rim.
 PLATE = (("0", "#3A2A6E"), (".55", "#231946"), ("1", "#140E2B"))
+# The Axion icon's plate: Axion's dark surfaces with a magenta glow.
+AXION_PLATE = (("0", "#4A0C2A"), (".55", "#241020"), ("1", "#100E10"))
+AXION_BACKGROUND = "#F5F4F5"
 # The plate's light, in the 108dp adaptive canvas.
 PLATE_CENTER, PLATE_RADIUS = (40, 32), 96
 # A launcher shows the central 72dp of that canvas; the mark fills 64dp of it.
@@ -191,17 +194,34 @@ class Artwork:
 </svg>
 '''
 
-    def banner(self):
+    def banner(self, brand="Proton", background=BACKGROUND, ink="#35245D"):
         return HEADER + GENERATED + f'''<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360" viewBox="0 0 320 180">
 {self.svg_defs}
-<rect width="320" height="180" fill="{BACKGROUND}"/>
+<rect width="320" height="180" fill="{background}"/>
 <g transform="translate(8 24) scale(.5)">{self.svg_mark}</g>
-<g fill="#35245D" font-family="Inter">
-  <text x="140" y="82" font-size="22">Proton</text>
+<g fill="{ink}" font-family="Inter">
+  <text x="140" y="82" font-size="22">{brand}</text>
   <text x="138" y="115" font-size="30" font-weight="600">Stream</text>
 </g>
 </svg>
 '''
+
+
+def plate(stops):
+    """The adaptive icon's background: a radial plate behind the mark."""
+    background = ET.Element("vector", {
+        ANDROID + "width": "108dp", ANDROID + "height": "108dp",
+        ANDROID + "viewportWidth": "108", ANDROID + "viewportHeight": "108",
+    })
+    path = ET.SubElement(background, "path", {ANDROID + "pathData": "M0 0H108V108H0Z"})
+    fill = ET.SubElement(path, AAPT + "attr", {"name": "android:fillColor"})
+    gradient = ET.SubElement(fill, "gradient", {
+        ANDROID + "type": "radial", ANDROID + "centerX": str(PLATE_CENTER[0]),
+        ANDROID + "centerY": str(PLATE_CENTER[1]), ANDROID + "gradientRadius": str(PLATE_RADIUS),
+    })
+    for offset, stop in stops:
+        ET.SubElement(gradient, "item", {ANDROID + "offset": offset, ANDROID + "color": color(stop)})
+    return xml(background).encode()
 
 
 def main():
@@ -247,19 +267,7 @@ def main():
         # surface turned into a pale disc around the mark on dark home
         # screens, so the plate is a deep violet that frames the copper rim
         # and lets the mask read as part of the icon.
-        background = ET.Element("vector", {
-            ANDROID + "width": "108dp", ANDROID + "height": "108dp",
-            ANDROID + "viewportWidth": "108", ANDROID + "viewportHeight": "108",
-        })
-        plate = ET.SubElement(background, "path", {ANDROID + "pathData": "M0 0H108V108H0Z"})
-        fill = ET.SubElement(plate, AAPT + "attr", {"name": "android:fillColor"})
-        gradient = ET.SubElement(fill, "gradient", {
-            ANDROID + "type": "radial", ANDROID + "centerX": str(PLATE_CENTER[0]),
-            ANDROID + "centerY": str(PLATE_CENTER[1]), ANDROID + "gradientRadius": str(PLATE_RADIUS),
-        })
-        for offset, stop in PLATE:
-            ET.SubElement(gradient, "item", {ANDROID + "offset": offset, ANDROID + "color": color(stop)})
-        outputs[res + "ic_launcher_background.xml"] = xml(background).encode()
+        outputs[res + "ic_launcher_background.xml"] = plate(PLATE)
     if app == "gallery":
         outputs["images/icon-512.png"] = render(desktop.decode(), 512)
         outputs["android/app/src/main/res/drawable/ic_gallery.xml"] = art.vector(256, 1)
@@ -290,6 +298,17 @@ def main():
 """)
             env = {**os.environ, "FONTCONFIG_FILE": str(conf)}
             outputs["android/app/src/main/res/drawable-nodpi/tv_banner.png"] = render(art.banner(), 640, opaque=True, env=env)
+            # The Axion build's icon: the `axion` Android flavour's launcher
+            # icon and TV banner, and the desktop window's.
+            axion_source = ROOT / "images/axion-logo.svg"
+            axion = Artwork(ET.parse(axion_source).getroot())
+            res = "android/app/src/axion/res/drawable/"
+            outputs[res + "ic_launcher_foreground.xml"] = axion.vector()
+            outputs[res + "ic_launcher_monochrome.xml"] = axion.vector(monochrome=True)
+            outputs[res + "ic_launcher_background.xml"] = plate(AXION_PLATE)
+            outputs["android/app/src/axion/res/drawable-nodpi/tv_banner.png"] = render(
+                axion.banner("Axion", AXION_BACKGROUND, "#201B20"), 640, opaque=True, env=env)
+            outputs["crates/pstr-app/assets/axion-icon-256.png"] = render(axion_source.read_text(), 256)
     stale = []
     for relative, data in outputs.items():
         target = ROOT / relative

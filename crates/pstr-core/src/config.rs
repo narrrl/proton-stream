@@ -14,6 +14,12 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+/// The directory name the app's files live under.
+#[cfg(not(feature = "axion"))]
+const APP_DIR: &str = "proton-stream";
+#[cfg(feature = "axion")]
+const APP_DIR: &str = "axion-stream";
+
 use crate::error::{Error, Result};
 
 /// The app's directories, resolved once.
@@ -49,11 +55,13 @@ impl AppDirs {
     }
 
     /// Resolve the platform directories and create them.
+    ///
+    /// The Axion build keeps everything in directories of its own: it is a
+    /// separate app, and the Proton build never reads what it writes.
     pub fn ensure() -> Result<Self> {
-        let dirs =
-            directories::ProjectDirs::from("io", "narl", "proton-stream").ok_or_else(|| {
-                Error::Config("no home directory to resolve app directories from".into())
-            })?;
+        let dirs = directories::ProjectDirs::from("io", "narl", APP_DIR).ok_or_else(|| {
+            Error::Config("no home directory to resolve app directories from".into())
+        })?;
 
         let dirs = Self {
             config: dirs.config_dir().to_path_buf(),
