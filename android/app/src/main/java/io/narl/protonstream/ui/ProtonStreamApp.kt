@@ -401,6 +401,7 @@ fun ProtonStreamApp(
                             onError = model::reportError,
                         ),
                         onRename = model::renameShare,
+                        moreAccounts = { io.narl.protonstream.flavor.FlavorAccounts(model) },
                         decodeInvite = model::decodeInvite,
                         onAddInvited = model::addInvited,
                         inviteLink = model::inviteLink,

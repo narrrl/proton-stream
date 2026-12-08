@@ -44,8 +44,12 @@ impl MediaSession {
     pub fn new(ctx: &egui::Context, window: Option<*mut std::ffi::c_void>) -> Self {
         let (sender, events) = channel();
         let config = PlatformConfig {
-            display_name: "proton-stream",
-            dbus_name: "proton_stream",
+            display_name: crate::BIN,
+            dbus_name: if cfg!(feature = "axion") {
+                "axion_stream"
+            } else {
+                "proton_stream"
+            },
             hwnd: window,
         };
         let ctx = ctx.clone();

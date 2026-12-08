@@ -1,0 +1,4 @@
+<resources>
+    <!-- The Axion build is its own app, next to Proton Stream. -->
+    <string name="app_name">Axion Stream</string>
+</resources>

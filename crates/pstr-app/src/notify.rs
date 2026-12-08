@@ -80,9 +80,9 @@ mod linux {
                         "org.freedesktop.Notifications",
                         "Notify",
                         (
-                            "proton-stream",
+                            crate::BIN,
                             0u32,
-                            "io.narl.proton-stream",
+                            crate::APP_ID,
                             summary,
                             body,
                             Vec::<String>::new(),
@@ -109,8 +109,7 @@ mod windows {
     use tauri_winrt_notification::Toast;
 
     /// The id toasts are shown under, and the key it is registered at.
-    const APP_ID: &str = "io.narl.proton-stream";
-    const ICON: &[u8] = include_bytes!("../assets/icon-256.png");
+    use crate::{APP_ID, ICON};
 
     pub fn spawn(icon: PathBuf) -> Option<Sender<(String, String)>> {
         let (orders, receiver) = channel::<(String, String)>();
@@ -175,7 +174,7 @@ mod windows {
             }
             let icon = icon.to_string_lossy();
             let mut written = true;
-            for (name, value) in [("DisplayName", "Proton Stream"), ("IconUri", icon.as_ref())] {
+            for (name, value) in [("DisplayName", crate::APP_NAME), ("IconUri", icon.as_ref())] {
                 let name = wide(name);
                 let value = wide(value);
                 let bytes = u32::try_from(value.len() * 2).unwrap_or(u32::MAX);

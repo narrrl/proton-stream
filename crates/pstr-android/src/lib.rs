@@ -4,6 +4,9 @@
 //! than the catalog's internal Rust types. Kotlin owns lifecycle and drawing;
 //! Rust remains the sole owner of Proton sessions, SQLite and decrypted bytes.
 
+#[cfg(feature = "axion")]
+mod axion;
+
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -1314,6 +1317,9 @@ pub struct AndroidEngine {
     pending_sign_in: Mutex<Option<PendingSignIn>>,
     /// `None` when this installation's sync identity could not be written.
     watch_sync: Option<Arc<WatchSync>>,
+    /// The self-hosted account, kept apart from the Proton one above.
+    #[cfg(feature = "axion")]
+    axion: axion::Slot,
     /// How many offline downloads may transfer at once.
     ///
     /// WorkManager starts every queued worker whose constraints are met, so
@@ -1492,6 +1498,8 @@ impl AndroidEngine {
             .map(Arc::new)
             .map_err(BridgeError::from_display)?;
         let thumbnail_store = dirs.thumbnail_store();
+        #[cfg(feature = "axion")]
+        let axion = axion::Slot::open(&dirs, Arc::clone(&secret_store));
 
         Ok(Arc::new(Self {
             runtime,
@@ -1514,6 +1522,8 @@ impl AndroidEngine {
             account: Mutex::new(account),
             pending_sign_in: Mutex::new(None),
             watch_sync,
+            #[cfg(feature = "axion")]
+            axion,
         }))
     }
 
@@ -1528,6 +1538,16 @@ impl AndroidEngine {
         // distinction is not kept, and a screen rebuilt mid-sign-in starts it
         // over.
         AccountState::SignedOut
+    }
+
+    /// Whether any account is signed in, so watch history has somewhere to
+    /// sync: the Proton one, or another a build adds.
+    pub fn any_signed_in(&self) -> bool {
+        #[cfg(feature = "axion")]
+        if self.axion.account().is_some() {
+            return true;
+        }
+        self.account.lock().is_some()
     }
 
     /// Start signing in. `verification_token` is the CAPTCHA answer, after a
@@ -1637,37 +1657,54 @@ impl AndroidEngine {
     pub async fn sync_watch_history(self: Arc<Self>) -> Result<Option<SyncRecord>, BridgeError> {
         let runtime = Arc::clone(&self.runtime);
         spawned(&runtime, async move {
+            let proton = self.sync_proton_history().await;
+            #[cfg(feature = "axion")]
+            let proton = self.sync_axion_history(proton).await;
+            proton
+        })
+        .await
+        .map_err(BridgeError::from_display)?
+    }
+}
+
+impl AndroidEngine {
+    /// Act on what a sync brought, and say so in the bridge's terms.
+    fn took_sync(&self, report: pstr_core::sync::SyncReport) -> SyncRecord {
+        let profile = report.profile;
+        for id in profile.shares_added.iter().chain(&profile.shares_changed) {
+            self.invalidate_connection(id);
+        }
+        for id in &profile.shares_removed {
+            if let Err(error) = self.forget_synced_share(id) {
+                log::warn!("files of {id}, a share removed elsewhere: {error}");
+            }
+        }
+        SyncRecord {
+            applied: u32::try_from(report.applied).unwrap_or(u32::MAX),
+            uploaded: report.uploaded,
+            devices: u32::try_from(report.devices).unwrap_or(u32::MAX),
+            shares_added: profile
+                .shares_added
+                .into_iter()
+                .chain(profile.shares_changed)
+                .collect(),
+            shares_removed: profile.shares_removed,
+            settings_changed: profile.settings,
+            titles: u32::try_from(profile.titles).unwrap_or(u32::MAX),
+            list_changed: profile.list,
+        }
+    }
+
+    /// The Proton account's half of [`Self::sync_watch_history`].
+    async fn sync_proton_history(&self) -> Result<Option<SyncRecord>, BridgeError> {
+        {
             let (Some(account), Some(sync)) =
                 (self.account.lock().clone(), self.watch_sync.clone())
             else {
                 return Ok(None);
             };
             match sync.sync(&account, &self.catalog, &self.store).await {
-                Ok(report) => {
-                    let profile = report.profile;
-                    for id in profile.shares_added.iter().chain(&profile.shares_changed) {
-                        self.invalidate_connection(id);
-                    }
-                    for id in &profile.shares_removed {
-                        if let Err(error) = self.forget_synced_share(id) {
-                            log::warn!("files of {id}, a share removed elsewhere: {error}");
-                        }
-                    }
-                    Ok(Some(SyncRecord {
-                        applied: u32::try_from(report.applied).unwrap_or(u32::MAX),
-                        uploaded: report.uploaded,
-                        devices: u32::try_from(report.devices).unwrap_or(u32::MAX),
-                        shares_added: profile
-                            .shares_added
-                            .into_iter()
-                            .chain(profile.shares_changed)
-                            .collect(),
-                        shares_removed: profile.shares_removed,
-                        settings_changed: profile.settings,
-                        titles: u32::try_from(profile.titles).unwrap_or(u32::MAX),
-                        list_changed: profile.list,
-                    }))
-                }
+                Ok(report) => Ok(Some(self.took_sync(report))),
                 Err(error) if error.is_signed_out() => {
                     let _ = self.accounts.sign_out(None).await;
                     self.signed_out();
@@ -1678,11 +1715,12 @@ impl AndroidEngine {
                 }
                 Err(error) => Err(BridgeError::from_display(error)),
             }
-        })
-        .await
-        .map_err(BridgeError::from_display)?
+        }
     }
+}
 
+#[uniffi::export]
+impl AndroidEngine {
     /// The account's top-level places: My Files, devices, shared with me.
     pub async fn drive_places(self: Arc<Self>) -> Result<Vec<DrivePlaceRecord>, BridgeError> {
         let runtime = Arc::clone(&self.runtime);
@@ -1736,7 +1774,14 @@ impl AndroidEngine {
     ) -> Result<ShareRecord, BridgeError> {
         let share = self
             .store
-            .add_folder(&name, AccountFolder { volume_id, link_id })
+            .add_folder(
+                &name,
+                AccountFolder {
+                    volume_id,
+                    link_id,
+                    account: pstr_core::AccountKind::Proton,
+                },
+            )
             .map_err(BridgeError::from_display)?;
         self.invalidate_connection(&share.id);
         Ok(share_record(share))
@@ -3351,9 +3396,12 @@ impl AndroidEngine {
             let generation = self.share_generation.load(Ordering::Acquire);
             let reusable = self.reusable_clients.lock().take().unwrap_or_default();
 
-            let account = self.account.lock().clone();
+            #[allow(unused_mut)]
+            let mut accounts = pstr_core::Accounts::proton(self.account.lock().clone());
+            #[cfg(feature = "axion")]
+            accounts.set(pstr_core::AccountKind::Axion, self.axion.account());
             let (library, failures) =
-                SharedLibrary::open_all_reusing(&self.store, reusable, account.as_ref())
+                SharedLibrary::open_all_reusing(&self.store, reusable, &accounts)
                     .await
                     .map_err(BridgeError::from_display)?;
             let open_failures: Vec<String> = failures

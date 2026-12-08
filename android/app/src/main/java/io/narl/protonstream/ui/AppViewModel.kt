@@ -674,7 +674,9 @@ class AppViewModel(context: Context, private val workManager: WorkManager) : Vie
      * synced.
      */
     private suspend fun syncWatchHistory(): Boolean {
-        if (mutableState.value.account.state !is AccountState.SignedIn) return false
+        val signedIn = mutableState.value.account.state is AccountState.SignedIn ||
+            runCatching { NativeRuntime.engine().anySignedIn() }.getOrDefault(false)
+        if (!signedIn) return false
         return runCatching { withContext(Dispatchers.IO) { NativeRuntime.engine().syncWatchHistory() } }
             .fold(
                 onSuccess = { report ->
@@ -733,6 +735,20 @@ class AppViewModel(context: Context, private val workManager: WorkManager) : Vie
     fun playerClosed() {
         reload()
         viewModelScope.launch { syncWatchHistory() }
+    }
+
+    /** A share added outside this model, by an account a build adds: show it and crawl it. */
+    fun shareAdded(id: String) {
+        viewModelScope.launch {
+            reload()
+            crawlAdded(listOf(id), announce = true)
+        }
+    }
+
+    /** An account a build adds signed in or out: its folders open, or stop opening. */
+    fun accountsChanged() {
+        reload()
+        syncNow()
     }
 
     fun addAccountFolder(name: String, volumeId: String, linkId: String) {

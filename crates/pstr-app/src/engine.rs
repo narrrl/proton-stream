@@ -40,7 +40,7 @@ use pstr_core::proton_sdk::api::HumanVerificationCredential;
 use pstr_core::proton_sdk::ids::{LinkId, NodeUid, VolumeId};
 use pstr_core::shares::AccountFolder;
 use pstr_core::sync::{SyncReport, WatchSync};
-use pstr_core::{Account, AccountStore, Share, ShareStore, SharedLibrary};
+use pstr_core::{Account, AccountKind, AccountStore, Accounts, Share, ShareStore, SharedLibrary};
 use pstr_meta::MetadataService;
 
 use crate::desktop_prefs::{DesktopPrefs, DesktopPrefsFile};
@@ -371,6 +371,9 @@ pub enum Event {
     },
     /// The Drive browser's last request failed.
     BrowseFailed(String),
+    /// The self-hosted account's side of the above.
+    #[cfg(feature = "axion")]
+    Axion(crate::axion::Event),
 }
 
 impl Event {
@@ -398,7 +401,7 @@ pub enum AccountStatus {
 }
 
 /// The share clients and the block layer, once they exist.
-struct Connection {
+pub(crate) struct Connection {
     library: Arc<SharedLibrary>,
     source: StreamSource,
 }
@@ -409,12 +412,12 @@ struct Connection {
 /// spawns keep clones.
 #[derive(Clone)]
 pub struct Engine {
-    runtime: Arc<Runtime>,
-    dirs: AppDirs,
-    store: Arc<ShareStore>,
+    pub(crate) runtime: Arc<Runtime>,
+    pub(crate) dirs: AppDirs,
+    pub(crate) store: Arc<ShareStore>,
     /// One connection, guarded rather than owned by the UI, because a task that
     /// finishes long after the click that started it still needs it.
-    connection: Arc<Mutex<Option<Connection>>>,
+    pub(crate) connection: Arc<Mutex<Option<Connection>>>,
     /// Held across the handshake, which a `parking_lot` guard cannot be.
     ///
     /// Without it the first frame is a stampede: `connect`, the click that
@@ -425,7 +428,7 @@ pub struct Engine {
     /// `rusqlite::Connection` is `Send` but not `Sync`, and both the UI (watch
     /// state) and crawls (rows) write. One lock, held for the length of a
     /// statement.
-    catalog: Arc<Mutex<Catalog>>,
+    pub(crate) catalog: Arc<Mutex<Catalog>>,
     /// Thumbnail fetches in flight. A fast scroll can ask for a hundred, and
     /// each is a round-trip plus a decrypt — unbounded, they crowd out the reads
     /// the player is blocked on.
@@ -488,7 +491,10 @@ pub struct Engine {
     pending_sign_in: Arc<Mutex<Option<PendingSignIn>>>,
     /// `None` when this installation's sync identity could not be written.
     watch_sync: Option<Arc<WatchSync>>,
-    events: Sender<Event>,
+    /// The self-hosted account, kept apart from the Proton one above.
+    #[cfg(feature = "axion")]
+    pub(crate) axion: Arc<crate::axion::Slot>,
+    pub(crate) events: Sender<Event>,
     ctx: egui::Context,
 }
 
@@ -610,6 +616,8 @@ impl Engine {
             tracing::warn!("read show track preferences: {error}");
             HashMap::new()
         });
+        #[cfg(feature = "axion")]
+        let axion = Arc::new(crate::axion::Slot::open(&dirs));
         let engine = Self {
             runtime,
             store: Arc::new(ShareStore::new(dirs.clone())),
@@ -639,6 +647,8 @@ impl Engine {
             account_settled: Arc::new(tokio::sync::watch::channel(false).0),
             pending_sign_in: Arc::new(Mutex::new(None)),
             watch_sync,
+            #[cfg(feature = "axion")]
+            axion,
             desktop: Arc::new(Mutex::new(desktop)),
             desktop_file: Arc::new(desktop_file),
             events,
@@ -832,7 +842,7 @@ impl Engine {
         }
     }
 
-    fn fail(&self, context: &str, error: impl std::fmt::Display) {
+    pub(crate) fn fail(&self, context: &str, error: impl std::fmt::Display) {
         tracing::warn!("{context}: {error}");
         self.emit(Event::Error(format!("{context}: {error}")));
     }
@@ -969,11 +979,17 @@ impl Engine {
 
     /// Add a folder of the signed-in account as a share, then crawl it.
     pub fn add_account_folder(&self, name: String, folder: NodeUid) {
+        self.add_folder_of(AccountKind::Proton, name, folder);
+    }
+
+    /// Add a folder of `kind`'s account as a share, then crawl it.
+    pub(crate) fn add_folder_of(&self, kind: AccountKind, name: String, folder: NodeUid) {
         let engine = self.clone();
         self.runtime.spawn(async move {
             let folder = AccountFolder {
                 volume_id: folder.volume_id.as_str().to_owned(),
                 link_id: folder.link_id.as_str().to_owned(),
+                account: kind,
             };
             let share = match engine.store.add_folder(&name, folder) {
                 Ok(share) => share,
@@ -1006,6 +1022,8 @@ impl Engine {
                     engine.fail("read the Proton session", error);
                 }
             }
+            #[cfg(feature = "axion")]
+            engine.load_axion_account();
             engine.account_settled.send_replace(true);
         });
     }
@@ -1138,8 +1156,11 @@ impl Engine {
         self.emit(Event::Account(AccountStatus::SignedOut));
     }
 
-    /// Sync watch history now, if an account is signed in.
+    /// Sync watch history now, for each account signed in. Each syncs with
+    /// its own Drive only.
     pub fn sync_watch_history(&self) {
+        #[cfg(feature = "axion")]
+        self.sync_axion_history();
         let (Some(account), Some(sync)) = (self.account.lock().clone(), self.watch_sync.clone())
         else {
             return;
@@ -1181,6 +1202,8 @@ impl Engine {
     /// a slow network; a sync cut short loses nothing, the next launch sends
     /// the same table.
     pub fn sync_before_exit(&self, timeout: std::time::Duration) {
+        #[cfg(feature = "axion")]
+        self.sync_axion_before_exit(timeout);
         let (Some(account), Some(sync)) = (self.account.lock().clone(), self.watch_sync.clone())
         else {
             return;
@@ -1198,7 +1221,7 @@ impl Engine {
 
     /// Act on what sync brought from other devices: reread the settings it
     /// rewrote, crawl the shares it added, drop the ones it removed.
-    async fn take_synced_profile(&self, profile: &ProfileChanges) {
+    pub(crate) async fn take_synced_profile(&self, profile: &ProfileChanges) {
         if profile.settings {
             match pstr_core::prefs::load(&self.dirs) {
                 // The volume is this device's and was not synced; the file
@@ -1268,6 +1291,15 @@ impl Engine {
                 engine.sync_watch_history();
             }
         });
+    }
+
+    /// Every signed-in account, for opening their folders.
+    fn accounts(&self) -> Accounts {
+        #[allow(unused_mut)]
+        let mut accounts = Accounts::proton(self.account.lock().clone());
+        #[cfg(feature = "axion")]
+        accounts.set(AccountKind::Axion, self.axion.account());
+        accounts
     }
 
     /// List the account's top-level places, for the Drive browser.
@@ -1441,9 +1473,8 @@ impl Engine {
 
         let mut settled = self.account_settled.subscribe();
         let _ = settled.wait_for(|settled| *settled).await;
-        let account = self.account.lock().clone();
-        let (library, failures) = match SharedLibrary::open_all(&self.store, account.as_ref()).await
-        {
+        let accounts = self.accounts();
+        let (library, failures) = match SharedLibrary::open_all(&self.store, &accounts).await {
             Ok(opened) => opened,
             Err(error) => {
                 self.emit(Event::ConnectFailed(error.to_string()));
@@ -1668,7 +1699,7 @@ impl Engine {
         });
     }
 
-    async fn connect_and_crawl(&self, shares: Option<Vec<String>>, quiet: bool) {
+    pub(crate) async fn connect_and_crawl(&self, shares: Option<Vec<String>>, quiet: bool) {
         self.crawls_running.fetch_add(1, Ordering::SeqCst);
         self.connect_and_crawl_counted(shares, quiet).await;
         self.crawls_running.fetch_sub(1, Ordering::SeqCst);

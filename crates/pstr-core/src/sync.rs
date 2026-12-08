@@ -26,6 +26,16 @@
 //! runs ahead wins ties it should not, which is the price of not having a
 //! server.
 //!
+//! ## One account, one history
+//!
+//! Each account syncs on its own: a [`WatchSync`] is made for one
+//! [`AccountKind`], and carries only the history and the shares of that
+//! account's own shares. Watching a self-hosted server's film never writes
+//! its position, or its share, into the Proton account's Drive, and the
+//! Proton history never lands on the other server. A share's id says which
+//! account it belongs to ([`crate::shares::share_account`]), so the split
+//! holds for entries of shares since removed too.
+//!
 //! The keys travel: `share-{token}` is derived from the link and a folder's
 //! `drive-…` id from its node, so the same library added on two devices has
 //! the same `(share_id, link_id)` on both. The watch entries carry nothing
@@ -39,12 +49,12 @@ use proton_drive_rs::{DeviceType, NodeKind, ProtonDriveClient};
 use proton_sdk::ids::NodeUid;
 use serde::{Deserialize, Serialize};
 
-use crate::account::Account;
+use crate::account::{Account, AccountKind};
 use crate::catalog::{Catalog, WatchState};
 use crate::config::{AppDirs, read_json, write_json};
 use crate::error::{Error, Result};
 use crate::profile::{Profile, ProfileChanges, Registers};
-use crate::shares::ShareStore;
+use crate::shares::{ShareStore, share_account};
 
 /// The Drive device watch history is kept on.
 pub const DEVICE_NAME: &str = "proton-stream";
@@ -268,6 +278,8 @@ struct Seen {
 
 /// Syncs the catalog's watch table with the account's Drive.
 pub struct WatchSync {
+    /// Whose history this syncs.
+    kind: AccountKind,
     installation: String,
     /// Remote files by link id. A file whose active revision has not moved
     /// since it was read is not downloaded again.
@@ -289,6 +301,12 @@ impl WatchSync {
     /// This installation's sync, with its id read from — or, the first time,
     /// written to — [`AppDirs::sync_file`].
     pub fn open(dirs: &AppDirs) -> Result<Self> {
+        Self::open_for(dirs, AccountKind::Proton)
+    }
+
+    /// [`Self::open`], for `kind`'s account. Every account's sync shares the
+    /// installation id: it is the file name in each account's own Drive.
+    pub fn open_for(dirs: &AppDirs, kind: AccountKind) -> Result<Self> {
         let path = dirs.sync_file();
         let installation = match read_json::<Identity>(&path)? {
             Some(identity) => identity.installation,
@@ -300,17 +318,23 @@ impl WatchSync {
                 identity.installation
             }
         };
-        Ok(Self::with_installation(installation))
+        Ok(Self::with_installation(installation, kind))
     }
 
-    fn with_installation(installation: String) -> Self {
+    fn with_installation(installation: String, kind: AccountKind) -> Self {
         Self {
+            kind,
             installation,
             seen: Mutex::new(HashMap::new()),
             own: Mutex::new(None),
             folders: Mutex::new(None),
             running: tokio::sync::Mutex::new(()),
         }
+    }
+
+    /// Whose history this syncs.
+    pub fn kind(&self) -> AccountKind {
+        self.kind
     }
 
     /// Forget everything learned about the account, after signing out or in
@@ -335,10 +359,19 @@ impl WatchSync {
         catalog: &Mutex<Catalog>,
         store: &ShareStore,
     ) -> Result<SyncReport> {
+        if account.kind() != self.kind {
+            return Err(Error::Config(
+                "watch history syncs only through its own account".to_owned(),
+            ));
+        }
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |since| since.as_secs() as i64);
-        let profile = Profile { store, catalog };
+        let profile = Profile {
+            store,
+            catalog,
+            kind: self.kind,
+        };
         self.sync_with(account.drive(), &profile, now).await
     }
 
@@ -349,6 +382,7 @@ impl WatchSync {
         now: i64,
     ) -> Result<SyncReport> {
         let catalog = profile.catalog;
+        debug_assert_eq!(profile.kind, self.kind);
         let _running = self.running.lock().await;
         let folders = self.folders(drive).await?;
         let own_name = format!("{}.json", self.installation);
@@ -400,9 +434,13 @@ impl WatchSync {
 
         let (registers, profile_changes) = profile.sync(&registers, now)?;
 
+        // Only this account's shares, either way: another account's entry
+        // in this account's files is not taken, and this device's entries of
+        // another account's shares are not written there.
+        let ours = |share: &str| share_account(share) == self.kind;
         let incoming: Vec<(String, String, WatchState)> = remote
             .iter()
-            .filter(|entry| entry.is_sane())
+            .filter(|entry| entry.is_sane() && ours(&entry.share))
             .map(|entry| (entry.share.clone(), entry.link.clone(), entry.state()))
             .collect();
         let (applied, local) = {
@@ -413,6 +451,7 @@ impl WatchSync {
 
         let mut entries: Vec<HistoryEntry> = local
             .into_iter()
+            .filter(|((share, _), _)| ours(share))
             .map(|(key, state)| HistoryEntry::from_state(key, state))
             .collect();
         entries.sort_by(|a, b| (&a.share, &a.link).cmp(&(&b.share, &b.link)));
@@ -691,7 +730,10 @@ mod tests {
 
     /// An installation: its sync and its catalog.
     fn device(id: &str) -> (WatchSync, Device) {
-        (WatchSync::with_installation(id.to_owned()), Device::new(id))
+        (
+            WatchSync::with_installation(id.to_owned(), AccountKind::Proton),
+            Device::new(id),
+        )
     }
 
     fn watched_at(position_secs: f64, updated_at: i64) -> WatchState {
@@ -1039,5 +1081,65 @@ mod tests {
         };
         let entry = HistoryEntry::from_state(("s".to_owned(), "l".to_owned()), state);
         assert_eq!(entry.state(), state);
+    }
+
+    #[tokio::test]
+    async fn one_accounts_history_never_reaches_the_others_drive() {
+        let proton_drive = FakeDrive::default();
+        let axion_drive = FakeDrive::default();
+        let (proton, laptop) = device("laptop");
+        let axion = WatchSync::with_installation("laptop".to_owned(), AccountKind::Axion);
+        laptop
+            .lock()
+            .set_watch_state("share-a", "ep1", &watched_at(600.0, 100))
+            .unwrap();
+        laptop
+            .lock()
+            .set_watch_state("axion-share-b", "ep2", &watched_at(300.0, 100))
+            .unwrap();
+
+        proton
+            .sync_with(&proton_drive, &laptop.profile(), 100)
+            .await
+            .unwrap();
+        axion
+            .sync_with(&axion_drive, &laptop.profile_of(AccountKind::Axion), 100)
+            .await
+            .unwrap();
+
+        let written = |drive: &FakeDrive| {
+            let file = drive.files.lock()[0].bytes.clone();
+            parse(&file).unwrap().entries
+        };
+        let on_proton = written(&proton_drive);
+        assert_eq!(on_proton.len(), 1);
+        assert_eq!(on_proton[0].share, "share-a");
+        let on_axion = written(&axion_drive);
+        assert_eq!(on_axion.len(), 1);
+        assert_eq!(on_axion[0].share, "axion-share-b");
+    }
+
+    #[tokio::test]
+    async fn another_accounts_entry_in_an_accounts_drive_is_not_taken() {
+        let drive = FakeDrive::default();
+        let other = HistoryFile {
+            version: FORMAT_VERSION,
+            installation: "phone".to_owned(),
+            entries: vec![HistoryEntry {
+                share: "axion-share-b".to_owned(),
+                ..entry("ep2", 300.0, 100)
+            }],
+            registers: Registers::new(),
+        };
+        drive.put("phone.json", serde_json::to_vec(&other).unwrap());
+        let (proton, laptop) = device("laptop");
+
+        let report = proton
+            .sync_with(&drive, &laptop.profile(), 200)
+            .await
+            .unwrap();
+
+        assert_eq!(report.applied, 0);
+        assert!(laptop.lock().all_watch_states().unwrap().is_empty());
     }
 }

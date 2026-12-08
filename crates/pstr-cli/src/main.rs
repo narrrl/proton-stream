@@ -317,6 +317,7 @@ async fn run(runtime: std::sync::Arc<tokio::runtime::Runtime>) -> Result<()> {
                     AccountFolder {
                         volume_id: uid.volume_id.as_str().to_owned(),
                         link_id: uid.link_id.as_str().to_owned(),
+                        account: pstr_core::AccountKind::Proton,
                     },
                 )
                 .context("add folder")?;
@@ -447,7 +448,8 @@ async fn run(runtime: std::sync::Arc<tokio::runtime::Runtime>) -> Result<()> {
         Command::Crawl { share, timings } => {
             let wall = std::time::Instant::now();
             let account = accounts.resume().context("resume the account")?;
-            let (library, failures) = SharedLibrary::open_all(&store, account.as_ref())
+            let accounts = signed_in_accounts(account)?;
+            let (library, failures) = SharedLibrary::open_all(&store, &accounts)
                 .await
                 .context("open shares")?;
             for (share, error) in &failures {
@@ -884,6 +886,7 @@ async fn open_target(
     let account = AccountStore::new(pstr_core::keyring_secrets())
         .resume()
         .context("resume the account")?;
+    let accounts = signed_in_accounts(account)?;
     let mut share_open = None;
     let library = match counter {
         // Only the file's share, so the count is that share's alone.
@@ -896,14 +899,14 @@ async fn open_target(
             let started = std::time::Instant::now();
             let sink: std::sync::Arc<dyn proton_sdk::telemetry::Telemetry> = counter.clone();
             let client = store
-                .open_observed(&share, account.as_ref(), Some(sink))
+                .open_observed(&share, &accounts, Some(sink))
                 .await
                 .context("open the share")?;
             share_open = Some((started.elapsed().as_secs_f64() * 1000.0, counter.snapshot()));
             SharedLibrary::single(share.id, client)
         }
         None => {
-            let (library, failures) = SharedLibrary::open_all(store, account.as_ref())
+            let (library, failures) = SharedLibrary::open_all(store, &accounts)
                 .await
                 .context("open shares")?;
             for (share, error) in &failures {
@@ -1305,6 +1308,21 @@ async fn play(
     opened.source.close(&opened.share_id, &opened.uid);
     drop(opened.library);
     Ok(())
+}
+
+/// The accounts folders open through: the Proton one, and in the Axion
+/// build the self-hosted one the desktop app signed in.
+fn signed_in_accounts(proton: Option<Account>) -> Result<pstr_core::Accounts> {
+    #[allow(unused_mut)]
+    let mut accounts = pstr_core::Accounts::proton(proton);
+    #[cfg(feature = "axion")]
+    accounts.set(
+        pstr_core::AccountKind::Axion,
+        AccountStore::axion(pstr_core::keyring_secrets())
+            .resume()
+            .context("resume the self-hosted account")?,
+    );
+    Ok(accounts)
 }
 
 /// Walk an interactive sign-in through whatever the account asks for.

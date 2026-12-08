@@ -1,5 +1,7 @@
 package io.narl.protonstream.ui
 
+import androidx.compose.ui.res.stringResource
+import io.narl.protonstream.R
 import io.narl.protonstream.native.reason
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
@@ -321,7 +323,7 @@ internal fun SettingsScreen(
         SettingsPage.About -> SettingsSubPage(SettingsPage.About, padding, back) {
             ListItem(
                 leadingContent = { BrandMark(56.dp) },
-                headlineContent = { Text("Proton Stream", style = MaterialTheme.typography.titleLarge) },
+                headlineContent = { Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge) },
                 supportingContent = { Text("Version $version") },
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
             )

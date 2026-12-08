@@ -1,5 +1,7 @@
 package io.narl.protonstream.ui
 
+import androidx.compose.ui.res.stringResource
+import io.narl.protonstream.R
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
@@ -185,7 +187,7 @@ internal fun OutgoingInviteDialog(
                     )
                     else -> {
                         Text(
-                            "Scan with a device that has Proton Stream, or send the link.",
+                            "Scan with a device that has ${stringResource(R.string.app_name)}, or send the link.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -232,13 +234,13 @@ internal fun OutgoingInviteDialog(
 private fun sendInvite(context: Context, link: String) {
     val send = Intent(Intent.ACTION_SEND).apply {
         type = "text/plain"
-        putExtra(Intent.EXTRA_TEXT, "Watch with me on Proton Stream: $link")
+        putExtra(Intent.EXTRA_TEXT, "Watch with me on ${context.getString(R.string.app_name)}: $link")
     }
     context.startActivity(Intent.createChooser(send, "Send invite").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 }
 
 private fun copyInvite(context: Context, link: String) {
-    val clip = ClipData.newPlainText("Proton Stream invite", link)
+    val clip = ClipData.newPlainText("${context.getString(R.string.app_name)} invite", link)
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         clip.description.extras = PersistableBundle().apply {
             putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)

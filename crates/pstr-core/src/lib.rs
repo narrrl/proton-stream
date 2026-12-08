@@ -7,6 +7,8 @@
 
 pub mod account;
 pub mod appearance;
+#[cfg(feature = "axion")]
+pub mod axion;
 pub mod browse;
 pub mod catalog;
 pub mod chapters;
@@ -32,7 +34,7 @@ pub mod shelves;
 pub mod subtitles;
 pub mod sync;
 
-pub use account::{Account, AccountStore};
+pub use account::{Account, AccountKind, AccountStore, Accounts};
 pub use error::{Error, Result};
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub use shares::keyring_secrets;

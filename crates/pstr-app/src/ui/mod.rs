@@ -905,7 +905,7 @@ pub fn brand(ui: &mut egui::Ui, size: f32) -> egui::Response {
         } else {
             theme::Role::Heading
         };
-        ui.label(role.rich("Proton Stream").strong().color(theme::text()));
+        ui.label(role.rich(crate::APP_NAME).strong().color(theme::text()));
     })
     .response
 }

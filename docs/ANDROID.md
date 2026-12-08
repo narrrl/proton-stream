@@ -116,9 +116,17 @@ that SDK. The workspace-provided `uniffi-bindgen` binary keeps binding generatio
 on the same UniFFI version as the bridge. Use `bash scripts/build-android.sh debug` for an installable debug APK,
 `bash scripts/build-android.sh check` for Android lint/unit tests, and
 `bash scripts/build-android.sh release` for release APK/AAB output. Gradle first
-generates UniFFI Kotlin into `android/app/build/generated/source/uniffi`, then
-builds both Rust ABIs into `android/app/build/generated/jniLibs`. Generated files
-belong under `build/` and must not be committed.
+generates UniFFI Kotlin into `android/app/build/generated/<flavour>/source/uniffi`,
+then builds the Rust ABIs into `android/app/build/generated/<flavour>/jniLibs`.
+Generated files belong under `build/` and must not be committed.
+
+There are two product flavours. `proton` is Proton Stream, the app that ships:
+its Rust library is built without the `axion` feature, so it has no Axion code.
+`axion` is Axion Stream (`io.narl.protonstream.axion`), built with
+`--features axion`, with its own name, icon and TV banner from
+`android/app/src/axion/res` and its self-hosted account screen in
+`android/app/src/axion/java`; `bash scripts/build-android.sh axion` builds it.
+Every other mode of the script builds the `proton` flavour.
 
 `versionName` always comes from `[workspace.package].version` in `Cargo.toml`, so
 a tagged build cannot drift from the desktop release. The default `versionCode`
@@ -133,7 +141,7 @@ Start an API 31+ emulator or attach a device, then run:
 
 ```bash
 bash scripts/build-android.sh debug
-adb install -r android/app/build/outputs/apk/debug/app-debug.apk
+adb install -r android/app/build/outputs/apk/proton/debug/app-proton-debug.apk
 ```
 
 Before submitting Android work, run the Rust workspace gate from the repository

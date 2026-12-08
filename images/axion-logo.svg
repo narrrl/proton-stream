@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" data-app="stream" role="img" aria-label="Axion Stream">
+<!-- The Axion Stream icon, from proton-selfhosted branding/render.py. The app wears it with an Axion flavour or the Axion app icon. -->
+<defs>
+  <linearGradient id="stream-face" x1="36" y1="212" x2="220" y2="54" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#6A0230"/><stop offset=".45" stop-color="#C00856"/><stop offset=".8" stop-color="#FF3D8F"/><stop offset="1" stop-color="#FF8CC0"/>
+  </linearGradient>
+  <linearGradient id="stream-rear" x1="26" y1="42" x2="218" y2="220" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#D81B6A"/><stop offset="1" stop-color="#5C0128"/>
+  </linearGradient>
+  <linearGradient id="stream-paper" x1="60" y1="80" x2="180" y2="162" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#FFF4F9"/><stop offset="1" stop-color="#E7C3D4"/>
+  </linearGradient>
+  <linearGradient id="stream-chrome" x1="32" y1="32" x2="232" y2="224" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#5E5A62"/><stop offset=".16" stop-color="#C9CCD3"/>
+    <stop offset=".28" stop-color="#F4F5F8"/><stop offset=".32" stop-color="#FFFFFF"/>
+    <stop offset=".37" stop-color="#9A9AA3"/><stop offset=".5" stop-color="#4A4650"/>
+    <stop offset=".56" stop-color="#FF167C"/><stop offset=".62" stop-color="#6A6570"/>
+    <stop offset=".75" stop-color="#F2F2F6"/>
+    <stop offset=".81" stop-color="#A9A7B0"/><stop offset="1" stop-color="#4C4852"/>
+  </linearGradient>
+  <linearGradient id="stream-sun" x1="172" y1="82" x2="201" y2="112" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#55525A"/><stop offset=".33" stop-color="#D5D7DD"/>
+    <stop offset=".47" stop-color="#FFFFFF"/><stop offset=".53" stop-color="#B9B8C0"/>
+    <stop offset="1" stop-color="#5A5660"/>
+  </linearGradient>
+  <linearGradient id="stream-mountain" x1="44" y1="148" x2="186" y2="218" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#FFD9EA"/><stop offset="1" stop-color="#F06AA6"/>
+  </linearGradient>
+  <linearGradient id="stream-far-mountain" x1="142" y1="152" x2="211" y2="216" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#FF9FC8"/><stop offset="1" stop-color="#B8125E"/>
+  </linearGradient>
+  <clipPath id="stream-photo-clip"><rect x="28" y="54" width="194" height="172" rx="24"/></clipPath>
+<clipPath id="stream-prism"><path d="M65 37C54 31 40 39 40 52V212C40 225 54 233 65 227L219 141C230 135 230 121 219 115Z"/></clipPath>
+</defs>
+<g id="mark">
+<path d="M65 37C54 31 40 39 40 52V212C40 225 54 233 65 227L219 141C230 135 230 121 219 115Z" fill="url(#stream-chrome)" transform="translate(6 -6)" stroke="#3A3640" stroke-width=".8" stroke-linejoin="round"/>
+<path d="M65 37C54 31 40 39 40 52V212C40 225 54 233 65 227L219 141C230 135 230 121 219 115Z" fill="url(#stream-face)" />
+<g clip-path="url(#stream-prism)">
+<path d="M20 150C58 128 92 168 132 150C164 136 194 124 236 128V240H20Z" fill="url(#stream-far-mountain)"/>
+<path d="M20 182C62 160 98 198 140 178C170 164 198 152 236 150V240H20Z" fill="url(#stream-mountain)"/>
+</g>
+<path d="M65 37C54 31 40 39 40 52V212C40 225 54 233 65 227L219 141C230 135 230 121 219 115Z" fill="none" stroke="#5C0128" stroke-width=".9" stroke-linejoin="round"/>
+<path d="M44 69V52C44 42 54 36 63 41L217 119" fill="none" stroke="#FFD1E5" stroke-opacity=".6" stroke-width="1.5" stroke-linecap="round"/>
+</g>
+</svg>

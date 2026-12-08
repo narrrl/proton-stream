@@ -167,6 +167,27 @@ WebKitGTK 4.1's, for the CAPTCHA window. The Proton SDK crates come from crates.
 - **iOS:** macOS with Xcode and XcodeGen, then `scripts/build-ios.sh all`. See
   [`docs/IOS.md`](docs/IOS.md).
 
+### The Axion build
+
+Axion is a self-hosted server that speaks the Proton Drive API. Proton Stream itself talks to
+Proton only: it has no Axion code in it, sends every share link to Proton, and refuses any other
+link as "not a Proton Drive share link". Axion support is a separate build, **Axion Stream**, made
+with the `axion` Cargo feature, off by default:
+
+```bash
+cargo run --release -p pstr-app --features axion   # Axion Stream on the desktop
+scripts/build-android.sh axion                     # the `axion` Android flavour
+```
+
+Axion Stream is its own app next to Proton Stream: its own name and icon, its own data folders and
+credentials (`axion-stream`), and on Android its own package (`io.narl.protonstream.axion`). It
+takes Proton links and folders as Proton Stream does, and adds an account on an Axion server,
+asked who it is before any password is typed and pinned on first use. The two accounts never
+mix: each one's folders open only through it, each syncs its own watch history, settings and
+shares through its own Drive, and a share of one never appears in the other's profile. The server
+side is documented in the Axion server's own repository, in `docs/AXION.md` (with a checkout of
+it next to this one: `../proton-selfhosted/docs/AXION.md`).
+
 ## License
 
 The shared Rust crates and desktop application are MIT licensed. The Android and iOS applications

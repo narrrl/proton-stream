@@ -6,20 +6,24 @@ repo_root="$(cd -- "$script_dir/.." && pwd)"
 android_dir="$repo_root/android"
 
 usage() {
-  echo "usage: $0 {debug|check|release|signed|all}"
+  echo "usage: $0 {debug|axion|check|release|signed|all}"
   echo
   echo "  check  ktlint, Android lint, host unit tests and screenshot comparison —"
   echo "         no device needed. Re-record changed screens with"
-  echo "         'gradlew recordRoborazziDebug' and commit the images."
+  echo "         'gradlew recordRoborazziProtonDebug' and commit the images."
   echo "         On-device coverage is scripts/android-acceptance.sh."
+  echo "  axion  the Axion Stream flavour, debug and release (see README)."
+  echo
+  echo "  Every other mode builds the Proton Stream flavour, the one that ships."
 }
 
 case "${1:-}" in
-  debug) tasks=(assembleDebug) ;;
-  # verifyRoborazziDebug *is* testDebugUnitTest, with the screenshots compared
-  # against src/test/screenshots instead of skipped.
-  check) tasks=(ktlintCheck lintDebug verifyRoborazziDebug) ;;
-  release) tasks=(assembleRelease bundleRelease) ;;
+  debug) tasks=(assembleProtonDebug) ;;
+  axion) tasks=(assembleAxionDebug assembleAxionRelease) ;;
+  # verifyRoborazziProtonDebug *is* testProtonDebugUnitTest, with the
+  # screenshots compared against src/test/screenshots instead of skipped.
+  check) tasks=(ktlintCheck lintProtonDebug verifyRoborazziProtonDebug) ;;
+  release) tasks=(assembleProtonRelease bundleProtonRelease) ;;
   signed)
     required=(
       ANDROID_RELEASE_STORE_FILE
@@ -33,9 +37,17 @@ case "${1:-}" in
         exit 2
       fi
     done
-    tasks=(assembleRelease bundleRelease)
+    tasks=(assembleProtonRelease bundleProtonRelease)
     ;;
-  all) tasks=(ktlintCheck lintDebug verifyRoborazziDebug assembleDebug assembleRelease bundleRelease) ;;
+  # Both flavours: the Proton one that ships, checked and released, and an
+  # Axion debug build, so neither can break the other unseen.
+  all)
+    tasks=(
+      ktlintCheck lintProtonDebug verifyRoborazziProtonDebug
+      assembleProtonDebug assembleProtonRelease bundleProtonRelease
+      assembleAxionDebug
+    )
+    ;;
   *) usage >&2; exit 2 ;;
 esac
 

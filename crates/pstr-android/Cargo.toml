@@ -13,6 +13,9 @@ crate-type = ["cdylib", "rlib"]
 
 [features]
 bindgen = ["uniffi/cli"]
+# The Axion build (the `axion` Android flavour): an account on a self-hosted
+# Axion server next to the Proton one. Off by default.
+axion = ["pstr-core/axion"]
 
 [[bin]]
 name = "uniffi-bindgen"
