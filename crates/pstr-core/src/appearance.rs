@@ -9,8 +9,8 @@
 use crate::config::{AppDirs, read_json, write_json};
 use crate::error::Result;
 
-/// A palette family: the suite's two, Catppuccin's four, and one borrowed from
-/// a menu screen.
+/// A palette family: the suite's two, Axion's two, Catppuccin's four, and one
+/// borrowed from a menu screen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Flavor {
@@ -20,6 +20,11 @@ pub enum Flavor {
     Proton,
     /// The same violet on the suite's pale lavender page.
     ProtonLight,
+    /// Axion, the self-hosted Drive server: near-black ink and its magenta,
+    /// with the Axion app icon in the top bar.
+    Axion,
+    /// Axion's magenta on its light grey page.
+    AxionLight,
     /// Catppuccin Latte — the light one.
     Latte,
     Frappe,
@@ -30,9 +35,11 @@ pub enum Flavor {
 }
 
 impl Flavor {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 9] = [
         Self::Proton,
         Self::ProtonLight,
+        Self::Axion,
+        Self::AxionLight,
         Self::Mocha,
         Self::Macchiato,
         Self::Frappe,
@@ -44,6 +51,8 @@ impl Flavor {
         match self {
             Self::Proton => "Proton",
             Self::ProtonLight => "Proton Light",
+            Self::Axion => "Axion",
+            Self::AxionLight => "Axion Light",
             Self::Latte => "Catppuccin Latte",
             Self::Frappe => "Catppuccin Frappé",
             Self::Macchiato => "Catppuccin Macchiato",
@@ -56,6 +65,8 @@ impl Flavor {
         match self {
             Self::Proton => "Plum-black, so the artwork is the only bright thing on screen",
             Self::ProtonLight => "Light, in the suite's pale lavender",
+            Self::Axion => "Ink-black and magenta, as the Axion server's web app",
+            Self::AxionLight => "Light, with Axion's magenta",
             Self::Latte => "Light, Catppuccin's",
             Self::Frappe => "Dark, warm, the lowest contrast of the three",
             Self::Macchiato => "Dark, between Frappé and Mocha",
@@ -64,13 +75,20 @@ impl Flavor {
         }
     }
 
-    /// Whether this flavour is a light theme: Proton Light and Latte.
+    /// Whether this flavour is a light theme: Proton Light, Axion Light and
+    /// Latte.
     ///
     /// It decides more than the colours: egui keeps a style per theme and the
     /// platform draws the title bar from the window's own, so both have to be
     /// told which of the two this is.
     pub fn is_light(self) -> bool {
-        matches!(self, Self::ProtonLight | Self::Latte)
+        matches!(self, Self::ProtonLight | Self::AxionLight | Self::Latte)
+    }
+
+    /// Whether this is one of Axion's flavours, which also swap the app's
+    /// mark for the Axion one.
+    pub fn is_axion(self) -> bool {
+        matches!(self, Self::Axion | Self::AxionLight)
     }
 }
 
@@ -508,6 +526,56 @@ const PROTON_LIGHT: Ramp = Ramp {
     light: true,
 };
 
+/// Axion's dark scheme (the server's `web/app/css/tokens.css`): plum-tinted
+/// ink, and its magenta as the accent. `mauve` holds the magenta because it
+/// is the default accent, so picking the flavour is enough to get the brand;
+/// `pink` is the wordmark's deeper magenta.
+const AXION: Ramp = Ramp {
+    base: rgb(0x100e10),
+    mantle: rgb(0x191719),
+    crust: rgb(0x0c0b0c),
+    surface0: rgb(0x242124),
+    surface1: rgb(0x383337),
+    subtext0: rgb(0xbfb5bc),
+    text: rgb(0xf6f2f5),
+    pink: rgb(0xff8cc0),
+    mauve: rgb(0xff5caa),
+    sky: rgb(0x4dd2ff),
+    blue: rgb(0x5b8cff),
+    lavender: rgb(0xb79cff),
+    teal: rgb(0x3fd6b8),
+    peach: rgb(0xff9a4d),
+    yellow: rgb(0xf2b65e),
+    red: rgb(0xff7896),
+    light: false,
+};
+
+/// Axion's light scheme: the same tokens on the light side.
+const AXION_LIGHT: Ramp = Ramp {
+    base: rgb(0xf5f4f5),
+    mantle: rgb(0xffffff),
+    crust: rgb(0xefedef),
+    surface0: rgb(0xffffff),
+    surface1: rgb(0xe4dfe2),
+    subtext0: rgb(0x60575d),
+    text: rgb(0x201b20),
+    pink: rgb(0xe8005f),
+    mauve: rgb(0xb40055),
+    sky: rgb(0x0a8fc7),
+    blue: rgb(0x3b5bdb),
+    lavender: rgb(0x7b5cf0),
+    teal: rgb(0x0f8f7a),
+    peach: rgb(0xd9711c),
+    yellow: rgb(0x8c5200),
+    red: rgb(0xc11c46),
+    light: true,
+};
+
+/// The chrome of the Axion mark's backing, for the small highlight beside the
+/// accent: lit on a dark page, shaded on a light one.
+const CHROME_LIT: Rgb = rgb(0xc9ccd3);
+const CHROME: Rgb = rgb(0x6a6570);
+
 /// The suite's copper, as a scale (`docs/DESIGN-TOKENS.md`).
 ///
 /// 400 is the lit band, what copper is on a dark page; 500 is copper on a light
@@ -647,6 +715,8 @@ impl Ramp {
         match flavor {
             Flavor::Proton => PROTON,
             Flavor::ProtonLight => PROTON_LIGHT,
+            Flavor::Axion => AXION,
+            Flavor::AxionLight => AXION_LIGHT,
             Flavor::Latte => LATTE,
             Flavor::Frappe => FRAPPE,
             Flavor::Macchiato => MACCHIATO,
@@ -770,6 +840,8 @@ impl Palette {
             highlight: match appearance.flavor {
                 Flavor::Proton => COPPER_LIT,
                 Flavor::ProtonLight => COPPER,
+                Flavor::Axion => CHROME_LIT,
+                Flavor::AxionLight => CHROME,
                 Flavor::Persona5 => ramp.yellow,
                 _ => deepen(ramp.peach),
             },
@@ -877,11 +949,14 @@ mod tests {
     }
 
     #[test]
-    fn only_proton_light_and_latte_are_light_themes() {
+    fn only_proton_light_axion_light_and_latte_are_light_themes() {
         for flavor in Flavor::ALL {
             assert_eq!(
                 flavor.is_light(),
-                matches!(flavor, Flavor::ProtonLight | Flavor::Latte)
+                matches!(
+                    flavor,
+                    Flavor::ProtonLight | Flavor::AxionLight | Flavor::Latte
+                )
             );
         }
     }

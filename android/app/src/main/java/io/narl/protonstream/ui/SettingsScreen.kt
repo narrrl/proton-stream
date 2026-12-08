@@ -685,6 +685,8 @@ private fun TitleNamesChoice.label() = when (this) {
 private fun FlavorChoice.label() = when (this) {
     FlavorChoice.PROTON -> "Proton"
     FlavorChoice.PROTON_LIGHT -> "Proton Light"
+    FlavorChoice.AXION -> "Axion"
+    FlavorChoice.AXION_LIGHT -> "Axion Light"
     FlavorChoice.LATTE -> "Catppuccin Latte"
     FlavorChoice.FRAPPE -> "Catppuccin Frappé"
     FlavorChoice.MACCHIATO -> "Catppuccin Macchiato"

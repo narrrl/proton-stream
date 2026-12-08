@@ -710,14 +710,28 @@ pub fn highlight() -> Color32 {
     palette().highlight
 }
 
+/// The app's icon, and the Axion one its Axion flavours wear.
+const ICON: &[u8] = include_bytes!("../assets/icon-256.png");
+const AXION_ICON: &[u8] = include_bytes!("../assets/axion-icon-256.png");
+
+/// The icon for the palette on screen.
+fn icon_bytes() -> &'static [u8] {
+    if ACTIVE.read().axion {
+        AXION_ICON
+    } else {
+        ICON
+    }
+}
+
 /// The app's mark, for the top bar and the About page: the same PNG the window
-/// and the notifications use, decoded once.
+/// and the notifications use, decoded once per flavour family.
 pub fn brand_mark(ctx: &egui::Context) -> TextureHandle {
-    let id = egui::Id::new("brand-mark");
+    let axion = ACTIVE.read().axion;
+    let id = egui::Id::new(("brand-mark", axion));
     if let Some(mark) = ctx.data(|data| data.get_temp::<TextureHandle>(id)) {
         return mark;
     }
-    let image = match eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon-256.png")) {
+    let image = match eframe::icon_data::from_png_bytes(icon_bytes()) {
         Ok(icon) => egui::ColorImage::from_rgba_unmultiplied(
             [icon.width as usize, icon.height as usize],
             &icon.rgba,
@@ -1102,11 +1116,25 @@ pub fn apply(ctx: &egui::Context, appearance: Appearance) {
     // Dropped, not rebuilt: the textures are only wanted if something draws a
     // gradient this frame, and building them here would load two textures on
     // every theme change including the ones nothing gradient-filled follows.
+    let axion = appearance.flavor.is_axion();
     let mut active = ACTIVE.write();
+    let icon_changed = active.axion != axion;
     active.palette = palette;
     active.gradients = appearance.gradients;
+    active.axion = axion;
     active.ramps.clear();
     drop(active);
+
+    // The window icon follows the mark, on the platforms that take it from
+    // the window (X11 and Windows; Wayland reads the desktop entry).
+    if icon_changed {
+        match eframe::icon_data::from_png_bytes(icon_bytes()) {
+            Ok(icon) => {
+                ctx.send_viewport_cmd(ViewportCommand::Icon(Some(std::sync::Arc::new(icon))))
+            }
+            Err(error) => tracing::debug!("window icon: {error}"),
+        }
+    }
 
     ctx.request_repaint();
 }
@@ -1115,6 +1143,8 @@ pub fn apply(ctx: &egui::Context, appearance: Appearance) {
 struct Active {
     palette: Palette,
     gradients: bool,
+    /// Whether an Axion flavour is on, which swaps the app's mark.
+    axion: bool,
     /// Gradient ramps by the pair of colours and the direction they run,
     /// emptied whenever the palette changes.
     ///
@@ -1132,6 +1162,7 @@ struct Active {
 static ACTIVE: RwLock<Active> = RwLock::new(Active {
     palette: Palette::PROTON,
     gradients: true,
+    axion: false,
     ramps: BTreeMap::new(),
 });
 

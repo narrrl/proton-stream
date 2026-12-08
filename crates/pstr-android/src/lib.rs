@@ -317,6 +317,8 @@ pub enum MetadataProvider {
 pub enum FlavorChoice {
     Proton,
     ProtonLight,
+    Axion,
+    AxionLight,
     Latte,
     Frappe,
     Macchiato,
@@ -4138,6 +4140,8 @@ fn appearance_record(appearance: Appearance) -> AppearanceRecord {
         flavor: match appearance.flavor {
             Flavor::Proton => FlavorChoice::Proton,
             Flavor::ProtonLight => FlavorChoice::ProtonLight,
+            Flavor::Axion => FlavorChoice::Axion,
+            Flavor::AxionLight => FlavorChoice::AxionLight,
             Flavor::Latte => FlavorChoice::Latte,
             Flavor::Frappe => FlavorChoice::Frappe,
             Flavor::Macchiato => FlavorChoice::Macchiato,
@@ -4200,6 +4204,8 @@ fn appearance_choice(record: AppearanceRecord) -> Appearance {
         flavor: match record.flavor {
             FlavorChoice::Proton => Flavor::Proton,
             FlavorChoice::ProtonLight => Flavor::ProtonLight,
+            FlavorChoice::Axion => Flavor::Axion,
+            FlavorChoice::AxionLight => Flavor::AxionLight,
             FlavorChoice::Latte => Flavor::Latte,
             FlavorChoice::Frappe => Flavor::Frappe,
             FlavorChoice::Macchiato => Flavor::Macchiato,
