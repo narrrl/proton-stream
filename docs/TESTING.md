@@ -237,7 +237,7 @@ a 360dp phone at twice the font size — and
 `check` compares them with the images in `app/src/test/screenshots`. A layout
 regression compiles and passes everything else; here it fails, and the review
 shows the changed image. After a deliberate change, `gradlew
-recordRoborazziDebug` rewrites the images and they are committed with it.
+recordRoborazziProtonDebug` rewrites the images and they are committed with it.
 Artwork loading is switched off (`LocalArtworkLoading`), so every tile shows
 its generated placeholder whatever the timing, and the palette is the shipped
 default except in the Proton Light captures.

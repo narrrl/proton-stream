@@ -351,7 +351,7 @@ jobs:
         run: |
           version="$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n1)"
           mkdir -p dist/android
-          cp android/app/build/outputs/apk/release/app-release.apk \
+          cp android/app/build/outputs/apk/proton/release/app-proton-release.apk \
             "dist/android/proton-stream-$version-android.apk"
           cp android/app/build/generated/mpv/mpv-android-source-*.tar.gz dist/android/
 
@@ -364,5 +364,5 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: android-bundle
-          path: android/app/build/outputs/bundle/release/*.aab
+          path: android/app/build/outputs/bundle/protonRelease/*.aab
           if-no-files-found: error

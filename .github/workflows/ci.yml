@@ -40,6 +40,12 @@ jobs:
 
       - run: cargo test --workspace --locked
 
+      # The Axion build: the same gates with the `axion` feature, which the
+      # default build above must not need.
+      - run: cargo clippy --workspace --all-targets --features pstr-app/axion,pstr-cli/axion,pstr-android/axion -- -D warnings
+
+      - run: cargo test --workspace --locked --features pstr-app/axion,pstr-cli/axion,pstr-android/axion
+
   # The Windows artifacts are cross-compiled from Linux with mingw-w64 — see
   # scripts/build-windows.sh — so this checks the target that actually ships.
   # It is a compile check, not a test run: nothing here executes a Windows
