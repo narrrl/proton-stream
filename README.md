@@ -90,6 +90,10 @@ Every [release](https://github.com/narrrl/proton-stream/releases/latest) has:
 | Android, Android TV | `proton-stream-<version>-android.apk` |
 | iOS, iPadOS | `proton-stream-<version>-ios.ipa`, for SideStore or AltStore |
 
+The `axion-stream-*` files next to them (a Linux tarball, a Windows portable `.zip` and an Android
+APK) are [Axion Stream](#the-axion-build), the separate build for self-hosted Axion servers. Axion
+is not affiliated with Proton.
+
 ```bash
 sudo apt install ./proton-stream_*_amd64.deb     # Debian, Ubuntu
 sudo dnf install ./proton-stream-*.x86_64.rpm    # Fedora
