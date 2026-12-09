@@ -185,8 +185,8 @@ takes Proton links and folders as Proton Stream does, and adds an account on an 
 asked who it is before any password is typed and pinned on first use. The two accounts never
 mix: each one's folders open only through it, each syncs its own watch history, settings and
 shares through its own Drive, and a share of one never appears in the other's profile. The server
-side is documented in the Axion server's own repository, in `docs/AXION.md` (with a checkout of
-it next to this one: `../proton-selfhosted/docs/AXION.md`).
+side is documented in the Axion server's repository:
+[What is whose](https://github.com/narrrl/axion/blob/main/docs/AXION.md).
 
 ## License
 
