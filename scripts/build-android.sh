@@ -14,6 +14,7 @@ usage() {
   echo "         On-device coverage is scripts/android-acceptance.sh."
   echo "  axion  the Axion Stream flavour, debug and release (see README)."
   echo
+  echo "  signed also builds the Axion Stream release APK, signed with the same key."
   echo "  Every other mode builds the Proton Stream flavour, the one that ships."
 }
 
@@ -37,7 +38,9 @@ case "${1:-}" in
         exit 2
       fi
     done
-    tasks=(assembleProtonRelease bundleProtonRelease)
+    # The Axion APK rides along for the GitHub release; Play gets only the
+    # Proton bundle.
+    tasks=(assembleProtonRelease bundleProtonRelease assembleAxionRelease)
     ;;
   # Both flavours: the Proton one that ships, checked and released, and an
   # Axion debug build, so neither can break the other unseen.

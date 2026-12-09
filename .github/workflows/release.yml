@@ -95,6 +95,11 @@ jobs:
       - name: Build tarball, .deb and .rpm
         run: scripts/build.sh tarball deb rpm
 
+      # Axion Stream: the same app built with the `axion` feature, for
+      # self-hosted Axion servers. A tarball only, named axion-stream-*.
+      - name: Build the Axion Stream tarball
+        run: scripts/build.sh --axion tarball
+
       - uses: actions/upload-artifact@v7
         with:
           name: linux
@@ -139,6 +144,10 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: scripts/build-windows.sh --fetch-mpv
+
+      # Axion Stream's portable .zip, reusing the mpv-dev fetched above.
+      - name: Build the Axion Stream portable .zip
+        run: scripts/build-windows.sh --axion
 
       - uses: actions/upload-artifact@v7
         with:
@@ -198,9 +207,25 @@ jobs:
           sha256sum * > SHA256SUMS
           cat SHA256SUMS
 
+      # Prepended to the generated notes.
+      - name: Release notes
+        run: |
+          cat > notes.md <<'EOF'
+          ## Downloads
+
+          - `proton-stream-*`: **Proton Stream**, for Proton Drive.
+          - `axion-stream-*`: **Axion Stream**, a separate app for self-hosted
+            [Axion](https://github.com/narrrl/axion/blob/main/docs/AXION.md)
+            servers, which speak the Proton Drive API. Axion and Axion Stream are
+            not affiliated with or endorsed by Proton AG. Axion Stream installs
+            next to Proton Stream, with its own data and credentials. It is
+            offered as a Linux tarball, a Windows portable .zip and an Android APK.
+          EOF
+
       - uses: softprops/action-gh-release@v3
         with:
           files: artifacts/*
+          body_path: notes.md
           generate_release_notes: true
           fail_on_unmatched_files: true
 

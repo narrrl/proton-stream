@@ -11,6 +11,7 @@
 #   scripts/build.sh deb rpm          # just those
 #   scripts/build.sh --skip-build deb # repackage without recompiling
 #   scripts/build.sh --target aarch64-unknown-linux-gnu tarball
+#   scripts/build.sh --axion tarball  # Axion Stream, the `axion` feature build
 #
 # Windows is scripts/build.ps1 — the .exe and the .msi need MSVC and WiX, and
 # neither is reachable from here. Arch is packaging/PKGBUILD via `makepkg -fi`,
@@ -23,11 +24,7 @@ set -euo pipefail
 
 readonly ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 readonly DIST="$ROOT/dist"
-readonly STAGE="$DIST/stage"
 
-readonly APP_ID="io.narl.proton-stream"
-readonly PKGNAME="proton-stream"
-readonly GUI_BIN="proton-stream"
 readonly CLI_BIN="pstr"
 
 VERSION="$(grep -m1 '^version' "$ROOT/Cargo.toml" | cut -d'"' -f2)"
@@ -38,6 +35,7 @@ readonly VERSION
 TARGET=""          # cargo --target; empty means host
 SKIP_BUILD=0
 BUNDLE_LIBS=1      # macOS: copy libmpv & friends into the .app
+AXION=0            # Axion Stream: the `axion` feature, its own names
 TARGETS=()
 
 usage() {
@@ -46,18 +44,20 @@ usage: scripts/build.sh [options] [artifact ...]
 
 artifacts
   binaries    cargo build --release, then stage a filesystem image
-  tarball     dist/${PKGNAME}-${VERSION}-<triple>.tar.gz          (linux, macos)
-  deb         dist/${PKGNAME}_${VERSION}-1_<arch>.deb             (linux)
-  rpm         dist/${PKGNAME}-${VERSION}-1.<arch>.rpm             (linux, needs rpmbuild)
+  tarball     dist/proton-stream-${VERSION}-<triple>.tar.gz          (linux, macos)
+  deb         dist/proton-stream_${VERSION}-1_<arch>.deb             (linux)
+  rpm         dist/proton-stream-${VERSION}-1.<arch>.rpm             (linux, needs rpmbuild)
   arch        packaging/PKGBUILD via makepkg                      (linux, needs makepkg)
   app         dist/Proton Stream.app                              (macos)
-  dmg         dist/${PKGNAME}-${VERSION}-<arch>.dmg               (macos)
+  dmg         dist/proton-stream-${VERSION}-<arch>.dmg               (macos)
   all         every artifact this host can produce (the default)
 
 options
   --target <triple>   cross-compile; also names the tarball
   --skip-build        reuse whatever is already in dist/stage
   --no-bundle-libs    macOS: link against the host's libmpv instead of copying it
+  --axion             Axion Stream, the build for self-hosted Axion servers
+                      (tarball only), named axion-stream-*
   -h, --help          this
 EOF
 }
@@ -68,6 +68,7 @@ while [[ $# -gt 0 ]]; do
     --target=*)       TARGET="${1#*=}"; shift ;;
     --skip-build)     SKIP_BUILD=1; shift ;;
     --no-bundle-libs) BUNDLE_LIBS=0; shift ;;
+    --axion)          AXION=1; shift ;;
     -h|--help)        usage; exit 0 ;;
     -*)               echo "unknown option: $1" >&2; usage >&2; exit 2 ;;
     *)                TARGETS+=("$1"); shift ;;
@@ -83,11 +84,38 @@ readonly HOST_OS
 
 [[ ${#TARGETS[@]} -gt 0 ]] || TARGETS=(all)
 
+# Axion Stream is the same binaries built with the `axion` feature, under its
+# own name. It has no desktop entry, metainfo or installer of its own yet, so
+# only the tarball is offered; `all` means just that. Its own target directory
+# and stage, so it never overwrites the Proton build's.
+if [[ $AXION -eq 1 ]]; then
+  readonly APP_ID="io.narl.axion-stream"
+  readonly PKGNAME="axion-stream"
+  readonly GUI_BIN="axion-stream"
+  readonly FEATURES="pstr-app/axion,pstr-cli/axion"
+  readonly TARGET_DIR="$ROOT/target/axion"
+  readonly STAGE="$DIST/stage-axion"
+  for t in "${TARGETS[@]}"; do
+    case "$t" in
+      all) TARGETS=(tarball); break ;;
+      binaries|tarball) ;;
+      *) echo "error: --axion builds only the tarball, not $t" >&2; exit 2 ;;
+    esac
+  done
+else
+  readonly APP_ID="io.narl.proton-stream"
+  readonly PKGNAME="proton-stream"
+  readonly GUI_BIN="proton-stream"
+  readonly FEATURES=""
+  readonly TARGET_DIR="$ROOT/target"
+  readonly STAGE="$DIST/stage"
+fi
+
 # Where cargo puts the binaries, which --target moves.
 if [[ -n "$TARGET" ]]; then
-  RELDIR="$ROOT/target/$TARGET/release"
+  RELDIR="$TARGET_DIR/$TARGET/release"
 else
-  RELDIR="$ROOT/target/release"
+  RELDIR="$TARGET_DIR/release"
 fi
 readonly RELDIR
 
@@ -108,10 +136,13 @@ build() {
        Clone it beside this repo, or drop the patch block once proton-sdk is published."
   fi
 
-  log "cargo build --release${TARGET:+ --target $TARGET}"
+  log "cargo build --release${TARGET:+ --target $TARGET}${FEATURES:+ --features $FEATURES}"
+  # The desktop binary is always `proton-stream` to cargo; stage() names it.
   ( cd "$ROOT" && cargo build --release --locked \
+      --target-dir "$TARGET_DIR" \
       ${TARGET:+--target "$TARGET"} \
-      --bin "$GUI_BIN" --bin "$CLI_BIN" )
+      ${FEATURES:+--features "$FEATURES"} \
+      --bin proton-stream --bin "$CLI_BIN" )
 }
 
 # `install -D` is a GNU extension and macOS does not have it, so the staging
@@ -128,8 +159,18 @@ put() {
 stage() {
   log "staging into dist/stage"
   rm -rf "$STAGE"
-  put 755 "$RELDIR/$GUI_BIN" "$STAGE/usr/bin/$GUI_BIN"
+  put 755 "$RELDIR/proton-stream" "$STAGE/usr/bin/$GUI_BIN"
   put 755 "$RELDIR/$CLI_BIN" "$STAGE/usr/bin/$CLI_BIN"
+  if [[ $AXION -eq 1 ]]; then
+    # Only what the tarball reads: no desktop entry or metainfo exists for it.
+    put 644 "$ROOT/images/axion-logo.svg" \
+      "$STAGE/usr/share/icons/hicolor/scalable/apps/$APP_ID.svg"
+    put 644 "$ROOT/README.md" "$STAGE/usr/share/doc/$PKGNAME/README.md"
+    if [[ -f "$ROOT/LICENSE" ]]; then
+      put 644 "$ROOT/LICENSE" "$STAGE/usr/share/licenses/$PKGNAME/LICENSE"
+    fi
+    return
+  fi
   put 644 "$ROOT/packaging/$APP_ID.desktop" \
     "$STAGE/usr/share/applications/$APP_ID.desktop"
   put 644 "$ROOT/packaging/$APP_ID.svg" \
@@ -190,7 +231,7 @@ do_tarball() {
   mkdir -p "$tmp/$name"
   cp "$STAGE/usr/bin/$GUI_BIN" "$STAGE/usr/bin/$CLI_BIN" "$tmp/$name/"
   cp "$ROOT/README.md" "$tmp/$name/"
-  cp "$ROOT/packaging/$APP_ID.svg" "$tmp/$name/"
+  cp "$STAGE/usr/share/icons/hicolor/scalable/apps/$APP_ID.svg" "$tmp/$name/"
   if [[ -f "$ROOT/LICENSE" ]]; then cp "$ROOT/LICENSE" "$tmp/$name/"; fi
   tar -C "$tmp" -czf "$out" "$name"
 }
@@ -271,7 +312,7 @@ do_rpm() {
   need_stage
   have rpmbuild || die "rpmbuild not found (Arch: pacman -S rpm-tools; Fedora: dnf install rpm-build)"
   local arch; arch="$(rpm_arch)"
-  log "rpm -> dist/${PKGNAME}-${VERSION}-1.${arch}.rpm"
+  log "rpm -> dist/${PKGNAME:-proton-stream}-${VERSION}-1.${arch}.rpm"
 
   local top="$DIST/rpmbuild"
   rm -rf "$top"

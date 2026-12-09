@@ -5,6 +5,7 @@
 #   scripts/build-windows.sh --fetch-mpv          # everything, fetching libmpv
 #   scripts/build-windows.sh --mpv-dev ~/mpv-dev  # everything, using a local copy
 #   scripts/build-windows.sh --skip-build msi     # repackage what is already staged
+#   scripts/build-windows.sh --axion --fetch-mpv  # Axion Stream's portable .zip
 #
 # Artifacts land in dist/:
 #   dist/windows/                                 the portable payload
@@ -38,14 +39,10 @@ set -euo pipefail
 
 readonly ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 readonly DIST="$ROOT/dist"
-readonly OUTDIR="$DIST/windows"
 readonly PKG="$ROOT/packaging/windows"
-
-readonly PKGNAME="proton-stream"
 
 # msitools 0.105 is where wixl grew <Environment>; see make_msi.
 readonly WIXL_MIN="0.105"
-readonly GUI_BIN="proton-stream.exe"
 readonly CLI_BIN="pstr.exe"
 
 # The mpv-dev archive: libmpv-2.dll plus the import library to link against.
@@ -70,6 +67,7 @@ SKIP_BUILD=0
 SIGN_CERT=""
 SIGN_KEY=""
 TIMESTAMP_URL="http://timestamp.digicert.com"
+AXION=0
 TARGETS=()
 
 usage() {
@@ -79,8 +77,8 @@ usage: scripts/build-windows.sh [options] [artifact ...]
 artifacts
   mpv         resolve libmpv's development files into dist/mpv-dev and stop
   binaries    cargo build --release --target ${TARGET}, then stage dist/windows
-  zip         dist/${PKGNAME}-${VERSION}-x86_64-windows.zip
-  msi         dist/${PKGNAME}-${VERSION}-x64.msi                (needs wixl)
+  zip         dist/proton-stream-${VERSION}-x86_64-windows.zip
+  msi         dist/proton-stream-${VERSION}-x64.msi                (needs wixl)
   all         all of the above (the default)
 
 options
@@ -91,6 +89,8 @@ options
   --sign <cert.pem> Authenticode-sign the binaries and the .msi (needs --sign-key)
   --sign-key <key>  the private key for --sign
   --timestamp <url> RFC 3161 timestamp server, default ${TIMESTAMP_URL}
+  --axion           Axion Stream, the build for self-hosted Axion servers:
+                    the \`axion\` feature, named axion-stream-*, .zip only
 EOF
 }
 
@@ -103,6 +103,7 @@ while [[ $# -gt 0 ]]; do
     --sign)      SIGN_CERT="$2"; shift 2 ;;
     --sign-key)  SIGN_KEY="$2"; shift 2 ;;
     --timestamp) TIMESTAMP_URL="$2"; shift 2 ;;
+    --axion)     AXION=1; shift ;;
     -h|--help)   usage; exit 0 ;;
     -*)          echo "unknown option: $1" >&2; usage >&2; exit 2 ;;
     *)           TARGETS+=("$1"); shift ;;
@@ -116,8 +117,33 @@ for t in "${TARGETS[@]}"; do
     *) echo "unknown artifact: $t" >&2; usage >&2; exit 2 ;;
   esac
 done
-if [[ " ${TARGETS[*]} " == *" all "* ]]; then
-  TARGETS=(binaries zip msi)
+# Axion Stream is the same binaries built with the `axion` feature, under its
+# own name, staged and compiled apart from the Proton build so neither
+# overwrites the other. It has no installer of its own yet: the .zip only.
+if [[ $AXION -eq 1 ]]; then
+  readonly PKGNAME="axion-stream"
+  readonly APP_NAME="Axion Stream"
+  readonly GUI_BIN="axion-stream.exe"
+  readonly FEATURES="pstr-app/axion,pstr-cli/axion"
+  readonly TARGET_DIR="$ROOT/target/axion"
+  readonly OUTDIR="$DIST/windows-axion"
+  if [[ " ${TARGETS[*]} " == *" all "* ]]; then
+    TARGETS=(binaries zip)
+  fi
+  if [[ " ${TARGETS[*]} " == *" msi "* ]]; then
+    echo "error: --axion builds no .msi, only the .zip" >&2
+    exit 2
+  fi
+else
+  readonly PKGNAME="proton-stream"
+  readonly APP_NAME="Proton Stream"
+  readonly GUI_BIN="proton-stream.exe"
+  readonly FEATURES=""
+  readonly TARGET_DIR="$ROOT/target"
+  readonly OUTDIR="$DIST/windows"
+  if [[ " ${TARGETS[*]} " == *" all "* ]]; then
+    TARGETS=(binaries zip msi)
+  fi
 fi
 
 log()  { printf '\033[35m==>\033[0m %s\n' "$*"; }
@@ -215,20 +241,22 @@ build() {
     die 'Cargo.toml still carries [patch.crates-io] -> ../proton-sdk-rs, but that checkout is missing.'
   fi
 
-  log "cargo build --release --target $TARGET"
+  log "cargo build --release --target $TARGET${FEATURES:+ --features $FEATURES}"
   # libmpv2-sys emits `cargo:rustc-link-lib=mpv` and nothing else, so the search
   # path has to come from outside. Appended rather than assigned: a RUSTFLAGS
   # already in the environment is the caller's, and dropping it silently changes
   # what gets built.
   RUSTFLAGS="${RUSTFLAGS:-} -L native=$MPV_DIR" \
     cargo build --release --locked --target "$TARGET" --bin proton-stream --bin pstr \
+    --target-dir "$TARGET_DIR" ${FEATURES:+--features "$FEATURES"} \
     --manifest-path "$ROOT/Cargo.toml"
 }
 
 stage() {
-  log 'staging into dist/windows'
-  local rel="$ROOT/target/$TARGET/release"
-  for f in "$GUI_BIN" "$CLI_BIN"; do
+  log "staging into ${OUTDIR#$ROOT/}"
+  local rel="$TARGET_DIR/$TARGET/release"
+  # Cargo always names the desktop binary proton-stream.exe; staged as GUI_BIN.
+  for f in proton-stream.exe "$CLI_BIN"; do
     [[ -f "$rel/$f" ]] || die "$f missing from $rel — drop --skip-build"
   done
 
@@ -241,7 +269,8 @@ stage() {
 
   rm -rf "$OUTDIR"
   mkdir -p "$OUTDIR"
-  install -m755 "$rel/$GUI_BIN" "$rel/$CLI_BIN" "$MPV_DLL" "$loader" "$OUTDIR/"
+  install -m755 "$rel/$CLI_BIN" "$MPV_DLL" "$loader" "$OUTDIR/"
+  install -m755 "$rel/proton-stream.exe" "$OUTDIR/$GUI_BIN"
   install -m644 "$ROOT/README.md" "$OUTDIR/"
 
   if [[ -n "$SIGN_CERT" ]]; then
@@ -259,7 +288,7 @@ sign() {
   log "signing $(basename "$path")"
   osslsigncode sign -certs "$SIGN_CERT" -key "$SIGN_KEY" \
     -h sha256 -ts "$TIMESTAMP_URL" \
-    -n 'Proton Stream' -i 'https://github.com/narrrl/proton-stream' \
+    -n "$APP_NAME" -i 'https://github.com/narrrl/proton-stream' \
     -in "$path" -out "$path.signed" >/dev/null
   mv "$path.signed" "$path"
 }
