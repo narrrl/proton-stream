@@ -22,9 +22,7 @@
 //! without asking it again. Human verification is never sent to Proton's page
 //! for one of these servers: the SDK leaves such a configuration without one.
 
-use std::collections::BTreeMap;
-
-use axion_client::Pinned;
+use axion_client::{Pinned, Pins, Resumed};
 pub use axion_client::{Server, ServerIdentity};
 use proton_drive_rs::ProtonDriveClient;
 use proton_sdk::api::HumanVerificationCredential;
@@ -34,7 +32,7 @@ use crate::account::{Account, AccountKind, AccountStore, Origin, SignIn};
 use crate::error::{Error, Result};
 use crate::shares::{SecretStore, client_configuration};
 
-/// The secret-store key the remembered servers are kept under, by base URL.
+/// The secret-store key the remembered servers ([`Pins`]) are kept under.
 const SERVERS_KEY: &str = "axion-servers";
 
 /// A self-hosted server as a front end shows it.
@@ -91,31 +89,26 @@ pub(crate) async fn server_configuration(
     secrets: &dyn SecretStore,
     server: &Server,
 ) -> Result<ProtonClientConfiguration> {
-    if let Some(pinned) = remembered(secrets)?.remove(server.base_url()) {
+    if let Some(pinned) = pins(secrets)?.get(server) {
         return pinned.configure(client_configuration()).map_err(error);
     }
-    let identity = ServerIdentity::probe(server, &client_configuration())
+    let connection = axion_client::connect(server, client_configuration(), None)
         .await
         .map_err(error)?;
-    let config = identity
-        .configure(client_configuration(), None)
-        .map_err(error)?;
-    remember(secrets, identity.pinned());
-    Ok(config)
+    remember(secrets, connection.pinned);
+    Ok(connection.config)
 }
 
 /// The configuration a stored session on a self-hosted server resumes with,
 /// made without contacting it.
 pub(crate) fn resume_configuration(origin: &Origin) -> Result<ProtonClientConfiguration> {
-    pinned(origin)?
-        .configure(client_configuration())
-        .map_err(error)
+    Ok(resumed(origin)?.config)
 }
 
 /// `drive` building public-link URLs on the server the account is on.
 pub(crate) fn drive_client(drive: ProtonDriveClient, origin: &Origin) -> ProtonDriveClient {
-    match pinned(origin) {
-        Ok(pinned) => drive.with_public_link_base(&pinned.public_link_base),
+    match resumed(origin) {
+        Ok(resumed) => drive.with_public_link_base(&resumed.pinned.public_link_base),
         Err(_) => drive,
     }
 }
@@ -123,34 +116,38 @@ pub(crate) fn drive_client(drive: ProtonDriveClient, origin: &Origin) -> ProtonD
 /// A sign-in on a self-hosted server finished: remember the server as it
 /// was trusted, for its links and the next sign-in.
 pub(crate) fn signed_in(secrets: &dyn SecretStore, origin: &Origin) {
-    if let Ok(pinned) = pinned(origin) {
-        remember(secrets, pinned);
+    if let Ok(resumed) = resumed(origin) {
+        remember(secrets, resumed.pinned);
     }
 }
 
-fn pinned(origin: &Origin) -> Result<Pinned> {
+/// The session `origin` describes, on the server it was pinned for.
+fn resumed(origin: &Origin) -> Result<Resumed> {
     let saved = origin
         .server
         .as_deref()
         .ok_or_else(|| Error::Config("the session is Proton's".to_owned()))?;
-    Pinned::decode(saved).map_err(error)
+    let pinned = Pinned::decode(saved).map_err(error)?;
+    let server = Server::parse(&pinned.server)
+        .map_err(error)?
+        .ok_or_else(|| Error::Config("a saved self-hosted server is Proton's".to_owned()))?;
+    axion_client::resume(&server, client_configuration(), Some(saved)).map_err(error)
 }
 
-fn remembered(secrets: &dyn SecretStore) -> Result<BTreeMap<String, Pinned>> {
+/// The servers signed in to so far, with the keys first trusted there.
+fn pins(secrets: &dyn SecretStore) -> Result<Pins> {
     Ok(secrets
         .get(SERVERS_KEY)?
-        .and_then(|saved| serde_json::from_str(&saved).ok())
+        .map(|saved| Pins::decode(&saved))
         .unwrap_or_default())
 }
 
 /// Remember `pinned`. Best-effort: failing to remember means the server is
 /// asked again next time, which is slower but no less safe.
 fn remember(secrets: &dyn SecretStore, pinned: Pinned) {
-    let written = remembered(secrets).and_then(|mut servers| {
-        servers.insert(pinned.server.clone(), pinned);
-        let encoded = serde_json::to_string(&servers)
-            .map_err(|e| Error::Config(format!("serialize the known servers: {e}")))?;
-        Ok(secrets.set(SERVERS_KEY, &encoded)?)
+    let written = pins(secrets).and_then(|mut pins| {
+        pins.remember(pinned);
+        Ok(secrets.set(SERVERS_KEY, &pins.encode())?)
     });
     if let Err(error) = written {
         tracing::warn!(%error, "a self-hosted server could not be remembered");
@@ -167,8 +164,9 @@ impl AccountStore {
     /// [`probe_address`]). The next steps are the Proton account's:
     /// [`SignIn`] says what is needed.
     ///
-    /// The server's SRP modulus key must be the one remembered from the last
-    /// sign-in there, if any; a server whose key changed is refused. Such a
+    /// The server is asked again, and its SRP modulus key must be the one
+    /// remembered from the first sign-in there, if any; a server whose key
+    /// changed is refused. Such a
     /// server has no human-verification page this app can show, so a
     /// sign-in it gates behind one fails with a message saying so.
     pub async fn sign_in_axion(
@@ -182,25 +180,24 @@ impl AccountStore {
                 "the Proton account signs in to Proton only".to_owned(),
             ));
         }
-        let pinned = remembered(self.secrets.as_ref())?
-            .remove(identity.server().base_url())
-            .and_then(|pinned| pinned.fingerprint());
-        let config = identity
-            .configure(client_configuration(), pinned.as_deref())
+        let server = identity.server();
+        let pins = pins(self.secrets.as_ref())?;
+        let connection = axion_client::connect(server, client_configuration(), pins.get(server))
+            .await
             .map_err(error)?;
         let origin = Origin {
-            server: Some(identity.pinned().encode()),
-            server_name: Some(identity.name().to_owned()),
+            server: Some(connection.pinned.encode()),
+            server_name: Some(connection.name.clone()),
         };
         let verification: Option<HumanVerificationCredential> = None;
         match self
-            .sign_in_with(config, origin, username, password, verification)
+            .sign_in_with(connection.config, origin, username, password, verification)
             .await
         {
             Err(Error::HumanVerification(_)) => Err(Error::SignIn(format!(
                 "{} asked to confirm you are human, which this app cannot show for a \
                  self-hosted server. Sign in on its web page once, then try again.",
-                identity.name()
+                connection.name
             ))),
             other => other,
         }
@@ -220,8 +217,8 @@ impl Account {
 }
 
 fn label(origin: &Origin) -> Option<ServerLabel> {
-    let pinned = pinned(origin).ok()?;
-    let server = Server::parse(&pinned.server).ok().flatten()?;
+    let resumed = resumed(origin).ok()?;
+    let server = Server::parse(&resumed.pinned.server).ok().flatten()?;
     Some(ServerLabel::new(&server, origin.server_name.as_deref()))
 }
 
@@ -235,7 +232,7 @@ fn error(error: axion_client::Error) -> Error {
              check with them before you trust it.",
             served.as_deref().unwrap_or("none")
         )),
-        other => Error::Config(other.to_string()),
+        other => Error::Config(format!("{} ({other})", other.user_message())),
     }
 }
 
@@ -273,6 +270,23 @@ mod tests {
         };
         assert!(resume_configuration(&origin).is_err());
         assert!(resume_configuration(&Origin::default()).is_err());
+    }
+
+    #[test]
+    fn servers_remembered_before_the_shared_pin_book_still_read() {
+        // What `remember` wrote before `axion_client::Pins`: a map of
+        // `Pinned` by its own `server`, the base URL.
+        let mut map = std::collections::BTreeMap::new();
+        let pinned = Pinned {
+            modulus_key: Some("KEY".to_owned()),
+            ..pinned_at("https://drive.example.org/")
+        };
+        map.insert(pinned.server.clone(), pinned.clone());
+        let saved = serde_json::to_string(&map).unwrap();
+        let pins = Pins::decode(&saved);
+        let server = Server::parse("https://drive.example.org").unwrap().unwrap();
+        assert_eq!(pins.get(&server), Some(&pinned));
+        assert_eq!(pins.encode(), saved);
     }
 
     #[tokio::test]

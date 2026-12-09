@@ -46,6 +46,18 @@ jobs:
 
       - run: cargo test --workspace --locked --features pstr-app/axion,pstr-cli/axion,pstr-android/axion
 
+      # The Proton build must not link the Axion client, and the Axion build
+      # must; the second check keeps the first from passing on a typo.
+      - name: The Proton build has no Axion code
+        run: |
+          crates="-p pstr-app -p pstr-cli -p pstr-android -p pstr-core"
+          if cargo tree --locked -e normal $crates | grep -q axion-client; then
+            echo "axion-client is in the default build"
+            exit 1
+          fi
+          cargo tree --locked -e normal $crates \
+            --features pstr-app/axion,pstr-cli/axion,pstr-android/axion | grep -q axion-client
+
   # The Windows artifacts are cross-compiled from Linux with mingw-w64 — see
   # scripts/build-windows.sh — so this checks the target that actually ships.
   # It is a compile check, not a test run: nothing here executes a Windows

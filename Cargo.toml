@@ -32,7 +32,7 @@ proton-sdk = { version = "0.15.1" }
 proton-drive-rs = { version = "0.15.1" }
 # Axion, the self-hosted server, and its own API (`/axion/v1`). Only in a
 # build with the `axion` feature; the Proton build does not link it.
-axion-client = { version = "0.1.1" }
+axion-client = { version = "0.1.2" }
 
 # Internal crates.
 pstr-core = { path = "crates/pstr-core" }
