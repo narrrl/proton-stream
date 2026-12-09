@@ -14,9 +14,9 @@ fi
 
 cd "$(dirname "$(readlink -f "$0")")"
 
-# The -git package derives its pkgver from git describe, so only the two
+# The -git package derives its pkgver from git describe, so only the
 # release-based packages are versioned here.
-for pkg in proton-stream proton-stream-bin; do
+for pkg in proton-stream proton-stream-bin axion-stream-bin; do
   sed -i -e "s/^pkgver=.*/pkgver=$version/" -e "s/^pkgrel=.*/pkgrel=1/" "$pkg/PKGBUILD"
   (cd "$pkg" && updpkgsums && rm -f -- *.tar.gz *.desktop *.xml)
 done
@@ -26,7 +26,7 @@ done
 # --noprepare skips the cargo fetch in prepare().
 (cd proton-stream-git && makepkg -od --noprepare --noconfirm && rm -rf src proton-stream-git)
 
-for pkg in proton-stream proton-stream-git proton-stream-bin; do
+for pkg in proton-stream proton-stream-git proton-stream-bin axion-stream-bin; do
   (cd "$pkg" && makepkg --printsrcinfo > .SRCINFO)
   echo "updated $pkg"
 done

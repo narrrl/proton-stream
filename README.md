@@ -98,11 +98,25 @@ is not affiliated with Proton.
 sudo apt install ./proton-stream_*_amd64.deb     # Debian, Ubuntu
 sudo dnf install ./proton-stream-*.x86_64.rpm    # Fedora
 paru -S proton-stream-bin                        # Arch, from the AUR
+paru -S axion-stream-bin                         # Arch, Axion Stream from the AUR
 ```
 
 Then open **Proton Stream**, paste a share link on the **Shares** page (or press **Ctrl+V**), and
 the library fills in. [Getting started](docs/GETTING_STARTED.md) walks through it, and
 [Installation](docs/INSTALL.md) covers every platform, updating and uninstalling.
+
+### Android updates with Obtainium
+
+[Obtainium](https://github.com/ImranR98/Obtainium) installs the APK from this repository's
+releases and updates it when a new one is published. In Obtainium, choose **Add App**, enter
+`https://github.com/narrrl/proton-stream`, and set **Filter APKs by regular expression**:
+
+| App | Filter |
+| --- | --- |
+| Proton Stream | `^proton-stream-[0-9.]+-android\.apk$` |
+| Axion Stream ([Axion build](#the-axion-build)) | `^axion-stream-[0-9.]+-android\.apk$` |
+
+The two apps have different IDs and can be installed side by side.
 
 ## Documentation
 
@@ -188,7 +202,9 @@ credentials (`axion-stream`), and on Android its own package (`io.narl.protonstr
 takes Proton links and folders as Proton Stream does, and adds an account on an Axion server,
 asked who it is before any password is typed and pinned on first use. The two accounts never
 mix: each one's folders open only through it, each syncs its own watch history, settings and
-shares through its own Drive, and a share of one never appears in the other's profile. The server
+shares through its own Drive, and a share of one never appears in the other's profile. On Arch
+Linux, `axion-stream-bin` on the AUR installs it from the release tarball, with a desktop entry;
+its command-line tool is also called `pstr`, so it replaces the `proton-stream` packages. The server
 side is documented in the Axion server's repository:
 [What is whose](https://github.com/narrrl/axion/blob/main/docs/AXION.md).
 
