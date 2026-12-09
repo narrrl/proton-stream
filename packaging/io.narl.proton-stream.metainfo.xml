@@ -101,6 +101,16 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="2.8.0" date="2026-12-09">
+      <description>
+        <p>Newer Proton libraries, and Axion Stream as an app of its own.</p>
+        <ul>
+          <li>The Proton SDK and Drive libraries are updated to 0.15.1, along with the shared Proton crates.</li>
+          <li>Proton Stream still talks to Proton's servers only and contains no Axion code.</li>
+          <li>New: Axion Stream, a separate app built from the same source, for self-hosted Axion servers. Axion is an independent project, not affiliated with Proton.</li>
+        </ul>
+      </description>
+    </release>
     <release version="2.7.0" date="2026-11-29">
       <description>
         <p>Hardware AV1 and a smoother Android player.</p>

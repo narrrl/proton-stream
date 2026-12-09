@@ -1,0 +1,5 @@
+Newer Proton libraries, and Axion Stream as an app of its own.
+
+- The Proton SDK and Drive libraries are updated to 0.15.1, along with the shared Proton crates.
+- Proton Stream still talks to Proton's servers only and contains no Axion code.
+- New: Axion Stream, a separate app built from the same source, for self-hosted Axion servers. Axion is an independent project, not affiliated with Proton.
