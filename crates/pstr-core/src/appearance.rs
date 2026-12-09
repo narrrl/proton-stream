@@ -1208,6 +1208,7 @@ mod tests {
     #[test]
     fn copper_as_an_accent_is_the_lit_band_on_the_dark_page() {
         let palette = Palette::resolve(Appearance {
+            flavor: Flavor::Proton,
             accent: Accent::Copper,
             ..Appearance::default()
         });
