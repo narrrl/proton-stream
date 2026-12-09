@@ -299,13 +299,18 @@ def main():
             env = {**os.environ, "FONTCONFIG_FILE": str(conf)}
             outputs["android/app/src/main/res/drawable-nodpi/tv_banner.png"] = render(art.banner(), 640, opaque=True, env=env)
             # The Axion build's icon: the `axion` Android flavour's launcher
-            # icon and TV banner, and the desktop window's.
+            # icon, in-app mark, notification icon and TV banner, and the
+            # desktop window's.
             axion_source = ROOT / "images/axion-logo.svg"
             axion = Artwork(ET.parse(axion_source).getroot())
             res = "android/app/src/axion/res/drawable/"
             outputs[res + "ic_launcher_foreground.xml"] = axion.vector()
             outputs[res + "ic_launcher_monochrome.xml"] = axion.vector(monochrome=True)
             outputs[res + "ic_launcher_background.xml"] = plate(AXION_PLATE)
+            # And the mark inside the app and on its notifications, so the
+            # Axion build wears no Proton mark anywhere.
+            outputs[res + "ic_notification_stream.xml"] = axion.vector(24, 24/256, monochrome=True)
+            outputs[res + "ic_stream_mark.xml"] = axion.vector(64, .25)
             outputs["android/app/src/axion/res/drawable-nodpi/tv_banner.png"] = render(
                 axion.banner("Axion", AXION_BACKGROUND, "#201B20"), 640, opaque=True, env=env)
             outputs["crates/pstr-app/assets/axion-icon-256.png"] = render(axion_source.read_text(), 256)

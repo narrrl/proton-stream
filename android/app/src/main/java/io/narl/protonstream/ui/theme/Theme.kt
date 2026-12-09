@@ -12,6 +12,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.Color
+import io.narl.protonstream.flavor.FlavorFallback
 import io.narl.protonstream.native.NativeRuntime
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -83,7 +84,7 @@ object AppearanceState {
 @Immutable
 data class Brand(val highlight: Color, val onHighlight: Color)
 
-val LocalBrand = staticCompositionLocalOf { brandOf(ProtonFallback) }
+val LocalBrand = staticCompositionLocalOf { brandOf(FlavorFallback) }
 
 internal fun brandOf(palette: PaletteRecord) = Brand(
     highlight = color(palette.highlight),
@@ -93,11 +94,11 @@ internal fun brandOf(palette: PaletteRecord) = Brand(
 @Composable
 fun ProtonStreamTheme(content: @Composable () -> Unit) {
     val palette by AppearanceState.palette.collectAsState()
-    // Before the first read, and if it fails, the palette this app shipped
-    // with — a theme file that cannot be read must never be a reason the
-    // library does not open.
+    // Before the first read, and if it fails, the palette this build ships
+    // with (Axion's in the Axion build) — a theme file that cannot be read
+    // must never be a reason the library does not open.
     LaunchedEffect(Unit) { AppearanceState.load() }
-    val resolved = palette ?: ProtonFallback
+    val resolved = palette ?: FlavorFallback
     CompositionLocalProvider(LocalBrand provides brandOf(resolved)) {
         Themed(resolved, content)
     }
@@ -225,7 +226,8 @@ internal fun schemeOf(palette: PaletteRecord): ColorScheme {
 private fun color(argb: UInt) = Color(argb.toInt())
 
 /**
- * The shipped default, spelled out for the case where Rust cannot be asked.
+ * The Proton build's default, spelled out for the case where Rust cannot be
+ * asked; each build's own is `io.narl.protonstream.flavor.FlavorFallback`.
  *
  * A `PaletteRecord` rather than a `ColorScheme`, so that it goes through
  * [schemeOf] like any other palette and inherits every mapping above — a

@@ -2,6 +2,7 @@ package io.narl.protonstream.ui
 
 import androidx.compose.ui.res.stringResource
 import io.narl.protonstream.R
+import io.narl.protonstream.flavor.label
 import io.narl.protonstream.native.reason
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
@@ -681,15 +682,4 @@ private fun TitleNamesChoice.label() = when (this) {
     TitleNamesChoice.LIBRARY -> "As in the share"
     TitleNamesChoice.ENGLISH -> "English"
     TitleNamesChoice.ROMAJI -> "Romaji"
-}
-
-/** What each palette family is called. The desktop client says the same. */
-private fun FlavorChoice.label() = when (this) {
-    FlavorChoice.PROTON -> "Proton"
-    FlavorChoice.PROTON_LIGHT -> "Proton Light"
-    FlavorChoice.LATTE -> "Catppuccin Latte"
-    FlavorChoice.FRAPPE -> "Catppuccin Frappé"
-    FlavorChoice.MACCHIATO -> "Catppuccin Macchiato"
-    FlavorChoice.MOCHA -> "Catppuccin Mocha"
-    FlavorChoice.PERSONA5 -> "Persona 5"
 }

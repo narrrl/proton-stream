@@ -627,10 +627,11 @@ const fn color(rgb: pstr_core::appearance::Rgb) -> Color32 {
 }
 
 impl Palette {
-    /// The default, spelled out so the global has something to hold before
-    /// [`apply`] first runs — a `Ui` built during startup, or a panic message
-    /// painted before the engine exists, still gets colours.
-    const PROTON: Self = Self::of(pstr_core::appearance::Palette::PROTON);
+    /// The build's default (Axion's palette in the Axion build), spelled out
+    /// so the global has something to hold before [`apply`] first runs — a
+    /// `Ui` built during startup, or a panic message painted before the
+    /// engine exists, still gets colours.
+    const DEFAULT: Self = Self::of(pstr_core::appearance::Palette::DEFAULT);
 
     const fn of(palette: pstr_core::appearance::Palette) -> Self {
         Self {
@@ -1130,7 +1131,7 @@ struct Active {
 }
 
 static ACTIVE: RwLock<Active> = RwLock::new(Active {
-    palette: Palette::PROTON,
+    palette: Palette::DEFAULT,
     gradients: true,
     ramps: BTreeMap::new(),
 });
@@ -1299,12 +1300,21 @@ mod tests {
     }
 
     #[test]
-    fn the_shipped_default_is_the_palette_that_was_here_before() {
+    fn the_shipped_default_is_the_palette_the_window_starts_in() {
         let resolved = Palette::resolve(Appearance::default());
-        assert_eq!(resolved.background, Palette::PROTON.background);
-        assert_eq!(resolved.accent, Palette::PROTON.accent);
-        assert_eq!(resolved.text, Palette::PROTON.text);
-        assert_eq!(resolved.muted, Palette::PROTON.muted);
+        assert_eq!(resolved.background, Palette::DEFAULT.background);
+        assert_eq!(resolved.accent, Palette::DEFAULT.accent);
+        assert_eq!(resolved.text, Palette::DEFAULT.text);
+        assert_eq!(resolved.muted, Palette::DEFAULT.muted);
+    }
+
+    #[test]
+    fn each_build_starts_in_its_own_brand() {
+        let flavor = Appearance::default().flavor;
+        #[cfg(not(feature = "axion"))]
+        assert_eq!(flavor, pstr_core::appearance::Flavor::Proton);
+        #[cfg(feature = "axion")]
+        assert_eq!(flavor, pstr_core::appearance::Flavor::Axion);
     }
 
     #[test]

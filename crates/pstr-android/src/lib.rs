@@ -315,9 +315,14 @@ pub enum MetadataProvider {
     TvMaze,
 }
 
-/// A palette family. The shared `pstr_core::appearance::Flavor`.
+/// A palette family. The shared `pstr_core::appearance::Flavor`; Axion's two
+/// only in the Axion build, listed first there as the settings page shows them.
 #[derive(Debug, Clone, Copy, uniffi::Enum)]
 pub enum FlavorChoice {
+    #[cfg(feature = "axion")]
+    Axion,
+    #[cfg(feature = "axion")]
+    AxionLight,
     Proton,
     ProtonLight,
     Latte,
@@ -4186,6 +4191,10 @@ fn appearance_record(appearance: Appearance) -> AppearanceRecord {
         flavor: match appearance.flavor {
             Flavor::Proton => FlavorChoice::Proton,
             Flavor::ProtonLight => FlavorChoice::ProtonLight,
+            #[cfg(feature = "axion")]
+            Flavor::Axion => FlavorChoice::Axion,
+            #[cfg(feature = "axion")]
+            Flavor::AxionLight => FlavorChoice::AxionLight,
             Flavor::Latte => FlavorChoice::Latte,
             Flavor::Frappe => FlavorChoice::Frappe,
             Flavor::Macchiato => FlavorChoice::Macchiato,
@@ -4248,6 +4257,10 @@ fn appearance_choice(record: AppearanceRecord) -> Appearance {
         flavor: match record.flavor {
             FlavorChoice::Proton => Flavor::Proton,
             FlavorChoice::ProtonLight => Flavor::ProtonLight,
+            #[cfg(feature = "axion")]
+            FlavorChoice::Axion => Flavor::Axion,
+            #[cfg(feature = "axion")]
+            FlavorChoice::AxionLight => Flavor::AxionLight,
             FlavorChoice::Latte => Flavor::Latte,
             FlavorChoice::Frappe => Flavor::Frappe,
             FlavorChoice::Macchiato => Flavor::Macchiato,
@@ -4619,6 +4632,20 @@ mod tests {
         assert!((veil >> 16) & 0xff > 0x0b, "{veil:08x}");
     }
 
+    /// Every flavour this build has crosses the bridge and comes back as
+    /// itself, Axion's included in the Axion build.
+    #[test]
+    fn every_flavour_survives_the_bridge() {
+        for flavor in pstr_core::appearance::Flavor::ALL {
+            let appearance = pstr_core::appearance::Appearance {
+                flavor,
+                ..pstr_core::appearance::Appearance::default()
+            };
+            let back = super::appearance_choice(super::appearance_record(appearance));
+            assert_eq!(back.flavor, flavor);
+        }
+    }
+
     #[test]
     fn the_derived_rung_continues_the_ladder_in_both_polarities() {
         for flavor in FLAVORS {
@@ -4675,7 +4702,12 @@ mod tests {
             cache: root.join("cache").to_string_lossy().into_owned(),
         };
         let palette = super::stored_palette(paths);
-        let default = palette_record(&appearance_of(FlavorChoice::Proton));
+        // The build's own brand: Axion's palette in the Axion build.
+        #[cfg(not(feature = "axion"))]
+        let shipped = FlavorChoice::Proton;
+        #[cfg(feature = "axion")]
+        let shipped = FlavorChoice::Axion;
+        let default = palette_record(&appearance_of(shipped));
         assert_eq!(palette.background, default.background);
         assert_eq!(palette.accent, default.accent);
         assert_eq!(palette.elevated, default.elevated);
