@@ -10,16 +10,25 @@ use crate::config::{AppDirs, read_json, write_json};
 use crate::error::Result;
 
 /// A palette family: the suite's two, Catppuccin's four, and one borrowed from
-/// a menu screen.
+/// a menu screen; the Axion build adds Axion's two.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Flavor {
     /// Plum-black and the suite's violet, the colours Proton Drive, Proton
-    /// Gallery and their websites wear. The default.
-    #[default]
+    /// Gallery and their websites wear. The Proton build's default.
+    #[cfg_attr(not(feature = "axion"), default)]
     Proton,
     /// The same violet on the suite's pale lavender page.
     ProtonLight,
+    /// Axion, the self-hosted Drive server: near-black ink and its magenta.
+    /// The Axion build's default, so Axion Stream looks like Axion from its
+    /// first start.
+    #[cfg(feature = "axion")]
+    #[default]
+    Axion,
+    /// Axion's magenta on its light grey page.
+    #[cfg(feature = "axion")]
+    AxionLight,
     /// Catppuccin Latte — the light one.
     Latte,
     Frappe,
@@ -29,8 +38,17 @@ pub enum Flavor {
     Persona5,
 }
 
+/// How many flavours this build has: Axion's two only in the Axion build.
+const FLAVORS: usize = if cfg!(feature = "axion") { 9 } else { 7 };
+
 impl Flavor {
-    pub const ALL: [Self; 7] = [
+    /// Every flavour, in the order a settings page lists them: the build's
+    /// own brand first.
+    pub const ALL: [Self; FLAVORS] = [
+        #[cfg(feature = "axion")]
+        Self::Axion,
+        #[cfg(feature = "axion")]
+        Self::AxionLight,
         Self::Proton,
         Self::ProtonLight,
         Self::Mocha,
@@ -44,6 +62,10 @@ impl Flavor {
         match self {
             Self::Proton => "Proton",
             Self::ProtonLight => "Proton Light",
+            #[cfg(feature = "axion")]
+            Self::Axion => "Axion",
+            #[cfg(feature = "axion")]
+            Self::AxionLight => "Axion Light",
             Self::Latte => "Catppuccin Latte",
             Self::Frappe => "Catppuccin Frappé",
             Self::Macchiato => "Catppuccin Macchiato",
@@ -56,6 +78,10 @@ impl Flavor {
         match self {
             Self::Proton => "Plum-black, so the artwork is the only bright thing on screen",
             Self::ProtonLight => "Light, in the suite's pale lavender",
+            #[cfg(feature = "axion")]
+            Self::Axion => "Ink-black and magenta, as the Axion server's web app",
+            #[cfg(feature = "axion")]
+            Self::AxionLight => "Light, with Axion's magenta",
             Self::Latte => "Light, Catppuccin's",
             Self::Frappe => "Dark, warm, the lowest contrast of the three",
             Self::Macchiato => "Dark, between Frappé and Mocha",
@@ -64,13 +90,20 @@ impl Flavor {
         }
     }
 
-    /// Whether this flavour is a light theme: Proton Light and Latte.
+    /// Whether this flavour is a light theme: Proton Light, Axion Light and
+    /// Latte.
     ///
     /// It decides more than the colours: egui keeps a style per theme and the
     /// platform draws the title bar from the window's own, so both have to be
     /// told which of the two this is.
     pub fn is_light(self) -> bool {
-        matches!(self, Self::ProtonLight | Self::Latte)
+        Ramp::of(self).light
+    }
+
+    /// Whether this is one of Axion's flavours.
+    #[cfg(feature = "axion")]
+    pub fn is_axion(self) -> bool {
+        matches!(self, Self::Axion | Self::AxionLight)
     }
 }
 
@@ -508,6 +541,60 @@ const PROTON_LIGHT: Ramp = Ramp {
     light: true,
 };
 
+/// Axion's dark scheme (the server's `web/app/css/tokens.css`): plum-tinted
+/// ink, and its magenta as the accent. `mauve` holds the magenta because it
+/// is the default accent, so picking the flavour is enough to get the brand;
+/// `pink` is the wordmark's lighter magenta.
+#[cfg(feature = "axion")]
+const AXION: Ramp = Ramp {
+    base: rgb(0x100e10),
+    mantle: rgb(0x191719),
+    crust: rgb(0x0c0b0c),
+    surface0: rgb(0x242124),
+    surface1: rgb(0x383337),
+    subtext0: rgb(0xbfb5bc),
+    text: rgb(0xf6f2f5),
+    pink: rgb(0xff8cc0),
+    mauve: rgb(0xff5caa),
+    sky: rgb(0x4dd2ff),
+    blue: rgb(0x5b8cff),
+    lavender: rgb(0xb79cff),
+    teal: rgb(0x3fd6b8),
+    peach: rgb(0xff9a4d),
+    yellow: rgb(0xf2b65e),
+    red: rgb(0xff7896),
+    light: false,
+};
+
+/// Axion's light scheme: the same tokens on the light side.
+#[cfg(feature = "axion")]
+const AXION_LIGHT: Ramp = Ramp {
+    base: rgb(0xf5f4f5),
+    mantle: rgb(0xffffff),
+    crust: rgb(0xefedef),
+    surface0: rgb(0xffffff),
+    surface1: rgb(0xe4dfe2),
+    subtext0: rgb(0x60575d),
+    text: rgb(0x201b20),
+    pink: rgb(0xe8005f),
+    mauve: rgb(0xb40055),
+    sky: rgb(0x0a8fc7),
+    blue: rgb(0x3b5bdb),
+    lavender: rgb(0x7b5cf0),
+    teal: rgb(0x0f8f7a),
+    peach: rgb(0xd9711c),
+    yellow: rgb(0x8c5200),
+    red: rgb(0xc11c46),
+    light: true,
+};
+
+/// The chrome of the Axion mark's backing, for the small highlight beside the
+/// accent: lit on a dark page, shaded on a light one.
+#[cfg(feature = "axion")]
+const CHROME_LIT: Rgb = rgb(0xc9ccd3);
+#[cfg(feature = "axion")]
+const CHROME: Rgb = rgb(0x6a6570);
+
 /// The suite's copper, as a scale (`docs/DESIGN-TOKENS.md`).
 ///
 /// 400 is the lit band, what copper is on a dark page; 500 is copper on a light
@@ -647,6 +734,10 @@ impl Ramp {
         match flavor {
             Flavor::Proton => PROTON,
             Flavor::ProtonLight => PROTON_LIGHT,
+            #[cfg(feature = "axion")]
+            Flavor::Axion => AXION,
+            #[cfg(feature = "axion")]
+            Flavor::AxionLight => AXION_LIGHT,
             Flavor::Latte => LATTE,
             Flavor::Frappe => FRAPPE,
             Flavor::Macchiato => MACCHIATO,
@@ -705,6 +796,35 @@ impl Palette {
         highlight: COPPER_LIT,
         light: false,
     };
+
+    /// The Axion build's default, spelled out for the same reason as
+    /// [`Palette::PROTON`].
+    #[cfg(feature = "axion")]
+    pub const AXION: Self = Self {
+        background: AXION.base,
+        surface: AXION.mantle,
+        sunken: AXION.crust,
+        card: AXION.surface0,
+        card_hover: AXION.surface1,
+        border: AXION.surface1,
+        text: AXION.text,
+        muted: AXION.subtext0,
+        accent: AXION.mauve,
+        accent_alt: AXION.mauve,
+        accent_dim: rgb(0xc44682),
+        // White does not hold on the magenta; the page's ink does.
+        on_accent: AXION.crust,
+        danger: AXION.red,
+        highlight: CHROME_LIT,
+        light: false,
+    };
+
+    /// What [`Appearance::default`] resolves to in this build, for the window
+    /// to wear before the saved choice is read.
+    #[cfg(not(feature = "axion"))]
+    pub const DEFAULT: Self = Self::PROTON;
+    #[cfg(feature = "axion")]
+    pub const DEFAULT: Self = Self::AXION;
 
     /// Resolve a choice into colours.
     pub fn resolve(appearance: Appearance) -> Self {
@@ -770,6 +890,10 @@ impl Palette {
             highlight: match appearance.flavor {
                 Flavor::Proton => COPPER_LIT,
                 Flavor::ProtonLight => COPPER,
+                #[cfg(feature = "axion")]
+                Flavor::Axion => CHROME_LIT,
+                #[cfg(feature = "axion")]
+                Flavor::AxionLight => CHROME,
                 Flavor::Persona5 => ramp.yellow,
                 _ => deepen(ramp.peach),
             },
@@ -838,7 +962,10 @@ mod tests {
     #[test]
     fn a_first_run_gets_the_palette_the_app_shipped_with() {
         let appearance = Appearance::default();
+        #[cfg(not(feature = "axion"))]
         assert_eq!(appearance.flavor, Flavor::Proton);
+        #[cfg(feature = "axion")]
+        assert_eq!(appearance.flavor, Flavor::Axion);
         assert_eq!(appearance.accent, Accent::Mauve);
         assert!(!appearance.gradients);
     }
@@ -877,18 +1004,68 @@ mod tests {
     }
 
     #[test]
-    fn only_proton_light_and_latte_are_light_themes() {
+    fn only_the_light_pages_are_light_themes() {
         for flavor in Flavor::ALL {
+            #[cfg(feature = "axion")]
+            let axion_light = flavor == Flavor::AxionLight;
+            #[cfg(not(feature = "axion"))]
+            let axion_light = false;
             assert_eq!(
                 flavor.is_light(),
-                matches!(flavor, Flavor::ProtonLight | Flavor::Latte)
+                matches!(flavor, Flavor::ProtonLight | Flavor::Latte) || axion_light
             );
         }
     }
 
     #[test]
     fn the_default_palette_is_the_one_spelled_out_for_startup() {
-        assert_eq!(Palette::resolve(Appearance::default()), Palette::PROTON);
+        assert_eq!(Palette::resolve(Appearance::default()), Palette::DEFAULT);
+        assert_eq!(
+            Palette::resolve(Appearance {
+                flavor: Flavor::Proton,
+                ..Appearance::default()
+            }),
+            Palette::PROTON
+        );
+    }
+
+    #[cfg(not(feature = "axion"))]
+    #[test]
+    fn the_proton_build_lists_only_its_own_flavours() {
+        assert_eq!(Flavor::ALL.len(), 7);
+        assert_eq!(Flavor::ALL[0], Flavor::Proton);
+        // A file the Axion build wrote does not name a flavour here.
+        assert!(serde_json::from_str::<Flavor>(r#""axion""#).is_err());
+    }
+
+    #[cfg(feature = "axion")]
+    #[test]
+    fn the_axion_build_lists_axion_first_and_keeps_the_rest() {
+        assert_eq!(Flavor::ALL.len(), 9);
+        assert_eq!(&Flavor::ALL[..2], &[Flavor::Axion, Flavor::AxionLight]);
+        assert!(Flavor::ALL.contains(&Flavor::Proton));
+        assert!(Flavor::ALL.iter().all(
+            |flavor| flavor.is_axion() == matches!(flavor, Flavor::Axion | Flavor::AxionLight)
+        ));
+        assert_eq!(
+            serde_json::from_str::<Flavor>(r#""axion-light""#).unwrap(),
+            Flavor::AxionLight
+        );
+    }
+
+    #[cfg(feature = "axion")]
+    #[test]
+    fn axions_magenta_is_the_default_accent_on_both_axion_pages() {
+        for (flavor, magenta) in [
+            (Flavor::Axion, rgb(0xff5caa)),
+            (Flavor::AxionLight, rgb(0xb40055)),
+        ] {
+            let palette = Palette::resolve(Appearance {
+                flavor,
+                ..Appearance::default()
+            });
+            assert_eq!(palette.accent, magenta, "{flavor:?}");
+        }
     }
 
     #[test]
@@ -1031,6 +1208,7 @@ mod tests {
     #[test]
     fn copper_as_an_accent_is_the_lit_band_on_the_dark_page() {
         let palette = Palette::resolve(Appearance {
+            flavor: Flavor::Proton,
             accent: Accent::Copper,
             ..Appearance::default()
         });
