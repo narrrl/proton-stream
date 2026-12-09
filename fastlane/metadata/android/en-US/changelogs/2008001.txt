@@ -1,0 +1,5 @@
+Axion Stream looks like Axion.
+
+- Axion Stream gets Axion's own palettes, Axion and Axion Light, and starts in Axion on a fresh install.
+- On Android, Axion Stream's in-app mark and notification icon are Axion's, not Proton Stream's.
+- Proton Stream is unchanged.

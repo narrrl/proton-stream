@@ -101,6 +101,16 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="2.8.1" date="2026-12-09">
+      <description>
+        <p>Axion Stream looks like Axion.</p>
+        <ul>
+          <li>Axion Stream gets Axion's own palettes, Axion and Axion Light, and starts in Axion on a fresh install.</li>
+          <li>On Android, Axion Stream's in-app mark and notification icon are Axion's, not Proton Stream's.</li>
+          <li>Proton Stream is unchanged.</li>
+        </ul>
+      </description>
+    </release>
     <release version="2.8.0" date="2026-12-09">
       <description>
         <p>Newer Proton libraries, and Axion Stream as an app of its own.</p>
