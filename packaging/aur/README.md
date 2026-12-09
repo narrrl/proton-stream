@@ -1,6 +1,6 @@
 # AUR packages
 
-The source of truth for the three AUR packages of this project. Each
+The source of truth for the four AUR packages of this project. Each
 subdirectory is the full content of one AUR git repository (`pkgbase` = the
 directory name):
 
@@ -9,8 +9,12 @@ directory name):
 | `proton-stream` | Builds the latest tagged release from source | `ssh://aur@aur.archlinux.org/proton-stream.git` |
 | `proton-stream-git` | Builds `main` from git | `ssh://aur@aur.archlinux.org/proton-stream-git.git` |
 | `proton-stream-bin` | Installs the binaries from the GitHub release tarball | `ssh://aur@aur.archlinux.org/proton-stream-bin.git` |
+| `axion-stream-bin` | Installs Axion Stream from the release's `axion-stream-*` tarball | `ssh://aur@aur.archlinux.org/axion-stream-bin.git` |
 
-The three packages conflict with each other. `packaging/PKGBUILD` is a
+The packages conflict with each other: `axion-stream-bin` is
+[Axion Stream](../../README.md#the-axion-build), the separate build for
+self-hosted Axion servers (not affiliated with Proton AG), and its command-line
+tool is also called `pstr`. `packaging/PKGBUILD` is a
 different thing: it builds the checkout it sits in, for `makepkg -fi` during
 development, and is never published.
 
@@ -25,7 +29,7 @@ and built packages never reach the AUR.
 `.github/workflows/aur.yml` does this automatically:
 
 - **On a release tag**, the release workflow calls it once the GitHub release is
-  published. It runs `./update.sh <version>`, pushes all three packages with
+  published. It runs `./update.sh <version>`, pushes all four packages with
   `./push.sh`, and commits the updated recipes back to `main` as
   `chore(aur): update packages to <version>`.
 - **On a push to `main` that changes `proton-stream-git/`**, it regenerates
