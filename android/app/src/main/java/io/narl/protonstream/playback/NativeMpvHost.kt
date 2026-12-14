@@ -257,7 +257,7 @@ class NativeMpvHost private constructor(private val nativeHandle: Long) : Libmpv
         audioLanguage: String?,
         subtitleLanguage: String?,
         subtitles: Boolean,
-        hardwareDecoding: Boolean,
+        hwdec: String,
         orderedParts: List<ULong>,
     ) {
         check(size > 0uL) { "Cannot play an empty stream" }
@@ -269,7 +269,7 @@ class NativeMpvHost private constructor(private val nativeHandle: Long) : Libmpv
                     nativeSetOrderedParts(it, LongArray(orderedParts.size) { index -> orderedParts[index].toLong() })
                     nativeLoad(
                         it, nativeHandle.toLong(), startPosition, audioLanguage, subtitleLanguage, subtitles,
-                        hardwareDecoding,
+                        hwdec,
                     ).also { loaded ->
                         if (loaded) {
                             // The outgoing stream is released by mpv closing it,
@@ -492,6 +492,14 @@ class NativeMpvHost private constructor(private val nativeHandle: Long) : Libmpv
     }
 
     /**
+     * The open file's video and decoder, such as `video: hevc 1920x1080
+     * yuv420p10, decoder mediacodec-copy`. Null until its first frame is
+     * decoded. A read-only native call: the player reads it once a second
+     * while its controls show on a TV.
+     */
+    fun decoder(): String? = readOpenHandle(::nativeDecoder)?.takeIf { it.isNotEmpty() }
+
+    /**
      * Re-read the chapters when there is a reason to: a different file, or a
      * duration that has only just arrived. Both change the answer — the length
      * of a chapter is what settles whether `Intro` is an opening or ten minutes
@@ -608,7 +616,7 @@ class NativeMpvHost private constructor(private val nativeHandle: Long) : Libmpv
         audio: String?,
         subtitle: String?,
         subtitles: Boolean,
-        hardwareDecoding: Boolean,
+        hwdec: String,
     ): Boolean
     private external fun nativeSetOrderedParts(handle: Long, parts: LongArray)
     private external fun nativeAddSubtitle(
@@ -634,6 +642,7 @@ class NativeMpvHost private constructor(private val nativeHandle: Long) : Libmpv
     // swallows into a silently empty track list.
     private external fun nativeTracks(handle: Long): String?
     private external fun nativeChapters(handle: Long): String?
+    private external fun nativeDecoder(handle: Long): String?
     private external fun pstrAndroidStreamRelease(handle: Long)
 
     private fun DoubleArray.generation(): Double = getOrElse(GENERATION) { -1.0 }

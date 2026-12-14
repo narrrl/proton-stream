@@ -303,7 +303,7 @@ fun TvApp(
                                 rows = rows,
                                 homePage = homePage,
                                 titlePage = titlePage,
-                                heroKey = heroKey,
+                                heroKey = { heroKey },
                                 onHero = { heroKey = it },
                                 onBrowse = { facet ->
                                     browseKind = when (facet) {
@@ -366,7 +366,7 @@ private fun Page(
     rows: (String) -> LazyListState,
     homePage: LazyListState,
     titlePage: LazyListState,
-    heroKey: String?,
+    heroKey: () -> String?,
     onHero: (String) -> Unit,
     onBrowse: (BrowseFacet) -> Unit,
     shareLink: String?,

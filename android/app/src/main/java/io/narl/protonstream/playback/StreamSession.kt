@@ -107,7 +107,8 @@ interface LibmpvHost {
         audioLanguage: String? = null,
         subtitleLanguage: String? = null,
         subtitles: Boolean = true,
-        hardwareDecoding: Boolean = true,
+        /** mpv's `hwdec`, from [io.narl.protonstream.settings.VideoDecoder.mpvValue]. */
+        hwdec: String = "mediacodec,mediacodec-copy",
         /** The episode's ordered-chapters parts, from [RustStreamSession.openOrderedParts]. */
         orderedParts: List<ULong> = emptyList(),
     )

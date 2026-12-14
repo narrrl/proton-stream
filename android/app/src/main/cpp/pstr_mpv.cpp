@@ -34,7 +34,8 @@ extern "C" {
 namespace {
 
 constexpr const char *kProtocol = "pstr";
-/// mpv's `hwdec` when hardware decoding is on. Why this value: `Player()`.
+/// mpv's `hwdec` until the first `load`, which sets the viewer's choice
+/// (`VideoDecoder.kt`). Why this value: `Player()`.
 constexpr const char *kHardwareDecoding = "mediacodec,mediacodec-copy";
 
 #ifdef PSTR_DEBUG_KNOBS
@@ -309,7 +310,7 @@ class Player {
         observe("track-list/count", 11, MPV_FORMAT_NONE);
         observe("aid", 12, MPV_FORMAT_NONE);
         observe("sid", 13, MPV_FORMAT_NONE);
-        // Which decoder the open file got. Logged, not shown: see `log_decoder`.
+        // Which decoder the open file got: logged, and shown on a TV. See `log_decoder`.
         observe("hwdec-current", kDecoderChanged, MPV_FORMAT_NONE);
         // Errors mpv reports about the file itself, rather than about the
         // request that opened it. Without these a failed demux is silent.
@@ -400,11 +401,12 @@ class Player {
 
     bool load(uint64_t handle, double start, const std::string &audio,
               const std::string &subtitle, bool subtitles,
-              bool hardware_decoding) {
+              std::string hwdec) {
         if (!mpv_) return false;
         // Per file, before `loadfile`: a device whose decoder shows green
         // frames is fixed from the next episode without restarting the core.
-        std::string hwdec = hardware_decoding ? kHardwareDecoding : "no";
+        // The app picks the value (`VideoDecoder.mpvValue`); empty is software.
+        if (hwdec.empty()) hwdec = "no";
 #ifdef PSTR_DEBUG_KNOBS
         if (!debug_hwdec_.empty()) hwdec = debug_hwdec_;
 #endif
@@ -573,6 +575,13 @@ class Player {
     /// The file's chapters, read one sub-property at a time like the tracks.
     /// What they *mean* is decided in Rust (`pstr_core::chapters`), so the
     /// desktop and this client offer the same skips.
+    /// The open file's decoder line, as `log_decoder` last logged it. Empty
+    /// until the file's first frame is decoded.
+    std::string decoder() {
+        std::lock_guard lock(state_mutex_);
+        return shown_decoder_;
+    }
+
     std::string chapters_json() const {
         if (!mpv_) return "[]";
         int64_t count = 0;
@@ -654,6 +663,9 @@ class Player {
 #endif
 
     std::string last_decoder_line_;
+    /// `last_decoder_line_` for the app to show, under `state_mutex_`: the
+    /// event thread writes it and the UI thread reads it.
+    std::string shown_decoder_;
 
     std::string get_string(const char *name) {
         char *value = mpv_get_property_string(mpv_, name);
@@ -684,6 +696,8 @@ class Player {
         if (line != last_decoder_line_) {
             __android_log_print(ANDROID_LOG_INFO, "pstr-mpv", "%s", line.c_str());
             last_decoder_line_ = line;
+            std::lock_guard lock(state_mutex_);
+            shown_decoder_ = line;
         }
         guard_av1_copy(hwdec);
     }
@@ -858,6 +872,7 @@ class Player {
             } else if (event->event_id == MPV_EVENT_START_FILE) {
                 last_decoder_line_.clear();
                 std::lock_guard lock(state_mutex_);
+                shown_decoder_.clear();
                 state_.loading = false;
                 state_.ended = false;
                 state_.end_reason = EndReason::None;
@@ -1187,18 +1202,19 @@ extern "C" JNIEXPORT void JNICALL Java_io_narl_protonstream_playback_NativeMpvHo
 extern "C" JNIEXPORT void JNICALL Java_io_narl_protonstream_playback_NativeMpvHost_nativeRedraw(JNIEnv *, jobject, jlong handle) noexcept {
     c_boundary([=] { if (auto *p = from(handle)) p->redraw(); });
 }
-extern "C" JNIEXPORT jboolean JNICALL Java_io_narl_protonstream_playback_NativeMpvHost_nativeLoad(JNIEnv *env, jobject, jlong handle, jlong stream, jdouble start, jstring audio, jstring subtitle, jboolean subtitles, jboolean hardware_decoding) noexcept {
+extern "C" JNIEXPORT jboolean JNICALL Java_io_narl_protonstream_playback_NativeMpvHost_nativeLoad(JNIEnv *env, jobject, jlong handle, jlong stream, jdouble start, jstring audio, jstring subtitle, jboolean subtitles, jstring hwdec) noexcept {
     return c_boundary<jboolean>(JNI_FALSE, [=] {
         std::string audio_text;
         std::string subtitle_text;
-        if (!utf8(env, audio, audio_text) || !utf8(env, subtitle, subtitle_text)) {
+        std::string hwdec_text;
+        if (!utf8(env, audio, audio_text) || !utf8(env, subtitle, subtitle_text) || !utf8(env, hwdec, hwdec_text)) {
             return jboolean{JNI_FALSE};
         }
         auto *p = from(handle);
         return static_cast<jboolean>(
             p && p->load(static_cast<uint64_t>(stream), start, audio_text,
                          subtitle_text, subtitles == JNI_TRUE,
-                         hardware_decoding == JNI_TRUE)
+                         std::move(hwdec_text))
                 ? JNI_TRUE
                 : JNI_FALSE);
     });
@@ -1292,6 +1308,11 @@ extern "C" JNIEXPORT jstring JNICALL Java_io_narl_protonstream_playback_NativeMp
 extern "C" JNIEXPORT jstring JNICALL Java_io_narl_protonstream_playback_NativeMpvHost_nativeChapters(JNIEnv *env, jobject, jlong h) noexcept {
     return c_boundary<jstring>(nullptr, [=] {
         return string(env, from(h) ? from(h)->chapters_json() : "[]");
+    });
+}
+extern "C" JNIEXPORT jstring JNICALL Java_io_narl_protonstream_playback_NativeMpvHost_nativeDecoder(JNIEnv *env, jobject, jlong h) noexcept {
+    return c_boundary<jstring>(nullptr, [=] {
+        return string(env, from(h) ? from(h)->decoder() : "");
     });
 }
 extern "C" JNIEXPORT void JNICALL Java_io_narl_protonstream_playback_NativeMpvHost_pstrAndroidStreamRelease(JNIEnv *, jobject, jlong handle) noexcept {

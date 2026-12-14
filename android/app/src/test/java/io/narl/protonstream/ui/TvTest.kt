@@ -99,7 +99,7 @@ class TvTest {
             ProtonStreamTheme {
                 CompositionLocalProvider(LocalArtworkLoading provides false) {
                     TvTheme {
-                        TvHome(ScreenshotTest.MATCHED, ScreenshotTest.TV_ACTIONS, { LazyListState() }, LazyListState(), null, {})
+                        TvHome(ScreenshotTest.MATCHED, ScreenshotTest.TV_ACTIONS, { LazyListState() }, LazyListState(), { null }, {})
                     }
                 }
             }

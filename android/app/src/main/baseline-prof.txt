@@ -1,0 +1,11 @@
+# Compiled ahead of time at install, so the first launches do not run the app
+# interpreted. The Compose and AndroidX libraries bring profiles of their own;
+# this covers the app, its Rust bridge and the TV components. A slow 32-bit TV
+# box was what showed the gap: scrolling the home rows lagged until ART had
+# compiled the app in the background.
+HSPLio/narl/protonstream/**->**(**)**
+Lio/narl/protonstream/**;
+HSPLuniffi/pstr_android/**->**(**)**
+Luniffi/pstr_android/**;
+HSPLandroidx/tv/material3/**->**(**)**
+Landroidx/tv/material3/**;

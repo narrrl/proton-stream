@@ -144,6 +144,11 @@ import uniffi.pstr_android.TrackPreferencesRecord
 import uniffi.pstr_android.skipOffer
 import kotlin.math.ceil
 import kotlin.math.roundToInt
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusManager
+import androidx.compose.ui.platform.LocalFocusManager
 
 /** How long the controls stay up after a tap. */
 private const val CONTROLS_SECONDS = 4L
@@ -153,6 +158,9 @@ private const val UP_NEXT_SECONDS = 10
 
 /** How far a double tap on either side of the picture seeks. */
 private const val DOUBLE_TAP_SECONDS = 10
+
+/** How often the player reads its decoder line on a TV. */
+private const val DECODER_READ_MS = 1_000L
 
 /** How long the double-tap seek mark stays up. */
 private const val NUDGE_MS = 700L
@@ -287,7 +295,7 @@ fun PlayerScreen(
             nativeHost.play(
                 key, startup.nativeHandle, startup.size, startup.startPosition,
                 startup.audioLanguage, startup.subtitleLanguage, startup.subtitles,
-                SettingsStore(context).hardwareDecoding, startup.orderedParts,
+                SettingsStore(context).videoDecoder.mpvValue(), startup.orderedParts,
             )
 
             // After the load, because mpv keeps none of the three across one.
@@ -763,6 +771,27 @@ fun PlayerScreen(
                         overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.bodySmall,
                     )
+                    // On a TV, which decoder the file got. Boxes differ in
+                    // what their decoders handle, and this is what a report
+                    // of green or stuttering video needs; there is no logcat
+                    // to read on a TV.
+                    if (isTelevision()) {
+                        val decoder by produceState<String?>(null, nativeHost) {
+                            while (true) {
+                                value = nativeHost.decoder()
+                                delay(DECODER_READ_MS)
+                            }
+                        }
+                        decoder?.let {
+                            Text(
+                                it,
+                                color = Color.White.copy(alpha = 0.5f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.labelSmall,
+                            )
+                        }
+                    }
                 }
                 // Two ways out, because they mean different things: back leaves
                 // the video and keeps the episode playing, this ends it.
@@ -1107,10 +1136,11 @@ private fun PlayerControls(
     val duration = state.duration.toFloat().coerceAtLeast(1f)
     val density = LocalDensity.current
     val width = with(density) { LocalWindowInfo.current.containerSize.width.toDp() }
-    // Never on a television: the remote's left and right move a focused
-    // slider, so focus that reaches it cannot leave, and the TV's own volume
-    // is the one a viewer there reaches for.
-    val roomForVolume = width >= VOLUME_SLIDER_MIN_WIDTH && !isTelevision()
+    // Never on a television: the TV's own volume is the one a viewer there
+    // reaches for.
+    val television = isTelevision()
+    val focusManager = LocalFocusManager.current
+    val roomForVolume = width >= VOLUME_SLIDER_MIN_WIDTH && !television
     // A phone in portrait has room for the transport and two more buttons at
     // a thumb's size. The rest go behind "More" there rather than off the edge.
     val roomForAll = width >= INLINE_CONTROLS_MIN_WIDTH
@@ -1141,6 +1171,13 @@ private fun PlayerControls(
             )
             Box(Modifier.weight(1f)) {
                 Slider(
+                    modifier = if (television) {
+                        Modifier
+                            .focusHighlight(RoundedCornerShape(50))
+                            .remoteSeekKeys(focusManager) { seconds, exact -> host.seekBy(seconds, exact) }
+                    } else {
+                        Modifier
+                    },
                     value = scrubbing ?: state.position.toFloat().coerceIn(0f, duration),
                     onValueChange = { scrubbing = it },
                     onValueChangeFinished = {
@@ -1192,13 +1229,15 @@ private fun PlayerControls(
                                 if (chapters.size > 1) add(Triple(Icons.AutoMirrored.Filled.Toc, "Chapters") { showChapters = true })
                                 add(Triple(Icons.Default.Speed, "Playback speed") { showSpeeds = true })
                                 add(Triple(Icons.Default.Audiotrack, "Audio track") { choosing = "audio" })
-                                add(
-                                    Triple(
-                                        if (state.muted) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
-                                        if (state.muted) "Unmute" else "Mute",
-                                        toggleMute,
-                                    ),
-                                )
+                                if (!television) {
+                                    add(
+                                        Triple(
+                                            if (state.muted) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
+                                            if (state.muted) "Unmute" else "Mute",
+                                            toggleMute,
+                                        ),
+                                    )
+                                }
                                 if (onRotate != null) {
                                     add(
                                         Triple(
@@ -1230,11 +1269,14 @@ private fun PlayerControls(
                     CompactIcon(Icons.Default.Speed, "Playback speed") { showSpeeds = true }
                     CompactIcon(Icons.Default.Audiotrack, "Audio track") { choosing = "audio" }
                     CompactIcon(Icons.Default.Subtitles, "Subtitles") { choosing = "sub" }
-                    CompactIcon(
-                        if (state.muted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
-                        if (state.muted) "Unmute" else "Mute",
-                        onClick = toggleMute,
-                    )
+                    // Not on a television: its remote has a mute key of its own.
+                    if (!television) {
+                        CompactIcon(
+                            if (state.muted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
+                            if (state.muted) "Unmute" else "Mute",
+                            onClick = toggleMute,
+                        )
+                    }
                     // The app's own volume, which is not the device's: a file
                     // mastered quiet is turned up here and stays up for the next
                     // one. Only where there is room for it — a phone in portrait
@@ -1804,3 +1846,33 @@ private fun formatTime(seconds: Double): String {
  * video frame, not the page, and a light theme's scrim would wash it out.
  */
 private val Scrim = Color.Black
+
+/**
+ * The seek bar on a remote.
+ *
+ * Material's slider takes all four arrow keys: up and down moved it as well,
+ * so focus that reached the bar could not get back to the buttons below it,
+ * and pressing down there rewound the video. Here left and right jump
+ * [DOUBLE_TAP_SECONDS], as they do with the controls hidden, and up and down
+ * move the focus on. A held key jumps to keyframes, as it does there.
+ */
+private fun Modifier.remoteSeekKeys(
+    focusManager: FocusManager,
+    onSeek: (seconds: Double, exact: Boolean) -> Unit,
+): Modifier = onPreviewKeyEvent { event ->
+    val direction = when (event.key) {
+        Key.DirectionUp -> FocusDirection.Up
+        Key.DirectionDown -> FocusDirection.Down
+        Key.DirectionLeft, Key.DirectionRight -> null
+        else -> return@onPreviewKeyEvent false
+    }
+    if (event.type == KeyEventType.KeyDown) {
+        if (direction != null) {
+            focusManager.moveFocus(direction)
+        } else {
+            val seconds = if (event.key == Key.DirectionLeft) -DOUBLE_TAP_SECONDS else DOUBLE_TAP_SECONDS
+            onSeek(seconds.toDouble(), event.nativeKeyEvent.repeatCount == 0)
+        }
+    }
+    true
+}

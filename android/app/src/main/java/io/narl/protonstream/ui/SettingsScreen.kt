@@ -64,6 +64,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.compose.ui.unit.dp
 import io.narl.protonstream.settings.SettingsStore
+import io.narl.protonstream.settings.VideoDecoder
 import io.narl.protonstream.sync.NewEpisodesWorker
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -114,7 +115,7 @@ internal fun SettingsScreen(
     var backgroundAudio by remember { mutableStateOf(settings.backgroundAudio) }
     var newEpisodes by remember { mutableStateOf(settings.newEpisodeNotifications) }
     var watchNext by remember { mutableStateOf(settings.watchNext) }
-    var hardwareDecoding by remember { mutableStateOf(settings.hardwareDecoding) }
+    var videoDecoder by remember { mutableStateOf(settings.videoDecoder) }
     var cacheBudgetGib by remember { mutableStateOf(settings.cacheBudgetGib) }
     // Playback preferences are the shared store's, not this app's: they are the
     // same file the desktop client reads, so a language chosen on one is the
@@ -202,21 +203,43 @@ internal fun SettingsScreen(
                     update { it.copy(subtitleLanguage = tag) }
                 }
             }
-            SettingSwitch(
-                "Hardware decoding",
-                "Turn off if video shows green or torn frames",
-                hardwareDecoding,
-            ) {
-                hardwareDecoding = it
-                settings.hardwareDecoding = it
+            // A choice rather than a switch: a box whose zero-copy frames come
+            // out green may decode fine on the copy path, which keeps the
+            // hardware decoder, and software is the last way out.
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                Text("Video decoder")
+                Text(
+                    "Try another if video shows green or torn frames. Applies from the next video.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                FlowRow(
+                    Modifier.padding(top = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    VideoDecoder.entries.forEach { choice ->
+                        FilterChip(
+                            selected = choice == videoDecoder,
+                            onClick = {
+                                videoDecoder = choice
+                                settings.videoDecoder = choice
+                            },
+                            label = { Text(choice.label) },
+                        )
+                    }
+                }
             }
-            SettingSwitch(
-                "Background audio",
-                "Keeps playing with the app closed, from the notification",
-                backgroundAudio,
-            ) {
-                backgroundAudio = it
-                settings.backgroundAudio = it
+            // Not on a television, where playback always stops with the app
+            // (`SettingsStore.backgroundAudio`).
+            if (!isTelevision()) {
+                SettingSwitch(
+                    "Background audio",
+                    "Keeps playing with the app closed, from the notification",
+                    backgroundAudio,
+                ) {
+                    backgroundAudio = it
+                    settings.backgroundAudio = it
+                }
             }
             SettingSwitch(
                 "New episode notifications",
