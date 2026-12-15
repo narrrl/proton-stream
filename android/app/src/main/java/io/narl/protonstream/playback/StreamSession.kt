@@ -93,6 +93,12 @@ interface LibmpvHost {
     fun redrawSurface()
 
     /**
+     * The transparent Surface above the video that styled (ASS) subtitles are
+     * drawn into on direct output, where mpv draws none; null when it goes.
+     */
+    fun attachSubtitleSurface(surface: Surface?) {}
+
+    /**
      * Consumes the opaque handle through pstr_android_stream_{read,size}.
      *
      * [media] names the episode being loaded. One host serves every episode in

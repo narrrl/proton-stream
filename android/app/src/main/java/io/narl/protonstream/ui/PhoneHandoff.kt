@@ -72,7 +72,10 @@ internal fun PhoneHandoffDialog(
     val qr = remember(handoff) { handoff?.let { runCatching { it.qr() }.getOrNull() } }
     var status by remember(handoff) { mutableStateOf<HandoffStatus>(HandoffStatus.Waiting) }
 
-    DisposableEffect(handoff) { onDispose { handoff?.stop() } }
+    DisposableEffect(handoff) {
+        val running = handoff
+        onDispose { running?.stop() }
+    }
     LaunchedEffect(handoff) {
         handoff ?: return@LaunchedEffect
         while (true) {

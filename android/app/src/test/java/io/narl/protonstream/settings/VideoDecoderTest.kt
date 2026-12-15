@@ -26,11 +26,18 @@ class VideoDecoderTest {
     }
 
     @Test
+    fun `auto writes straight to the screen on a GPU without OpenGL ES 3`() {
+        assertEquals("direct", VideoDecoder.Auto.mpvValue(Build.VERSION_CODES.R, gles3 = false))
+        assertEquals("direct", VideoDecoder.Auto.mpvValue(Build.VERSION_CODES.S, gles3 = false))
+    }
+
+    @Test
     fun `the other choices mean the same on every version`() {
         for (sdk in listOf(Build.VERSION_CODES.R, Build.VERSION_CODES.S)) {
             assertEquals("mediacodec", VideoDecoder.ZeroCopy.mpvValue(sdk))
             assertEquals("mediacodec-copy", VideoDecoder.Copy.mpvValue(sdk))
             assertEquals("no", VideoDecoder.Software.mpvValue(sdk))
+            assertEquals("direct", VideoDecoder.Direct.mpvValue(sdk))
         }
     }
 

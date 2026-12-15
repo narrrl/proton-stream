@@ -3,6 +3,7 @@ package io.narl.protonstream.playback
 import io.narl.protonstream.native.reason
 import android.app.Activity
 import android.content.pm.ActivityInfo
+import android.graphics.PixelFormat
 import android.os.SystemClock
 import android.view.Surface
 import android.view.SurfaceHolder
@@ -90,6 +91,14 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import uniffi.pstr_android.RemoteTrackRecord
+import uniffi.pstr_android.RemoteStateRecord
+import io.narl.protonstream.remote.RemotePlayer
+import io.narl.protonstream.remote.PhoneRemoteTarget
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -136,6 +145,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import uniffi.pstr_android.MpvOptionRecord
+import uniffi.pstr_android.SubtitleStyleRecord
 import uniffi.pstr_android.ChapterEntry
 import uniffi.pstr_android.ChapterKind
 import uniffi.pstr_android.EpisodeRecord
@@ -290,12 +301,16 @@ fun PlayerScreen(
                     volume = global.volume,
                     muted = global.muted,
                     speed = global.speed,
+                    subtitleOptions = runCatching { engine.subtitleOptions() }.getOrDefault(emptyList()),
                 )
             }
+            // Before the load: these are options of the player, not of the
+            // file, and the first line of subtitles is drawn in them.
+            nativeHost.setSubtitleOptions(startup.subtitleOptions)
             nativeHost.play(
                 key, startup.nativeHandle, startup.size, startup.startPosition,
                 startup.audioLanguage, startup.subtitleLanguage, startup.subtitles,
-                SettingsStore(context).videoDecoder.mpvValue(), startup.orderedParts,
+                SettingsStore(context).videoDecoder.mpvValue(context), startup.orderedParts,
             )
 
             // After the load, because mpv keeps none of the three across one.
@@ -398,6 +413,44 @@ fun PlayerScreen(
             nativeHost.onSkipNext = null
             nativeHost.onSkipPrevious = null
         }
+    }
+
+    // The phone remote drives this player while it is open; see
+    // `remote.PhoneRemoteHost`. It reads the state when it polls, so it is
+    // handed the latest rather than the one this effect started with.
+    val remoteState by rememberUpdatedState(state)
+    val remoteTracks by rememberUpdatedState(tracks)
+    DisposableEffect(nativeHost, index, episodes.size) {
+        val player = object : RemotePlayer {
+            override fun remoteState(): RemoteStateRecord {
+                val now = remoteState
+                fun list(type: String) = remoteTracks.filter { it.type == type }.map {
+                    RemoteTrackRecord(it.id, it.label.ifBlank { "Track ${it.id}" }, it.selected)
+                }
+                return RemoteStateRecord(
+                    title = title.displayName,
+                    subtitle = episode.label,
+                    paused = now.paused,
+                    position = now.position,
+                    duration = now.duration.takeIf { it > 0.0 },
+                    audio = list("audio"),
+                    subtitles = list("sub"),
+                    hasNext = next != null,
+                )
+            }
+            override fun playPause() = nativeHost.setPaused(!remoteState.paused)
+            override fun seekBy(seconds: Double) = nativeHost.seekBy(seconds)
+            override fun seekTo(seconds: Double) = nativeHost.seek(seconds)
+            override fun nextEpisode() = advance()
+            override fun selectAudio(id: Long) {
+                remoteTracks.firstOrNull { it.type == "audio" && it.id == id }?.let(nativeHost::selectTrack)
+            }
+            override fun selectSubtitle(id: Long) {
+                nativeHost.selectTrack(remoteTracks.firstOrNull { it.type == "sub" && it.id == id })
+            }
+        }
+        PhoneRemoteTarget.player = player
+        onDispose { if (PhoneRemoteTarget.player === player) PhoneRemoteTarget.player = null }
     }
 
     // Autoplay fires on a clean end of file only, and only for this episode's
@@ -703,8 +756,21 @@ fun PlayerScreen(
                 }
             },
     ) {
+        // Direct output scales the picture to the Surface, so the Surface
+        // takes the picture's shape; through OpenGL, mpv letterboxes it.
+        // mpv draws no subtitles on the direct path; the line it reads out is
+        // drawn here instead, in the viewer's style as far as text can take it.
+        val subtitleStyle by produceState<SubtitleStyleRecord?>(null) {
+            value = withContext(Dispatchers.IO) { runCatching { NativeRuntime.engine().subtitleStyle() }.getOrNull() }
+        }
+        val directAspect = (state.videoWidth / state.videoHeight).toFloat()
+            .takeIf { state.direct && state.videoWidth > 0.0 && state.videoHeight > 0.0 }
         AndroidView(
-            modifier = Modifier.fillMaxSize(),
+            modifier = if (directAspect != null) {
+                Modifier.align(Alignment.Center).aspectRatio(directAspect)
+            } else {
+                Modifier.fillMaxSize()
+            },
             factory = { viewContext ->
                 SurfaceView(viewContext).apply {
                     holder.addCallback(object : SurfaceHolder.Callback {
@@ -724,6 +790,36 @@ fun PlayerScreen(
                 }
             },
         )
+
+        // Styled (ASS) subtitles on direct output: the core renders them with
+        // libass into this transparent Surface, laid over the picture at its
+        // size. Plain subtitles still arrive as the line drawn below, which
+        // is empty while the overlay draws.
+        if (directAspect != null) {
+            AndroidView(
+                modifier = Modifier.align(Alignment.Center).aspectRatio(directAspect),
+                factory = { viewContext ->
+                    SurfaceView(viewContext).apply {
+                        setZOrderMediaOverlay(true)
+                        holder.setFormat(PixelFormat.TRANSLUCENT)
+                        holder.addCallback(object : SurfaceHolder.Callback {
+                            override fun surfaceCreated(holder: SurfaceHolder) =
+                                host.attachSubtitleSurface(holder.surface)
+                            // Handed over again, so a resized overlay is drawn
+                            // at its new size even while nothing changes.
+                            override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) =
+                                host.attachSubtitleSurface(holder.surface)
+                            override fun surfaceDestroyed(holder: SurfaceHolder) =
+                                host.attachSubtitleSurface(null)
+                        })
+                    }
+                },
+            )
+        }
+
+        if (state.direct && state.subtitleText.isNotBlank()) {
+            DirectSubtitle(state.subtitleText, subtitleStyle, Modifier.align(Alignment.BottomCenter))
+        }
 
         AnimatedVisibility(
             visible = showControls && !locked,
@@ -998,6 +1094,46 @@ fun PlayerScreen(
 /** How long a stall lasts before the player offers to open the episode again. */
 private const val STALL_LIMIT_MS = 20_000L
 
+/**
+ * One subtitle line over a picture mpv sends straight to the display, which
+ * leaves mpv no layer of its own to draw text on. Size, colour, weight, box
+ * and height follow [style]; an outline is drawn as a soft shadow.
+ */
+@Composable
+private fun DirectSubtitle(text: String, style: SubtitleStyleRecord?, modifier: Modifier = Modifier) {
+    val scale = (style?.scale ?: 1.0).toFloat()
+    val colour = style?.colour?.let(::rgbaColor) ?: Color.White
+    val boxed = style?.boxed ?: false
+    val box = style?.boxColour?.let(::rgbaColor) ?: Color.Black.copy(alpha = 0.7f)
+    val fromBottom = (100.0 - (style?.position ?: 100.0)).coerceIn(0.0, 100.0) / 100.0
+    val height = LocalConfiguration.current.screenHeightDp
+    val base = MaterialTheme.typography.headlineSmall
+    Text(
+        text = text,
+        modifier = modifier
+            .padding(start = 48.dp, end = 48.dp, bottom = 32.dp + (height * fromBottom).dp)
+            .then(if (boxed) Modifier.background(box, RoundedCornerShape(4.dp)) else Modifier)
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+        color = colour,
+        style = base.copy(
+            fontSize = base.fontSize * scale,
+            lineHeight = base.lineHeight * scale,
+            fontWeight = if (style?.bold == true) FontWeight.Bold else base.fontWeight,
+            fontStyle = if (style?.italic == true) FontStyle.Italic else FontStyle.Normal,
+            shadow = if (boxed) null else Shadow(Color.Black, Offset.Zero, blurRadius = 6f),
+        ),
+        textAlign = TextAlign.Center,
+    )
+}
+
+/** `0xRRGGBBAA`, as the bridge packs a colour, as Compose's. */
+private fun rgbaColor(rgba: UInt): Color = Color(
+    red = ((rgba shr 24) and 0xFFu).toInt(),
+    green = ((rgba shr 16) and 0xFFu).toInt(),
+    blue = ((rgba shr 8) and 0xFFu).toInt(),
+    alpha = (rgba and 0xFFu).toInt(),
+)
+
 private data class Startup(
     val nativeHandle: ULong,
     val size: ULong,
@@ -1009,6 +1145,7 @@ private data class Startup(
     val volume: Double,
     val muted: Boolean,
     val speed: Double,
+    val subtitleOptions: List<MpvOptionRecord>,
 )
 
 /**

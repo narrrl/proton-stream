@@ -35,7 +35,10 @@ import io.narl.protonstream.ui.theme.AppearanceState
 import uniffi.pstr_android.ArrangementRecord
 import uniffi.pstr_android.BrowseFacet
 import uniffi.pstr_android.SearchExtrasRecord
+import uniffi.pstr_android.PhoneRemote
 import uniffi.pstr_android.ShareHandoff
+import kotlinx.coroutines.Job
+import uniffi.pstr_android.WorkProgressRecord
 import uniffi.pstr_android.InvitedShareRecord
 import uniffi.pstr_android.InviteRecord
 import uniffi.pstr_android.LibraryFilter
@@ -96,6 +99,8 @@ data class AppUiState(
      * minute-long crawl looked like a tap that did nothing.
      */
     val activity: String? = null,
+    /** How far through [activity] is, 0–1, where that is known; null spins. */
+    val activityProgress: Float? = null,
     /** What Undo on [message] puts back, when the message offers one. */
     val undo: List<WatchSnapshot>? = null,
     val account: AccountUiState = AccountUiState(),
@@ -140,6 +145,9 @@ class AppViewModel(context: Context, private val workManager: WorkManager) : Vie
      */
     private val activities = mutableListOf<Pair<Long, String>>()
     private var nextActivity = 0L
+
+    /** Reads how far the crawls and matching have got while the banner is up. */
+    private var progressPoll: Job? = null
 
     /** Crawls running now; main thread only, like [activities]. */
     private var crawlsRunning = 0
@@ -336,7 +344,32 @@ class AppViewModel(context: Context, private val workManager: WorkManager) : Vie
 
     private fun showActivity() {
         val newest = activities.lastOrNull()?.second
-        mutableState.update { it.copy(activity = newest, refreshing = newest != null) }
+        mutableState.update { it.copy(activity = newest, activityProgress = null, refreshing = newest != null) }
+        if (newest == null) {
+            progressPoll?.cancel()
+            progressPoll = null
+        } else if (progressPoll?.isActive != true) {
+            progressPoll = viewModelScope.launch { pollProgress() }
+        }
+    }
+
+    /**
+     * Add to the banner's line how far the work has got, as the desktop's
+     * status line does: how much a crawl has found, how many titles matching
+     * has looked up. A minute-long read with no number on it looks stuck.
+     */
+    private suspend fun pollProgress() {
+        while (true) {
+            delay(PROGRESS_POLL_MS)
+            val base = activities.lastOrNull()?.second ?: return
+            val progress = runCatching {
+                withContext(Dispatchers.IO) { NativeRuntime.engine().workProgress() }
+            }.getOrNull() ?: continue
+            val line = activityLine(base, progress)
+            val fraction = progress.toMatch.toInt().takeIf { it > 0 }
+                ?.let { progress.matched.toFloat() / it.toFloat() }
+            mutableState.update { it.copy(activity = line, activityProgress = fraction) }
+        }
     }
 
     /**
@@ -456,6 +489,18 @@ class AppViewModel(context: Context, private val workManager: WorkManager) : Vie
             val host = lanAddress()
                 ?: error("This device is not on a network your phone can reach. Connect it to Wi-Fi or Ethernet.")
             NativeRuntime.engine().startShareHandoff(host)
+        }
+    }
+
+    /**
+     * Turn the phone remote on: listen on this device's home network for a
+     * phone's browser. See `remote.PhoneRemoteDialog`.
+     */
+    suspend fun startPhoneRemote(): Result<PhoneRemote> = runCatching {
+        withContext(Dispatchers.IO) {
+            val host = lanAddress()
+                ?: error("This device is not on a network your phone can reach. Connect it to Wi-Fi or Ethernet.")
+            NativeRuntime.engine().startPhoneRemote(host)
         }
     }
 
@@ -1095,4 +1140,20 @@ private fun WorkManager.workInfosByTagFlow(tag: String) = callbackFlow {
     val observer = Observer<List<WorkInfo>> { trySend(it).isSuccess }
     work.observeForever(observer)
     awaitClose { work.removeObserver(observer) }
+}
+
+/** How often the banner's numbers move. */
+private const val PROGRESS_POLL_MS = 500L
+
+/** The banner's line: what runs, then how far it has got. */
+internal fun activityLine(base: String, progress: WorkProgressRecord): String {
+    val parts = buildList {
+        if (progress.crawling.toInt() > 0 && progress.found > 0u) {
+            add("%,d found".format(progress.found.toLong()))
+        }
+        if (progress.toMatch.toInt() > 0) {
+            add("${progress.matched} of ${progress.toMatch} titles")
+        }
+    }
+    return if (parts.isEmpty()) base else "$base " + parts.joinToString(" · ")
 }

@@ -1,5 +1,7 @@
 #include "pstr_mpv.h"
 
+#include "ass_overlay.h"
+
 #include <EGL/egl.h>
 #include <android/log.h>
 #include <android/native_window.h>
@@ -32,6 +34,9 @@ extern "C" {
 #include <vector>
 
 namespace {
+
+/// The VM this library was loaded into, for JNI work on threads of ours.
+JavaVM *g_vm = nullptr;
 
 constexpr const char *kProtocol = "pstr";
 /// mpv's `hwdec` until the first `load`, which sets the viewer's choice
@@ -240,6 +245,9 @@ struct PlaybackState {
     int64_t tracks_version = 0;
 };
 
+/// The hwdec value the app passes for direct output (`VideoDecoder.Direct`).
+constexpr const char *kDirect = "direct";
+
 /// A subtitle file published for mpv, and what to call it.
 struct Subtitle {
     uint64_t handle = 0;
@@ -312,6 +320,15 @@ class Player {
         observe("sid", 13, MPV_FORMAT_NONE);
         // Which decoder the open file got: logged, and shown on a TV. See `log_decoder`.
         observe("hwdec-current", kDecoderChanged, MPV_FORMAT_NONE);
+        // The line on screen, for direct output, which draws no subtitles.
+        observe("sub-text", kSubtitleChanged, MPV_FORMAT_STRING);
+        // The same events in full, for the styled overlay; see `refresh_ass`.
+        observe("sub-text/ass-full", kAssChanged, MPV_FORMAT_STRING);
+        overlay_ = std::make_unique<AssOverlay>([this] {
+            double position = 0.0;
+            mpv_get_property(mpv_, "time-pos", MPV_FORMAT_DOUBLE, &position);
+            return static_cast<int64_t>(position * 1000.0 + 0.5);
+        });
         // Errors mpv reports about the file itself, rather than about the
         // request that opened it. Without these a failed demux is silent.
         // Warnings too, for logcat: what mpv complained about is the first thing
@@ -331,23 +348,29 @@ class Player {
         });
         c_boundary([this] { if (events_.joinable()) events_.join(); });
         c_boundary([this] { if (renderer_.joinable()) renderer_.join(); });
+        // Before mpv goes: the overlay's thread reads the playback position.
+        c_boundary([this] { overlay_.reset(); });
         c_boundary([this] { if (mpv_) mpv_terminate_destroy(mpv_); });
         c_boundary([this] { for (const uint64_t part : parts_) pstr_android_stream_release_unopened(part); });
+        c_boundary([this] { release_surface_ref(nullptr); });
     }
 
     bool valid() const { return mpv_ != nullptr; }
 
     bool attach(JNIEnv *env, jobject surface) {
         if (!env || !surface) return false;
-        ANativeWindow *window = ANativeWindow_fromSurface(env, surface);
-        if (!window) return false;
         {
-            std::lock_guard lock(render_mutex_);
-            if (pending_window_) ANativeWindow_release(pending_window_);
-            pending_window_ = window;
-            surface_changed_ = true;
+            std::lock_guard surface_lock(surface_mutex_);
+            release_surface_ref(env);
+            surface_ref_ = env->NewGlobalRef(surface);
+            if (direct_) {
+                show_direct();
+            } else {
+                ANativeWindow *window = ANativeWindow_fromSurface(env, surface);
+                if (!window) return false;
+                hand_window(window, false);
+            }
         }
-        render_cv_.notify_one();
         // Decoding comes back with the picture. mpv re-selects the track and
         // seeks the video to where the audio is.
         if (video_off_.exchange(false)) set_string("vid", "auto");
@@ -364,16 +387,18 @@ class Player {
         render_cv_.notify_one();
     }
 
-    void detach() {
+    void detach(JNIEnv *env) {
         {
-            std::lock_guard lock(render_mutex_);
-            if (pending_window_) {
-                ANativeWindow_release(pending_window_);
-                pending_window_ = nullptr;
+            std::lock_guard surface_lock(surface_mutex_);
+            if (direct_) {
+                // mpv lets go of the Surface before its reference is deleted.
+                set_string("vo", "null");
+                set_wid(nullptr);
+            } else {
+                hand_window(nullptr, false);
             }
-            surface_changed_ = true;
+            release_surface_ref(env);
         }
-        render_cv_.notify_one();
         // No surface, nothing to show: stop decoding video rather than decode
         // every frame to throw it away. Audio plays on, and the next file loads
         // without video too until a surface is back. iOS does the same.
@@ -399,7 +424,7 @@ class Player {
         set_string("ordered-chapters-files", value);
     }
 
-    bool load(uint64_t handle, double start, const std::string &audio,
+    bool load(JNIEnv *env, uint64_t handle, double start, const std::string &audio,
               const std::string &subtitle, bool subtitles,
               std::string hwdec) {
         if (!mpv_) return false;
@@ -410,7 +435,9 @@ class Player {
 #ifdef PSTR_DEBUG_KNOBS
         if (!debug_hwdec_.empty()) hwdec = debug_hwdec_;
 #endif
-        set_string("hwdec", hwdec);
+        const bool direct = hwdec == kDirect;
+        set_direct(env, direct);
+        set_string("hwdec", direct ? "mediacodec" : hwdec.c_str());
         // No wait for a render context. It is created with the render thread and
         // needs no window, and a load that cannot get one plays audio anyway —
         // waiting for a surface here is what made background playback fail after
@@ -488,6 +515,16 @@ class Player {
     void volume(double value) { set_double("volume", std::clamp(value, 0.0, 100.0)); }
     void speed(double value) { set_double("speed", std::clamp(value, 0.25, 4.0)); }
     void mute(bool value) { set_flag("mute", value); }
+    /// Set one option by name, as text. False when mpv refuses it.
+    bool set_option(const std::string &name, const std::string &value) {
+        if (!mpv_) return false;
+        const int status = mpv_set_property_string(mpv_, name.c_str(), value.c_str());
+        if (status < 0) {
+            __android_log_print(ANDROID_LOG_WARN, "pstr-mpv", "option %s=%s: %s", name.c_str(), value.c_str(), mpv_error_string(status));
+        }
+        if (name == "sub-ass-override") refresh_ass();
+        return status >= 0;
+    }
     void select_track(bool audio, int64_t id) {
         const char *property = audio ? "aid" : "sid";
         if (id <= 0) set_string(property, "no"); else mpv_set_property(mpv_, property, MPV_FORMAT_INT64, &id);
@@ -582,6 +619,23 @@ class Player {
         return shown_decoder_;
     }
 
+    /// The subtitle line mpv would show now, for direct output to draw. Empty
+    /// when there is none.
+    std::string subtitle_text() {
+        // Through OpenGL mpv draws the subtitles itself, also for a file that
+        // left direct output (`leave_direct`).
+        if (ass_shown_.load() || !direct_mode_.load()) return {};
+        std::lock_guard lock(state_mutex_);
+        return subtitle_text_;
+    }
+
+    /// The Surface above the video that styled subtitles are drawn into, on
+    /// direct output. Null to let it go.
+    void attach_subtitles(JNIEnv *env, jobject surface) {
+        if (!overlay_) return;
+        overlay_->set_window(surface ? ANativeWindow_fromSurface(env, surface) : nullptr);
+    }
+
     std::string chapters_json() const {
         if (!mpv_) return "[]";
         int64_t count = 0;
@@ -603,6 +657,112 @@ class Player {
 
   private:
     static constexpr uint64_t kDecoderChanged = 14;
+    static constexpr uint64_t kSubtitleChanged = 16;
+    static constexpr uint64_t kAssChanged = 17;
+    static constexpr uint64_t kSubtitleTrackChanged = 13;
+
+    /// Whether the overlay draws the subtitles, and with what header.
+    ///
+    /// It does on direct output, for an ASS or SSA track, unless the viewer
+    /// restyles styled tracks too (`sub-ass-override=force`): their own style
+    /// then wins, and that is the plain line the app draws. Everything else
+    /// (SRT, WebVTT, bitmap subtitles) stays on the plain line as before.
+    ///
+    /// Called on the event thread when the track or file changes, and when
+    /// the overlay is still waiting for a header that the decoder had not
+    /// made yet; and from JNI when an option it depends on changes.
+    void refresh_ass() {
+        if (!overlay_ || !mpv_) return;
+        const std::string codec = get_string("current-tracks/sub/codec");
+        const bool styled = codec == "ass" || codec == "ssa";
+        const bool wanted = direct_mode_.load() && styled && get_string("sub-ass-override") != "force";
+        const std::string header = wanted ? get_string("sub-ass-extradata") : std::string();
+        const bool shown = wanted && !header.empty();
+        if (shown) {
+            int64_t width = 0, height = 0;
+            mpv_get_property(mpv_, "video-params/w", MPV_FORMAT_INT64, &width);
+            mpv_get_property(mpv_, "video-params/h", MPV_FORMAT_INT64, &height);
+            overlay_->set_video_size(static_cast<int>(width), static_cast<int>(height));
+            overlay_->set_events(get_string("sub-text/ass-full"));
+        }
+        overlay_->set_header(header);
+        overlay_->set_active(shown);
+        ass_shown_.store(shown);
+    }
+
+    /// Direct output: MediaCodec decodes straight into the app's Surface
+    /// (`vo=mediacodec_embed`), and no frame passes through OpenGL.
+    ///
+    /// For GPUs with OpenGL ES 2.0 only, such as the Mali-470 of many Android
+    /// TVs. There mpv's renderer runs in a reduced mode that has no path for
+    /// hardware-decoded 10-bit frames, so HEVC Main 10 fell back to software
+    /// decoding (too slow for 1080p on such a box) and drew green. The cost:
+    /// mpv draws neither subtitles nor its OSD here, so the app draws the
+    /// subtitle text itself (`subtitle_text`).
+    ///
+    /// The render thread keeps its EGL context either way, but gives up the
+    /// window: a Surface takes only one producer, and here that is MediaCodec.
+    /// Called with `surface_mutex_` free; takes it.
+    void set_direct(JNIEnv *env, bool direct) {
+        std::lock_guard surface_lock(surface_mutex_);
+        if (direct_ == direct) return;
+        direct_ = direct;
+        direct_mode_.store(direct);
+        if (direct) {
+            hand_window(nullptr, true);
+            if (surface_ref_) show_direct();
+            else set_string("vo", "null");
+        } else {
+            set_string("vo", "libmpv");
+            set_wid(nullptr);
+            if (surface_ref_ && env) {
+                if (ANativeWindow *window = ANativeWindow_fromSurface(env, surface_ref_)) hand_window(window, false);
+            }
+        }
+        __android_log_print(ANDROID_LOG_INFO, "pstr-mpv", "video output: %s", direct ? "direct (mediacodec_embed)" : "OpenGL (libmpv)");
+    }
+
+    /// Under `surface_mutex_`, with `surface_ref_` set.
+    void show_direct() {
+        set_wid(surface_ref_);
+        set_string("vo", "mediacodec_embed");
+    }
+
+    /// mpv's `wid` on Android is a JNI global reference to the Surface.
+    void set_wid(jobject surface) {
+        int64_t wid = static_cast<int64_t>(reinterpret_cast<intptr_t>(surface));
+        mpv_set_option(mpv_, "wid", MPV_FORMAT_INT64, &wid);
+    }
+
+    /// Under `surface_mutex_`. `env` is null only on destruction, from a
+    /// thread that may not be attached to the VM: the reference then goes
+    /// through the VM the library was loaded with.
+    void release_surface_ref(JNIEnv *env) {
+        if (!surface_ref_) return;
+        if (!env && g_vm) {
+            void *attached = nullptr;
+            if (g_vm->GetEnv(&attached, JNI_VERSION_1_6) == JNI_OK) env = static_cast<JNIEnv *>(attached);
+        }
+        if (env) env->DeleteGlobalRef(surface_ref_);
+        surface_ref_ = nullptr;
+    }
+
+    /// Give the render thread a window to draw into, or none. With `wait`,
+    /// return only once it has let go of the old one (at most two seconds).
+    void hand_window(ANativeWindow *window, bool wait) {
+        uint64_t epoch = 0;
+        {
+            std::lock_guard lock(render_mutex_);
+            if (pending_window_) ANativeWindow_release(pending_window_);
+            pending_window_ = window;
+            surface_changed_ = true;
+            epoch = ++window_requested_;
+        }
+        render_cv_.notify_one();
+        if (!wait) return;
+        std::unique_lock lock(render_mutex_);
+        window_applied_cv_.wait_for(lock, std::chrono::seconds(2), [&] { return window_applied_ >= epoch || !running_.load(); });
+    }
 
 #ifdef PSTR_DEBUG_KNOBS
     /// Debug builds only: mpv options from `debug.pstr.mpv.*` system properties.
@@ -847,6 +1007,7 @@ class Player {
 #endif
             if (event->event_id == MPV_EVENT_NONE) continue;
             if (event->event_id == MPV_EVENT_SHUTDOWN) break;
+            if (event->event_id == MPV_EVENT_FILE_LOADED) refresh_ass();
             if (event->event_id == MPV_EVENT_FILE_LOADED) {
                 std::vector<Subtitle> ready;
                 {
@@ -887,10 +1048,55 @@ class Player {
                 record_log(*static_cast<mpv_event_log_message *>(event->data));
             } else if (event->event_id == MPV_EVENT_PROPERTY_CHANGE && event->reply_userdata == kDecoderChanged) {
                 log_decoder();
+            } else if (event->event_id == MPV_EVENT_PROPERTY_CHANGE && event->reply_userdata == kSubtitleChanged) {
+                const auto &property = *static_cast<mpv_event_property *>(event->data);
+                std::lock_guard lock(state_mutex_);
+                if (property.format == MPV_FORMAT_STRING && property.data) {
+                    const char *text = *static_cast<char **>(property.data);
+                    subtitle_text_.assign(text ? text : "");
+                } else {
+                    subtitle_text_.clear();
+                }
+            } else if (event->event_id == MPV_EVENT_PROPERTY_CHANGE && event->reply_userdata == kAssChanged) {
+                const auto &property = *static_cast<mpv_event_property *>(event->data);
+                const char *text = property.format == MPV_FORMAT_STRING && property.data
+                                       ? *static_cast<char **>(property.data)
+                                       : nullptr;
+                // A header the decoder had not made when the track was picked.
+                if (direct_mode_.load() && !ass_shown_.load()) refresh_ass();
+                if (ass_shown_.load() && overlay_) overlay_->set_events(text ? text : "");
             } else if (event->event_id == MPV_EVENT_PROPERTY_CHANGE) {
+                if (event->reply_userdata == kSubtitleTrackChanged) refresh_ass();
                 update_property(*static_cast<mpv_event_property *>(event->data));
             }
+            if (direct_failed_.exchange(false)) leave_direct();
         }
+        if (events_env_ && g_vm) g_vm->DetachCurrentThread();
+    }
+
+    /// Direct output for a file MediaCodec cannot decode: show it through
+    /// OpenGL instead, for this file.
+    ///
+    /// `mediacodec_embed` takes only frames MediaCodec decoded into the
+    /// Surface. A codec or profile the device has no decoder for (AV1 on most
+    /// TV boxes) falls back to software, whose frames it cannot show: the
+    /// video chain fails and the picture stays black while the audio plays.
+    /// Through OpenGL the software frames show, as fast as the CPU decodes
+    /// them, and the player's decoder line says software. The next file starts
+    /// on direct output again.
+    void leave_direct() {
+        if (!events_env_ && g_vm) {
+            JNIEnv *env = nullptr;
+            if (g_vm->AttachCurrentThread(&env, nullptr) == JNI_OK) events_env_ = env;
+        }
+        if (!events_env_) return;
+        __android_log_print(ANDROID_LOG_INFO, "pstr-mpv",
+                            "no hardware decoder for this video; leaving direct output for this file");
+        set_direct(events_env_, false);
+        refresh_ass();
+        // Pick the video track again, now that an output can take its frames.
+        set_string("vid", "no");
+        set_string("vid", "auto");
     }
 
     /// Keep the first error of the open file, not the last.
@@ -921,6 +1127,17 @@ class Player {
                             "pstr-mpv", "%s: %s", message.prefix ? message.prefix : "", message.text);
         if (message.log_level > MPV_LOG_LEVEL_ERROR) return;
         if (message.prefix && !std::strncmp(message.prefix, "ffmpeg", 6)) return;
+        // Direct output refusing software frames is handled, not reported:
+        // see `leave_direct`.
+        if (direct_mode_.load() && message.prefix &&
+            (!std::strcmp(message.prefix, "vf") || !std::strcmp(message.prefix, "autoconvert") ||
+             !std::strcmp(message.prefix, "cplayer"))) {
+            if (std::strstr(message.text, "Could not initialize video chain")) {
+                direct_failed_.store(true);
+                return;
+            }
+            if (std::strstr(message.text, "conver") || std::strstr(message.text, "HW uploader")) return;
+        }
         if (std::strstr(message.text, "ordered chapter")) return;
         std::lock_guard lock(state_mutex_);
         if (!error_.empty()) return;
@@ -1004,6 +1221,8 @@ class Player {
                     // frame that would fill it.
                     redraw = true;
                 }
+                window_applied_ = window_requested_;
+                window_applied_cv_.notify_all();
             }
             const bool draw = frame_ready_.exchange(false);
             lock.unlock();
@@ -1111,6 +1330,30 @@ class Player {
     /// Draw the current picture once more, under `render_mutex_`.
     bool redraw_ = false;
     std::atomic<bool> frame_ready_{false};
+    /// `hand_window` requests, and the last one the render thread applied,
+    /// both under `render_mutex_`.
+    uint64_t window_requested_ = 0;
+    uint64_t window_applied_ = 0;
+    std::condition_variable window_applied_cv_;
+    /// Guards `surface_ref_` and `direct_`, and orders attach, detach and a
+    /// change of output against each other. Taken before `render_mutex_`.
+    std::mutex surface_mutex_;
+    /// A global reference to the app's Surface while one is attached.
+    jobject surface_ref_ = nullptr;
+    /// Video goes out through `vo=mediacodec_embed`; see `set_direct`.
+    bool direct_ = false;
+    /// The subtitle line on screen, under `state_mutex_`.
+    std::string subtitle_text_;
+    /// `direct_`, readable without `surface_mutex_`.
+    std::atomic<bool> direct_mode_{false};
+    /// Styled subtitles for direct output; see `refresh_ass`.
+    std::unique_ptr<AssOverlay> overlay_;
+    /// The overlay draws this track's subtitles, so the plain line is not.
+    std::atomic<bool> ass_shown_{false};
+    /// The video chain failed on direct output; see `leave_direct`.
+    std::atomic<bool> direct_failed_{false};
+    /// The event thread's JNI environment, once `leave_direct` attached it.
+    JNIEnv *events_env_ = nullptr;
     /// `vid` is `no` because there is no surface to show it on.
     std::atomic<bool> video_off_{false};
     /// The load generation whose file mpv has loaded, under `state_mutex_`.
@@ -1177,6 +1420,7 @@ void reject_null_surface(JNIEnv *env) noexcept {
 /// loader calls this once per process before any native method, which is
 /// earlier than any decoder can run.
 extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *) {
+    g_vm = vm;
     av_jni_set_java_vm(vm, nullptr);
     return JNI_VERSION_1_6;
 }
@@ -1196,8 +1440,11 @@ extern "C" JNIEXPORT void JNICALL Java_io_narl_protonstream_playback_NativeMpvHo
         if (auto *p = from(handle)) p->attach(env, surface);
     });
 }
-extern "C" JNIEXPORT void JNICALL Java_io_narl_protonstream_playback_NativeMpvHost_nativeDetachSurface(JNIEnv *, jobject, jlong handle) noexcept {
-    c_boundary([=] { if (auto *p = from(handle)) p->detach(); });
+extern "C" JNIEXPORT void JNICALL Java_io_narl_protonstream_playback_NativeMpvHost_nativeDetachSurface(JNIEnv *env, jobject, jlong handle) noexcept {
+    c_boundary([=] { if (auto *p = from(handle)) p->detach(env); });
+}
+extern "C" JNIEXPORT void JNICALL Java_io_narl_protonstream_playback_NativeMpvHost_nativeAttachSubtitleSurface(JNIEnv *env, jobject, jlong handle, jobject surface) noexcept {
+    c_boundary([=] { if (auto *p = from(handle)) p->attach_subtitles(env, surface); });
 }
 extern "C" JNIEXPORT void JNICALL Java_io_narl_protonstream_playback_NativeMpvHost_nativeRedraw(JNIEnv *, jobject, jlong handle) noexcept {
     c_boundary([=] { if (auto *p = from(handle)) p->redraw(); });
@@ -1212,7 +1459,7 @@ extern "C" JNIEXPORT jboolean JNICALL Java_io_narl_protonstream_playback_NativeM
         }
         auto *p = from(handle);
         return static_cast<jboolean>(
-            p && p->load(static_cast<uint64_t>(stream), start, audio_text,
+            p && p->load(env, static_cast<uint64_t>(stream), start, audio_text,
                          subtitle_text, subtitles == JNI_TRUE,
                          std::move(hwdec_text))
                 ? JNI_TRUE
@@ -1244,6 +1491,14 @@ extern "C" JNIEXPORT void JNICALL Java_io_narl_protonstream_playback_NativeMpvHo
             return;
         }
         p->add_subtitle(generation, std::move(subtitle));
+    });
+}
+extern "C" JNIEXPORT jboolean JNICALL Java_io_narl_protonstream_playback_NativeMpvHost_nativeSetOption(JNIEnv *env, jobject, jlong h, jstring name, jstring value) noexcept {
+    return c_boundary<jboolean>(JNI_FALSE, [=] {
+        std::string name_text, value_text;
+        auto *p = from(h);
+        if (!p || !utf8(env, name, name_text) || !utf8(env, value, value_text)) return JNI_FALSE;
+        return p->set_option(name_text, value_text) ? JNI_TRUE : JNI_FALSE;
     });
 }
 extern "C" JNIEXPORT void JNICALL Java_io_narl_protonstream_playback_NativeMpvHost_nativePause(JNIEnv *, jobject, jlong h, jboolean value) noexcept {
@@ -1313,6 +1568,11 @@ extern "C" JNIEXPORT jstring JNICALL Java_io_narl_protonstream_playback_NativeMp
 extern "C" JNIEXPORT jstring JNICALL Java_io_narl_protonstream_playback_NativeMpvHost_nativeDecoder(JNIEnv *env, jobject, jlong h) noexcept {
     return c_boundary<jstring>(nullptr, [=] {
         return string(env, from(h) ? from(h)->decoder() : "");
+    });
+}
+extern "C" JNIEXPORT jstring JNICALL Java_io_narl_protonstream_playback_NativeMpvHost_nativeSubtitleText(JNIEnv *env, jobject, jlong h) noexcept {
+    return c_boundary<jstring>(nullptr, [=] {
+        return string(env, from(h) ? from(h)->subtitle_text() : "");
     });
 }
 extern "C" JNIEXPORT void JNICALL Java_io_narl_protonstream_playback_NativeMpvHost_pstrAndroidStreamRelease(JNIEnv *, jobject, jlong handle) noexcept {

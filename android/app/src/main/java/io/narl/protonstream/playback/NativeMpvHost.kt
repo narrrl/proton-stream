@@ -2,6 +2,7 @@ package io.narl.protonstream.playback
 
 import android.os.SystemClock
 import android.view.Surface
+import io.narl.protonstream.settings.VideoDecoder
 import io.narl.protonstream.ui.ThumbnailSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -25,6 +26,7 @@ import kotlin.concurrent.withLock
 import kotlin.concurrent.write
 import uniffi.pstr_android.ChapterPlan
 import uniffi.pstr_android.ChapterRecord
+import uniffi.pstr_android.MpvOptionRecord
 import uniffi.pstr_android.SkipRangeRecord
 import uniffi.pstr_android.SubtitleFilesRecord
 import uniffi.pstr_android.SubtitleTrackRecord
@@ -89,6 +91,14 @@ data class MpvPlaybackState(
     val cachedUntil: Double = 0.0,
     /** The file's frame rate from its container, or zero when it names none. */
     val frameRate: Double = 0.0,
+    /**
+     * Video goes straight from MediaCodec to the screen, which draws no
+     * subtitles: the player shows [subtitleText] itself, and sizes the
+     * picture to [videoWidth] by [videoHeight], as nothing else letterboxes it.
+     */
+    val direct: Boolean = false,
+    /** The subtitle line on screen now, read only for [direct] output. */
+    val subtitleText: String = "",
 ) {
     /** Whether the picture is stopped for a reason the viewer did not choose. */
     val stalled: Boolean get() = (buffering || seeking) && !paused && !ended
@@ -155,6 +165,9 @@ class NativeMpvHost private constructor(private val nativeHandle: Long) : Libmpv
     @Volatile private var closed = false
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val mutableState = MutableStateFlow(MpvPlaybackState())
+
+    /** The open file plays through direct output; see [MpvPlaybackState.direct]. */
+    @Volatile private var direct = false
     private val mutableTracks = MutableStateFlow(emptyList<MpvTrack>())
     private val mutableChapters = MutableStateFlow(ChapterPlan(emptyList(), null))
     private val mutableNowPlaying = MutableStateFlow<NowPlaying?>(null)
@@ -249,6 +262,10 @@ class NativeMpvHost private constructor(private val nativeHandle: Long) : Libmpv
         withOpenHandle { nativeRedraw(it) }
     }
 
+    override fun attachSubtitleSurface(surface: Surface?) {
+        withOpenHandle { nativeAttachSubtitleSurface(it, surface) }
+    }
+
     override suspend fun play(
         media: String,
         nativeHandle: ULong,
@@ -272,6 +289,7 @@ class NativeMpvHost private constructor(private val nativeHandle: Long) : Libmpv
                         hwdec,
                     ).also { loaded ->
                         if (loaded) {
+                            direct = hwdec == VideoDecoder.DIRECT
                             // The outgoing stream is released by mpv closing it,
                             // not from here: `loadfile` is asynchronous and its
                             // demuxer may still be reading. `stream_close` in
@@ -287,6 +305,7 @@ class NativeMpvHost private constructor(private val nativeHandle: Long) : Libmpv
                                 volume = mutableState.value.volume,
                                 muted = mutableState.value.muted,
                                 media = media,
+                                direct = direct,
                             )
                             mutableProblem.value = null
                             mutableTracks.value = emptyList()
@@ -370,6 +389,19 @@ class NativeMpvHost private constructor(private val nativeHandle: Long) : Libmpv
     }
     fun setVolume(volume: Double) { withOpenHandle { nativeVolume(it, volume) } }
     fun setMuted(muted: Boolean) { withOpenHandle { nativeMute(it, muted) } }
+
+    /**
+     * How subtitles look, as the bridge's `subtitleOptions` lists them, in
+     * order. A refused border style ends the run: what follows it only makes
+     * sense on top of it.
+     */
+    fun setSubtitleOptions(options: List<MpvOptionRecord>) {
+        withOpenHandle { handle ->
+            for (option in options) {
+                if (!nativeSetOption(handle, option.name, option.value) && option.name == BORDER_STYLE) break
+            }
+        }
+    }
 
     /** Playback rate, 1.0 being the file's own. Clamped native-side. */
     fun setSpeed(speed: Double) { withOpenHandle { nativeSpeed(it, speed) } }
@@ -460,6 +492,8 @@ class NativeMpvHost private constructor(private val nativeHandle: Long) : Libmpv
                         seeking = values[SEEKING] != 0.0,
                         cachedUntil = values[CACHED_UNTIL],
                         frameRate = values[FRAME_RATE],
+                        direct = direct,
+                        subtitleText = if (direct) readOpenHandle(::nativeSubtitleText).orEmpty() else "",
                     )
                     // Nothing moves while paused, stopped or ended, so the
                     // listeners hear only of a change then, and the loop wakes
@@ -609,6 +643,7 @@ class NativeMpvHost private constructor(private val nativeHandle: Long) : Libmpv
     private external fun nativeAttachSurface(handle: Long, surface: Surface)
     private external fun nativeDetachSurface(handle: Long)
     private external fun nativeRedraw(handle: Long)
+    private external fun nativeAttachSubtitleSurface(handle: Long, surface: Surface?)
     private external fun nativeLoad(
         handle: Long,
         stream: Long,
@@ -633,6 +668,7 @@ class NativeMpvHost private constructor(private val nativeHandle: Long) : Libmpv
     private external fun nativeVolume(handle: Long, volume: Double)
     private external fun nativeSpeed(handle: Long, speed: Double)
     private external fun nativeMute(handle: Long, muted: Boolean)
+    private external fun nativeSetOption(handle: Long, name: String, value: String): Boolean
     private external fun nativeSelectTrack(handle: Long, audio: Boolean, track: Long)
     private external fun nativeStop(handle: Long)
     private external fun nativeState(handle: Long): DoubleArray
@@ -643,6 +679,7 @@ class NativeMpvHost private constructor(private val nativeHandle: Long) : Libmpv
     private external fun nativeTracks(handle: Long): String?
     private external fun nativeChapters(handle: Long): String?
     private external fun nativeDecoder(handle: Long): String?
+    private external fun nativeSubtitleText(handle: Long): String?
     private external fun pstrAndroidStreamRelease(handle: Long)
 
     private fun DoubleArray.generation(): Double = getOrElse(GENERATION) { -1.0 }
@@ -650,6 +687,9 @@ class NativeMpvHost private constructor(private val nativeHandle: Long) : Libmpv
     companion object {
         /** Fields `nativeState` fills, in the order `pstr_mpv.cpp` writes them. */
         private const val FIELDS = 17
+
+        /** The subtitle option the rest of a style is drawn on top of. */
+        private const val BORDER_STYLE = "sub-border-style"
         private const val GENERATION = 6
         private const val WIDTH = 7
         private const val HEIGHT = 8

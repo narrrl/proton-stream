@@ -37,6 +37,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.runtime.DisposableEffect
+import uniffi.pstr_android.PhoneRemote
+import io.narl.protonstream.remote.PhoneRemoteHost
+import io.narl.protonstream.remote.PhoneRemoteDialog
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
@@ -123,6 +127,22 @@ fun TvApp(
     var addingShare by remember { mutableStateOf(false) }
     // The remote's Search key: the Search page, listening.
     var listening by remember { mutableStateOf(false) }
+    // The phone remote: on from its dialog until turned off there or the app
+    // ends. See `remote.PhoneRemoteHost`.
+    var phoneRemote by remember { mutableStateOf<PhoneRemote?>(null) }
+    var phoneRemoteFailure by remember { mutableStateOf<String?>(null) }
+    var showingPhoneRemote by remember { mutableStateOf(false) }
+    DisposableEffect(phoneRemote) {
+        val running = phoneRemote
+        onDispose { running?.stop() }
+    }
+    LaunchedEffect(showingPhoneRemote) {
+        if (!showingPhoneRemote || phoneRemote != null) return@LaunchedEffect
+        phoneRemoteFailure = null
+        model.startPhoneRemote()
+            .onSuccess { phoneRemote = it }
+            .onFailure { phoneRemoteFailure = it.message ?: "The phone remote could not start." }
+    }
     // A search from the assistant: Search shows what it found, focused.
     var revealing by remember { mutableStateOf(false) }
     var browseKind by rememberSaveable { mutableStateOf<String?>(null) }
@@ -231,6 +251,33 @@ fun TvApp(
     BackHandler(enabled = selectedTitle != null) { selectedTitleKey = null }
 
     TvTheme {
+        phoneRemote?.let { remote ->
+            PhoneRemoteHost(
+                remote,
+                onSearch = { text ->
+                    selectedTitleKey = null
+                    browseKind = null
+                    place = Place.Search
+                    model.search(text)
+                },
+                onHome = {
+                    selectedTitleKey = null
+                    browseKind = null
+                    place = Place.Home
+                },
+            )
+        }
+        if (showingPhoneRemote) {
+            PhoneRemoteDialog(
+                remote = phoneRemote,
+                failure = phoneRemoteFailure,
+                onTurnOff = {
+                    phoneRemote = null
+                    showingPhoneRemote = false
+                },
+                onDismiss = { showingPhoneRemote = false },
+            )
+        }
         Box(
             Modifier
                 .fillMaxSize()
@@ -323,6 +370,8 @@ fun TvApp(
                                 onListened = { listening = false },
                                 revealing = revealing,
                                 onRevealed = { revealing = false },
+                                onPhoneRemote = { showingPhoneRemote = true },
+                                phoneRemoteOn = phoneRemote != null,
                             )
                         }
                     }
@@ -330,7 +379,9 @@ fun TvApp(
                 ActivityBanner(
                     state.activity,
                     onStop = model::stopCrawl.takeIf { state.crawling },
-                    modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = TV_SIDE, vertical = TV_TOP),
+                    modifier = Modifier.align(Alignment.TopEnd).padding(horizontal = TV_SIDE, vertical = TV_TOP / 2),
+                    compact = true,
+                    progress = state.activityProgress,
                 )
             }
             SnackbarHost(snackbars, Modifier.align(Alignment.BottomCenter).padding(horizontal = TV_SIDE, vertical = TV_TOP))
@@ -376,6 +427,8 @@ private fun Page(
     onListened: () -> Unit,
     revealing: Boolean,
     onRevealed: () -> Unit,
+    onPhoneRemote: () -> Unit,
+    phoneRemoteOn: Boolean,
 ) {
     val state by model.state.collectAsState()
     // The phone's pages, which draw their own bars, inside the overscan margin.
@@ -482,6 +535,8 @@ private fun Page(
                     phonePadding,
                     onNamesChanged = model::reloadAfterMetadataChange,
                     onWatchNextChanged = model::setWatchNext,
+                    onPhoneRemote = onPhoneRemote,
+                    phoneRemoteOn = phoneRemoteOn,
                 )
             }
         }

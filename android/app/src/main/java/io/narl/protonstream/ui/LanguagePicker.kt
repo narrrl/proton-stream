@@ -12,7 +12,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -153,7 +152,7 @@ private fun LanguageDialog(headline: String, value: String?, onDismiss: () -> Un
                     }
                 }
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                OutlinedTextField(
+                RemoteTextField(
                     value = typed,
                     onValueChange = { typed = it },
                     label = { Text("Another tag") },

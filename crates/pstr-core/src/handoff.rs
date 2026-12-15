@@ -52,8 +52,8 @@ const HEAD_LIMIT: usize = 8 * 1024;
 const BODY_LIMIT: usize = 16 * 1024;
 /// A browser sends a request at once. One that opens a connection and says
 /// nothing (a speculative preconnect) is let go after this.
-const READ_TIMEOUT: Duration = Duration::from_secs(20);
-const WRITE_TIMEOUT: Duration = Duration::from_secs(10);
+pub(crate) const READ_TIMEOUT: Duration = Duration::from_secs(20);
+pub(crate) const WRITE_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long the phone's page waits for the TV to open the link: a handshake,
 /// and a second one when the link turns out to need a password.
 const REPLY_TIMEOUT: Duration = Duration::from_secs(120);
@@ -208,7 +208,7 @@ impl fmt::Debug for Offer {
     }
 }
 
-fn token() -> Result<String> {
+pub(crate) fn token() -> Result<String> {
     let mut bytes = [0_u8; TOKEN_LENGTH];
     getrandom::fill(&mut bytes)
         .map_err(|error| Error::Config(format!("no randomness for a hand-off code: {error}")))?;
@@ -218,10 +218,10 @@ fn token() -> Result<String> {
         .collect())
 }
 
-struct Request {
-    method: String,
-    path: String,
-    body: Vec<u8>,
+pub(crate) struct Request {
+    pub(crate) method: String,
+    pub(crate) path: String,
+    pub(crate) body: Vec<u8>,
 }
 
 async fn serve(mut stream: TcpStream, shared: Arc<Shared>) {
@@ -238,7 +238,7 @@ async fn serve(mut stream: TcpStream, shared: Arc<Shared>) {
 
 /// One request, or `None` for something that is not an HTTP request of a
 /// size this form sends.
-async fn read_request(stream: &mut TcpStream) -> std::io::Result<Option<Request>> {
+pub(crate) async fn read_request(stream: &mut TcpStream) -> std::io::Result<Option<Request>> {
     let mut buffer = Vec::with_capacity(1024);
     let mut chunk = [0_u8; 1024];
     let head_end = loop {
@@ -299,7 +299,7 @@ fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
 
 /// Compare without stopping at the first difference, so the time a wrong
 /// guess takes says nothing about how much of it was right.
-fn same(a: &str, b: &str) -> bool {
+pub(crate) fn same(a: &str, b: &str) -> bool {
     a.len() == b.len()
         && a.bytes()
             .zip(b.bytes())

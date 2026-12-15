@@ -769,6 +769,34 @@ pub struct PlaybackPrefsRecord {
     pub speed: f64,
 }
 
+/// How subtitles look: the part of [`pstr_core::prefs::SubtitleStyle`] a
+/// remote or a thumb can set. What it leaves out (font, outline, shadow, blur)
+/// is kept as stored, so a style made on the desktop survives a change here.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct SubtitleStyleRecord {
+    /// Relative to mpv's own size, 0.5–2.5.
+    pub scale: f64,
+    pub bold: bool,
+    pub italic: bool,
+    /// The text's colour, `0xRRGGBBAA`.
+    pub colour: u32,
+    /// A box behind each line rather than an outline round each letter.
+    pub boxed: bool,
+    /// The box's colour, `0xRRGGBBAA`; its alpha is the box's opacity.
+    pub box_colour: u32,
+    /// Percent of the picture's height from the top; 100 is the bottom edge.
+    pub position: f64,
+    /// Whether styled (ASS) tracks are drawn in this style too.
+    pub restyle_styled: bool,
+}
+
+/// One mpv option, by name, as the player sets it.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct MpvOptionRecord {
+    pub name: String,
+    pub value: String,
+}
+
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct WatchStateRecord {
     pub position_secs: f64,
@@ -1284,6 +1312,8 @@ struct Connection {
 #[derive(uniffi::Object)]
 pub struct AndroidEngine {
     runtime: Arc<tokio::runtime::Runtime>,
+    /// Crawls run here, at a lower priority; see [`crawl_runtime`].
+    crawl_runtime: Arc<tokio::runtime::Runtime>,
     dirs: AppDirs,
     store: Arc<ShareStore>,
     secrets: Arc<dyn SecretStore>,
@@ -1332,6 +1362,53 @@ pub struct AndroidEngine {
     /// link: each crawled, and none reported progress for long enough to look
     /// stuck. The rest wait here, reported as queued, and start as one ends.
     download_permits: Arc<tokio::sync::Semaphore>,
+    /// How far the crawls and the matching run have got, for the banner;
+    /// see [`Self::work_progress`].
+    progress: Arc<Mutex<WorkProgress>>,
+}
+
+/// What the long jobs have done so far.
+#[derive(Debug, Default)]
+struct WorkProgress {
+    /// Files and folders found so far, by share id, for each crawl running.
+    crawls: BTreeMap<String, u64>,
+    /// Titles looked up, and how many there are, while matching runs.
+    matching: Option<(u32, u32)>,
+}
+
+/// Takes a share's crawl off [`WorkProgress`] when the crawl ends.
+struct ProgressEntry {
+    progress: Arc<Mutex<WorkProgress>>,
+    share_id: String,
+}
+
+impl Drop for ProgressEntry {
+    fn drop(&mut self) {
+        self.progress.lock().crawls.remove(&self.share_id);
+    }
+}
+
+/// Takes the matching run off [`WorkProgress`] when it ends.
+struct MatchingEntry(Arc<Mutex<WorkProgress>>);
+
+impl Drop for MatchingEntry {
+    fn drop(&mut self) {
+        self.0.lock().matching = None;
+    }
+}
+
+/// How far the long jobs have got, as the app's banner shows it, the way the
+/// desktop's status line does: "Reading anime… 1,204 found".
+#[derive(Debug, Clone, Default, PartialEq, uniffi::Record)]
+pub struct WorkProgressRecord {
+    /// Shares being read now.
+    pub crawling: u32,
+    /// Files and folders those crawls have found so far.
+    pub found: u64,
+    /// Titles looked up so far in the matching run, if one runs.
+    pub matched: u32,
+    /// Titles that run has to look up; 0 when none runs.
+    pub to_match: u32,
 }
 
 /// A QR code: `width` × `width` modules, row by row, `true` for dark. See
@@ -1429,6 +1506,133 @@ impl ShareHandoff {
     }
 }
 
+/// A phone remote listening; see `pstr_core::remote`. [`Self::stop`] it when
+/// the remote is turned off or the app leaves the screen.
+#[derive(uniffi::Object)]
+pub struct PhoneRemote {
+    remote: Arc<pstr_core::remote::Remote>,
+    runtime: Arc<tokio::runtime::Runtime>,
+}
+
+/// A key on the phone remote.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum RemoteKey {
+    Up,
+    Down,
+    Left,
+    Right,
+    Ok,
+    Back,
+    Home,
+    Menu,
+}
+
+/// What a phone asked for. See `pstr_core::remote::Command`.
+#[derive(Debug, Clone, PartialEq, uniffi::Enum)]
+pub enum RemoteCommand {
+    Key { key: RemoteKey },
+    PlayPause,
+    SeekBy { seconds: f64 },
+    SeekTo { seconds: f64 },
+    NextEpisode,
+    Audio { id: i64 },
+    Subtitle { id: i64 },
+    Search { text: String },
+}
+
+/// One track as the phone lists it.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct RemoteTrackRecord {
+    pub id: i64,
+    pub label: String,
+    pub selected: bool,
+}
+
+/// What is playing, for the phone. See `pstr_core::remote::State`.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct RemoteStateRecord {
+    pub title: Option<String>,
+    pub subtitle: Option<String>,
+    pub paused: bool,
+    pub position: f64,
+    pub duration: Option<f64>,
+    pub audio: Vec<RemoteTrackRecord>,
+    pub subtitles: Vec<RemoteTrackRecord>,
+    pub has_next: bool,
+}
+
+#[uniffi::export]
+impl PhoneRemote {
+    /// The address the code carries, for showing as text beside it.
+    pub fn url(&self) -> String {
+        self.remote.url().to_owned()
+    }
+
+    pub fn qr(&self) -> Result<QrRecord, BridgeError> {
+        let qr = self.remote.qr().map_err(BridgeError::from_display)?;
+        Ok(QrRecord {
+            width: u32::try_from(qr.width).map_err(BridgeError::from_display)?,
+            dark: qr.dark,
+        })
+    }
+
+    /// What is playing now; the phone shows it at its next poll.
+    pub fn set_state(&self, state: RemoteStateRecord) {
+        let track = |track: RemoteTrackRecord| pstr_core::remote::Track {
+            id: track.id,
+            label: track.label,
+            selected: track.selected,
+        };
+        self.remote.set_state(pstr_core::remote::State {
+            title: state.title,
+            subtitle: state.subtitle,
+            paused: state.paused,
+            position: state.position,
+            duration: state.duration,
+            audio: state.audio.into_iter().map(track).collect(),
+            subtitles: state.subtitles.into_iter().map(track).collect(),
+            has_next: state.has_next,
+        });
+    }
+
+    /// The next thing a phone asks for, or `None` once stopped.
+    pub async fn next_command(self: Arc<Self>) -> Option<RemoteCommand> {
+        use pstr_core::remote::{Command, Key};
+        let remote = Arc::clone(&self.remote);
+        let command = spawned(&self.runtime, async move { remote.next().await })
+            .await
+            .ok()
+            .flatten()?;
+        Some(match command {
+            Command::Key { key } => RemoteCommand::Key {
+                key: match key {
+                    Key::Up => RemoteKey::Up,
+                    Key::Down => RemoteKey::Down,
+                    Key::Left => RemoteKey::Left,
+                    Key::Right => RemoteKey::Right,
+                    Key::Ok => RemoteKey::Ok,
+                    Key::Back => RemoteKey::Back,
+                    Key::Home => RemoteKey::Home,
+                    Key::Menu => RemoteKey::Menu,
+                },
+            },
+            Command::PlayPause => RemoteCommand::PlayPause,
+            Command::SeekBy { seconds } => RemoteCommand::SeekBy { seconds },
+            Command::SeekTo { seconds } => RemoteCommand::SeekTo { seconds },
+            Command::NextEpisode => RemoteCommand::NextEpisode,
+            Command::Audio { id } => RemoteCommand::Audio { id },
+            Command::Subtitle { id } => RemoteCommand::Subtitle { id },
+            Command::Search { text } => RemoteCommand::Search { text },
+        })
+    }
+
+    /// Stop listening; every phone is shut out. Not `close`: that is
+    /// `AutoCloseable`'s in Kotlin.
+    pub fn stop(&self) {
+        self.remote.close();
+    }
+}
+
 /// A link a phone sent. See `pstr_core::handoff::Offer`.
 #[derive(uniffi::Object)]
 pub struct HandoffOffer {
@@ -1468,6 +1672,34 @@ const OFFLINE_DOWNLOAD_CONCURRENCY: usize = 2;
 /// Shares crawled at once by one `crawl`; see `AndroidEngine::crawl_inner`.
 const CRAWL_CONCURRENCY: usize = 3;
 
+/// The nice value of the crawl runtime's threads; see [`crawl_runtime`].
+#[cfg(target_os = "android")]
+const CRAWL_NICE: libc::c_int = 10;
+
+/// The runtime crawls run on, apart from the one that streams.
+///
+/// A crawl is mostly key unlocks, pure CPU that spreads over every core. On
+/// a weak TV box that starved the player: audio underran while a crawl ran
+/// beside a video. Its threads, and the blocking threads its unlocks run on,
+/// run at a lower priority, so the decoder and the stream come first and the
+/// crawl gets the cores only while they are idle. The streaming runtime
+/// keeps the default priority.
+fn crawl_runtime() -> std::io::Result<tokio::runtime::Runtime> {
+    tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .thread_name("pstr-crawl")
+        .on_thread_start(|| {
+            // SAFETY: plain libc call. On Linux, `PRIO_PROCESS` with `who`
+            // 0 sets the nice value of the calling thread only.
+            #[cfg(target_os = "android")]
+            unsafe {
+                libc::setpriority(libc::PRIO_PROCESS, 0, CRAWL_NICE);
+            }
+        })
+        .enable_all()
+        .build()
+}
+
 /// How often a download waiting for a slot asks whether it was cancelled.
 const DOWNLOAD_WAIT_POLL: std::time::Duration = std::time::Duration::from_millis(500);
 
@@ -1502,12 +1734,16 @@ impl AndroidEngine {
             .build()
             .map(Arc::new)
             .map_err(BridgeError::from_display)?;
+        let crawl_runtime = crawl_runtime()
+            .map(Arc::new)
+            .map_err(BridgeError::from_display)?;
         let thumbnail_store = dirs.thumbnail_store();
         #[cfg(feature = "axion")]
         let axion = axion::Slot::open(&dirs, Arc::clone(&secret_store));
 
         Ok(Arc::new(Self {
             runtime,
+            crawl_runtime,
             dirs,
             store,
             secrets: secret_store,
@@ -1523,6 +1759,7 @@ impl AndroidEngine {
             thumbnail_store,
             cache_budget: AtomicU64::new(DiskCacheConfig::DEFAULT_BUDGET_BYTES),
             download_permits: Arc::new(tokio::sync::Semaphore::new(OFFLINE_DOWNLOAD_CONCURRENCY)),
+            progress: Arc::default(),
             accounts,
             account: Mutex::new(account),
             pending_sign_in: Mutex::new(None),
@@ -1823,7 +2060,7 @@ impl AndroidEngine {
     /// file new, and "312 new episodes" is not news. A share that fails is
     /// skipped, so one revoked link does not hide another's episodes.
     pub async fn crawl_for_news(self: Arc<Self>) -> Result<Vec<NewEpisodesRecord>, BridgeError> {
-        let runtime = Arc::clone(&self.runtime);
+        let runtime = Arc::clone(&self.crawl_runtime);
         spawned(&runtime, async move {
             let crawls = self
                 .catalog
@@ -1968,6 +2205,18 @@ impl AndroidEngine {
             pstr_core::handoff::Handoff::start(host).map_err(BridgeError::from_display)?;
         Ok(Arc::new(ShareHandoff {
             handoff: Arc::new(handoff),
+            runtime: Arc::clone(&self.runtime),
+        }))
+    }
+
+    /// Turn the phone remote on: listen on `host`, this device's address on
+    /// its home network. See `pstr_core::remote`.
+    pub fn start_phone_remote(&self, host: String) -> Result<Arc<PhoneRemote>, BridgeError> {
+        let host: std::net::IpAddr = host.parse().map_err(BridgeError::from_display)?;
+        let _runtime = self.runtime.enter();
+        let remote = pstr_core::remote::Remote::start(host).map_err(BridgeError::from_display)?;
+        Ok(Arc::new(PhoneRemote {
+            remote: Arc::new(remote),
             runtime: Arc::clone(&self.runtime),
         }))
     }
@@ -2289,6 +2538,19 @@ impl AndroidEngine {
             .map_err(BridgeError::from_display)
     }
 
+    /// How far the crawls and the matching run have got. Cheap: the app
+    /// polls it while its banner is up.
+    pub fn work_progress(&self) -> WorkProgressRecord {
+        let progress = self.progress.lock();
+        let (matched, to_match) = progress.matching.unwrap_or((0, 0));
+        WorkProgressRecord {
+            crawling: u32::try_from(progress.crawls.len()).unwrap_or(u32::MAX),
+            found: progress.crawls.values().sum(),
+            matched,
+            to_match,
+        }
+    }
+
     pub async fn match_titles(self: Arc<Self>, force: bool) -> Result<MatchSummary, BridgeError> {
         let runtime = Arc::clone(&self.runtime);
         spawned(
@@ -2560,6 +2822,34 @@ impl AndroidEngine {
         let stored = pstr_core::prefs::load(&self.dirs).unwrap_or_default();
         let prefs = playback_prefs(prefs, stored).sanitized();
         pstr_core::prefs::save(&self.dirs, &prefs).map_err(BridgeError::from_display)
+    }
+
+    /// How subtitles look, from the store the desktop client shares.
+    pub fn subtitle_style(&self) -> Result<SubtitleStyleRecord, BridgeError> {
+        pstr_core::prefs::load(&self.dirs)
+            .map_err(BridgeError::from_display)
+            .map(|prefs| subtitle_style_record(&prefs.subtitle_style))
+    }
+
+    pub fn set_subtitle_style(&self, style: SubtitleStyleRecord) -> Result<(), BridgeError> {
+        let mut prefs = pstr_core::prefs::load(&self.dirs).unwrap_or_default();
+        prefs.subtitle_style = subtitle_style(style, prefs.subtitle_style);
+        let prefs = prefs.sanitized();
+        pstr_core::prefs::save(&self.dirs, &prefs).map_err(BridgeError::from_display)
+    }
+
+    /// The mpv options that draw the stored style, in the order to set them:
+    /// the same list the desktop's player sets. If `sub-border-style` is
+    /// refused, what follows it is to be skipped.
+    pub fn subtitle_options(&self) -> Result<Vec<MpvOptionRecord>, BridgeError> {
+        let prefs = pstr_core::prefs::load(&self.dirs).map_err(BridgeError::from_display)?;
+        Ok(pstr_core::prefs::subtitle_options(&prefs.subtitle_style)
+            .into_iter()
+            .map(|(name, value)| MpvOptionRecord {
+                name: name.to_owned(),
+                value,
+            })
+            .collect())
     }
 
     pub fn appearance(&self) -> Result<AppearanceRecord, BridgeError> {
@@ -2985,7 +3275,7 @@ impl AndroidEngine {
     }
 
     pub async fn crawl(self: Arc<Self>, share_id: Option<String>) -> Result<(), BridgeError> {
-        let runtime = Arc::clone(&self.runtime);
+        let runtime = Arc::clone(&self.crawl_runtime);
         spawned(&runtime, async move { self.crawl_inner(share_id).await })
             .await
             .map_err(BridgeError::from_display)?
@@ -3070,6 +3360,9 @@ impl AndroidEngine {
 
         let permits = Arc::new(tokio::sync::Semaphore::new(LOOKUP_CONCURRENCY));
         let mut lookups = tokio::task::JoinSet::new();
+        let total = u32::try_from(pending.len()).unwrap_or(u32::MAX);
+        self.progress.lock().matching = Some((0, total));
+        let _counted = MatchingEntry(Arc::clone(&self.progress));
         for work in pending {
             let service = Arc::clone(&service);
             let permits = Arc::clone(&permits);
@@ -3081,6 +3374,9 @@ impl AndroidEngine {
 
         let mut summary = MatchSummary::default();
         while let Some(joined) = lookups.join_next().await {
+            if let Some((done, _)) = &mut self.progress.lock().matching {
+                *done += 1;
+            }
             match joined.map_err(BridgeError::from_display)? {
                 Some(Ok(outcome)) => {
                     if let Some(record) = &outcome.record {
@@ -3553,8 +3849,21 @@ impl AndroidEngine {
         // Only new and changed files are opened in full; see
         // `SharedLibrary::crawl_known`.
         let known = self.catalog.lock().known_files(&id).unwrap_or_default();
+        // Counted for the banner while it runs, and gone when it ends however
+        // it ends.
+        self.progress.lock().crawls.insert(id.clone(), 0);
+        let _counted = ProgressEntry {
+            progress: Arc::clone(&self.progress),
+            share_id: id.clone(),
+        };
+        let progress = Arc::clone(&self.progress);
+        let report = |found: usize| {
+            if let Some(count) = progress.lock().crawls.get_mut(&id) {
+                *count = found as u64;
+            }
+        };
         let crawled = tokio::select! {
-            crawled = library.reauthenticating(&id, || library.crawl_known(&id, &known, |_| {})) => crawled,
+            crawled = library.reauthenticating(&id, || library.crawl_known(&id, &known, &report)) => crawled,
             _ = stop.changed() => return Ok(()),
         };
         let nodes = match crawled {
@@ -4332,6 +4641,45 @@ fn playback_prefs_record(prefs: PlaybackPrefs) -> PlaybackPrefsRecord {
     }
 }
 
+fn colour_bits(colour: pstr_core::prefs::Colour) -> u32 {
+    u32::from_be_bytes(colour.to_array())
+}
+
+fn subtitle_style_record(style: &pstr_core::prefs::SubtitleStyle) -> SubtitleStyleRecord {
+    SubtitleStyleRecord {
+        scale: style.scale,
+        bold: style.bold,
+        italic: style.italic,
+        colour: colour_bits(style.colour),
+        boxed: style.backdrop == pstr_core::prefs::SubtitleBackdrop::Box,
+        box_colour: colour_bits(style.box_colour),
+        position: style.position,
+        restyle_styled: style.restyle_styled,
+    }
+}
+
+fn subtitle_style(
+    record: SubtitleStyleRecord,
+    stored: pstr_core::prefs::SubtitleStyle,
+) -> pstr_core::prefs::SubtitleStyle {
+    use pstr_core::prefs::{Colour, SubtitleBackdrop};
+    pstr_core::prefs::SubtitleStyle {
+        scale: record.scale,
+        bold: record.bold,
+        italic: record.italic,
+        colour: Colour::from(record.colour.to_be_bytes()),
+        backdrop: if record.boxed {
+            SubtitleBackdrop::Box
+        } else {
+            SubtitleBackdrop::Outline
+        },
+        box_colour: Colour::from(record.box_colour.to_be_bytes()),
+        position: record.position,
+        restyle_styled: record.restyle_styled,
+        ..stored
+    }
+}
+
 fn playback_prefs(record: PlaybackPrefsRecord, stored: PlaybackPrefs) -> PlaybackPrefs {
     PlaybackPrefs {
         volume: record.volume,
@@ -4622,6 +4970,29 @@ mod tests {
         assert_eq!(super::picture_mood(vec![teal; 9]), Some(teal));
         assert_eq!(super::picture_mood(vec![teal, 0x00ff_ffff]), Some(teal));
         assert_eq!(super::picture_mood(vec![0x00ff_ffff]), None);
+    }
+
+    #[test]
+    fn a_subtitle_style_from_android_keeps_what_it_cannot_set() {
+        use pstr_core::prefs::{Colour, SubtitleBackdrop, SubtitleStyle};
+        let stored = SubtitleStyle {
+            font: Some("Noto Sans".into()),
+            outline_size: 3.0,
+            ..SubtitleStyle::default()
+        };
+        let record = super::SubtitleStyleRecord {
+            scale: 1.5,
+            colour: 0xFFFF_00FF,
+            boxed: true,
+            position: 90.0,
+            ..super::subtitle_style_record(&stored)
+        };
+        let style = super::subtitle_style(record.clone(), stored);
+        assert_eq!(style.colour, Colour::rgba(0xFF, 0xFF, 0x00, 0xFF));
+        assert_eq!(style.backdrop, SubtitleBackdrop::Box);
+        assert_eq!(style.font.as_deref(), Some("Noto Sans"));
+        assert_eq!(style.outline_size, 3.0);
+        assert_eq!(super::subtitle_style_record(&style), record);
     }
 
     #[test]

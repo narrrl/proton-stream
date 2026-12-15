@@ -49,6 +49,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Settings
@@ -60,6 +61,9 @@ import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffo
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffoldDefaults
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -71,6 +75,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -463,6 +471,7 @@ fun ProtonStreamApp(
             ActivityBanner(
                 state.activity,
                 onStop = model::stopCrawl.takeIf { state.crawling },
+                progress = state.activityProgress,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(bottom = body.calculateBottomPadding() + 8.dp),
@@ -543,33 +552,91 @@ private fun MiniTransport(
 /**
  * What the app is busy with, for as long as it is: a spinner and one line.
  * Not dismissible and not timed — it goes when the work does.
+ *
+ * A slim strip, the width of its line rather than of the window, so it covers
+ * as little of the page as it can. [compact] is the television's: a pill for a
+ * top corner, out of the way of the rows and the player's controls.
  */
 @Composable
-internal fun ActivityBanner(activity: String?, onStop: (() -> Unit)?, modifier: Modifier = Modifier) {
+internal fun ActivityBanner(
+    activity: String?,
+    onStop: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+    compact: Boolean = false,
+    progress: Float? = null,
+) {
     AnimatedVisibility(
         visible = activity != null,
         modifier = modifier,
-        enter = fadeIn() + slideInVertically { it },
-        exit = fadeOut() + slideOutVertically { it },
+        enter = fadeIn() + if (compact) slideInVertically { -it } else slideInVertically { it },
+        exit = fadeOut() + if (compact) slideOutVertically { -it } else slideOutVertically { it },
     ) {
         // Held through the exit, so the line does not blank before it fades.
         var shown by remember { mutableStateOf(activity.orEmpty()) }
         if (activity != null) shown = activity
+        val colors = MaterialTheme.colorScheme
         Row(
             Modifier
                 .padding(horizontal = 12.dp)
-                .fillMaxWidth()
-                .background(MaterialTheme.colorScheme.surfaceContainerHighest, MaterialTheme.shapes.small)
-                .padding(horizontal = 16.dp, vertical = 12.dp)
+                .widthIn(max = if (compact) 420.dp else 560.dp)
+                .shadow(6.dp, CircleShape)
+                .background(colors.surfaceContainerHigh.copy(alpha = 0.94f), CircleShape)
+                .padding(start = 14.dp, end = if (onStop != null) 4.dp else 16.dp, top = 4.dp, bottom = 4.dp)
+                .heightIn(min = 36.dp)
                 .semantics { liveRegion = LiveRegionMode.Polite },
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-            Text(shown, style = MaterialTheme.typography.bodyMedium, maxLines = 2, modifier = Modifier.weight(1f))
+            if (progress != null) {
+                CircularProgressIndicator(
+                    progress = { progress.coerceIn(0f, 1f) },
+                    modifier = Modifier.size(14.dp),
+                    strokeWidth = 2.dp,
+                    color = colors.primary,
+                    trackColor = colors.primary.copy(alpha = 0.25f),
+                )
+            } else if (compact) {
+                SteppedSyncIcon(colors.primary)
+            } else {
+                CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = colors.primary)
+            }
+            Text(
+                shown,
+                style = MaterialTheme.typography.labelLarge,
+                color = colors.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
             // A crawl of a large share can take minutes, and is the viewer's
             // to call off; what it has read so far stays.
             onStop?.let { QuietButton(onClick = it) { Text("Stop") } }
         }
     }
+}
+
+/**
+ * A sync icon that turns in steps of 30°, a few times a second.
+ *
+ * On a TV's GPU a spinner redraws the banner every frame for as long as a
+ * crawl runs, CPU the crawl wants. Eight redraws a second still read as
+ * busy, at a fraction of the cost. The rotation is read in the draw phase,
+ * so a step redraws the icon and recomposes nothing.
+ */
+@Composable
+private fun SteppedSyncIcon(tint: Color) {
+    var step by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(125)
+            step = (step + 1) % 12
+        }
+    }
+    Icon(
+        Icons.Default.Sync,
+        contentDescription = null,
+        // The arrows turn the other way round from the clock, like the glyph.
+        modifier = Modifier.size(16.dp).graphicsLayer { rotationZ = -30f * step },
+        tint = tint,
+    )
 }

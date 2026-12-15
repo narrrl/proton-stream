@@ -15,7 +15,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -215,7 +214,7 @@ internal fun SharesScreen(
         AlertDialog(
             onDismissRequest = { renaming = null },
             title = { Text("Rename ${share.name}") },
-            text = { OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true) },
+            text = { RemoteTextField(name, { name = it }, label = { Text("Name") }, singleLine = true) },
             confirmButton = {
                 AccentButton(enabled = name.isNotBlank(), onClick = {
                     renaming = null
@@ -386,7 +385,7 @@ private fun RepairShareDialog(
                         "restores access without losing the library or anything downloaded.",
                     style = MaterialTheme.typography.bodySmall,
                 )
-                OutlinedTextField(
+                RemoteTextField(
                     url,
                     { url = it },
                     label = { Text("Public share URL") },
@@ -394,7 +393,7 @@ private fun RepairShareDialog(
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                 )
-                OutlinedTextField(
+                RemoteTextField(
                     password,
                     { password = it },
                     label = { Text("Custom password (optional)") },
@@ -438,7 +437,7 @@ private fun AddShareDialog(
         title = { Text("Add Proton Drive share") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
+                RemoteTextField(
                     url,
                     { url = it },
                     label = { Text("Share link") },
@@ -457,14 +456,14 @@ private fun AddShareDialog(
                         }
                     },
                 )
-                OutlinedTextField(
+                RemoteTextField(
                     name,
                     { name = it },
                     label = { Text("Name (optional)") },
                     supportingText = { Text("Defaults to the shared folder's name") },
                     singleLine = true,
                 )
-                OutlinedTextField(
+                RemoteTextField(
                     password,
                     { password = it },
                     label = { Text("Custom password (optional)") },
