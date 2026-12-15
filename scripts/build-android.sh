@@ -6,7 +6,7 @@ repo_root="$(cd -- "$script_dir/.." && pwd)"
 android_dir="$repo_root/android"
 
 usage() {
-  echo "usage: $0 {debug|axion|check|release|signed|all}"
+  echo "usage: $0 {debug|axion|check|release|signed|axion-signed|all}"
   echo
   echo "  check  ktlint, Android lint, host unit tests and screenshot comparison —"
   echo "         no device needed. Re-record changed screens with"
@@ -14,7 +14,9 @@ usage() {
   echo "         On-device coverage is scripts/android-acceptance.sh."
   echo "  axion  the Axion Stream flavour, debug and release (see README)."
   echo
-  echo "  signed also builds the Axion Stream release APK, signed with the same key."
+  echo "  axion-signed  the Axion Stream release APK alone, signed with the same key;"
+  echo "         narrrl/axion-stream releases it."
+  echo
   echo "  Every other mode builds the Proton Stream flavour, the one that ships."
 }
 
@@ -25,7 +27,7 @@ case "${1:-}" in
   # screenshots compared against src/test/screenshots instead of skipped.
   check) tasks=(ktlintCheck lintProtonDebug verifyRoborazziProtonDebug) ;;
   release) tasks=(assembleProtonRelease bundleProtonRelease) ;;
-  signed)
+  signed|axion-signed)
     required=(
       ANDROID_RELEASE_STORE_FILE
       ANDROID_RELEASE_STORE_PASSWORD
@@ -38,9 +40,11 @@ case "${1:-}" in
         exit 2
       fi
     done
-    # The Axion APK rides along for the GitHub release; Play gets only the
-    # Proton bundle.
-    tasks=(assembleProtonRelease bundleProtonRelease assembleAxionRelease)
+    if [[ $1 == axion-signed ]]; then
+      tasks=(assembleAxionRelease)
+    else
+      tasks=(assembleProtonRelease bundleProtonRelease)
+    fi
     ;;
   # Both flavours: the Proton one that ships, checked and released, and an
   # Axion debug build, so neither can break the other unseen.
