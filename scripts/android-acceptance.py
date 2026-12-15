@@ -793,9 +793,9 @@ def main() -> int:
         serial = serials[0]
 
     device = Device(serial, args.timeout)
-    if device.api_level < 31:
+    if device.api_level < 30:
         print(
-            f"the app targets Android 12 (API 31) and newer; this device is API {device.api_level}",
+            f"the app requires Android 11 (API 30) or newer; this device is API {device.api_level}",
             file=sys.stderr,
         )
         return 2

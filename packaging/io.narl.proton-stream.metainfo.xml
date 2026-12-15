@@ -101,6 +101,20 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="2.9.0" date="2026-12-15">
+      <description>
+        <p>Better on Android TV, styled subtitles, and a phone remote.</p>
+        <ul>
+          <li>Android TV: fixes green video on older TVs, and a Video decoder setting to choose Auto, Hardware, Hardware (copy) or Software.</li>
+          <li>Android TV: styled subtitles keep their fonts, colours and positions, and AV1 videos the TV cannot decode play in software instead of staying black.</li>
+          <li>A subtitle style setting: size, font, colours, outline or box, and position.</li>
+          <li>Use a phone as a remote and keyboard for the TV.</li>
+          <li>Scanning a share is several times faster on weak devices, and no longer makes the audio stutter while a video plays.</li>
+          <li>Android 11 is supported, for older Android TVs.</li>
+          <li>The Arch packages build with libcrypto-awslc installed.</li>
+        </ul>
+      </description>
+    </release>
     <release version="2.8.1" date="2026-12-09">
       <description>
         <p>Axion Stream looks like Axion.</p>

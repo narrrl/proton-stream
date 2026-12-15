@@ -55,7 +55,7 @@ the share links people send you, on Linux, Windows, Android, Android TV and iOS.
 - **Resume on any device.** Sign in, and your place in every episode, your shares and your
   settings sync through your own Drive.
 - **Downloads** of an episode, a season or a show, to play offline.
-- **Android 12+ and Android TV** with Material 3, background audio and new-episode
+- **Android 11+ and Android TV** with Material 3, background audio and new-episode
   notifications; **iOS 17+** as a SwiftUI port for SideStore and AltStore.
 - **Themes:** the Proton suite's dark and light palettes, four Catppuccin flavours and Persona 5,
   each with ten accents.

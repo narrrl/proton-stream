@@ -59,22 +59,37 @@ ensure_lua_source() {
     return
   fi
 
-  local lua_url="https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/lua5.2/5.2.4-3build2/lua5.2_5.2.4.orig.tar.gz"
-  local lua_sha256="86fb7e23cbbddfcd92684e5f8017ff41c9112251d1656dbece415a97fad171c0"
+  # Each source with the checksum of its own archive: Ubuntu's orig tarball
+  # first, then lua.org's release, whose bytes differ but whose tree is the
+  # same 5.2.4. Either host can be down for a while.
+  local -a lua_sources=(
+    "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/lua5.2/5.2.4-3build2/lua5.2_5.2.4.orig.tar.gz 86fb7e23cbbddfcd92684e5f8017ff41c9112251d1656dbece415a97fad171c0"
+    "https://www.lua.org/ftp/lua-5.2.4.tar.gz b9e2e4aad6789b3b63a056d442f7b39f0ecfca3ae0f1fc0ae4e9614401b69f4b"
+  )
   local lua_archive
   local lua_staging
+  local lua_source lua_url lua_sha256 lua_fetched=""
   lua_archive="$(mktemp)"
   lua_staging="$(mktemp -d)"
-  if ! curl --fail --location --retry 3 --output "$lua_archive" "$lua_url"; then
+  for lua_source in "${lua_sources[@]}"; do
+    read -r lua_url lua_sha256 <<<"$lua_source"
+    if ! curl --fail --location --retry 3 --output "$lua_archive" "$lua_url"; then
+      echo "warning: could not download Lua 5.2.4 from $lua_url" >&2
+      continue
+    fi
+    if ! printf '%s  %s\n' "$lua_sha256" "$lua_archive" | sha256sum --check --status; then
+      rm -f -- "$lua_archive"
+      rm -rf -- "$lua_staging"
+      echo "error: Lua 5.2.4 source checksum mismatch from $lua_url" >&2
+      exit 1
+    fi
+    lua_fetched=1
+    break
+  done
+  if [[ -z "$lua_fetched" ]]; then
     rm -f -- "$lua_archive"
     rm -rf -- "$lua_staging"
     echo "error: failed to download the pinned Lua 5.2.4 source" >&2
-    exit 1
-  fi
-  if ! printf '%s  %s\n' "$lua_sha256" "$lua_archive" | sha256sum --check --status; then
-    rm -f -- "$lua_archive"
-    rm -rf -- "$lua_staging"
-    echo "error: Lua 5.2.4 source checksum mismatch" >&2
     exit 1
   fi
   mkdir -p "$source_dir/buildscripts/deps"
