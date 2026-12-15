@@ -90,15 +90,14 @@ Every [release](https://github.com/narrrl/proton-stream/releases/latest) has:
 | Android, Android TV | `proton-stream-<version>-android.apk` |
 | iOS, iPadOS | `proton-stream-<version>-ios.ipa`, for SideStore or AltStore |
 
-The `axion-stream-*` files next to them (a Linux tarball, a Windows portable `.zip` and an Android
-APK) are [Axion Stream](#the-axion-build), the separate build for self-hosted Axion servers. Axion
-is not affiliated with Proton.
+[Axion Stream](#the-axion-build), the separate build for self-hosted Axion servers, is released
+from [narrrl/axion-stream](https://github.com/narrrl/axion-stream). Axion is not affiliated with
+Proton.
 
 ```bash
 sudo apt install ./proton-stream_*_amd64.deb     # Debian, Ubuntu
 sudo dnf install ./proton-stream-*.x86_64.rpm    # Fedora
 paru -S proton-stream-bin                        # Arch, from the AUR
-paru -S axion-stream-bin                         # Arch, Axion Stream from the AUR
 ```
 
 Then open **Proton Stream**, paste a share link on the **Shares** page (or press **Ctrl+V**), and
@@ -109,14 +108,10 @@ the library fills in. [Getting started](docs/GETTING_STARTED.md) walks through i
 
 [Obtainium](https://github.com/ImranR98/Obtainium) installs the APK from this repository's
 releases and updates it when a new one is published. In Obtainium, choose **Add App**, enter
-`https://github.com/narrrl/proton-stream`, and set **Filter APKs by regular expression**:
-
-| App | Filter |
-| --- | --- |
-| Proton Stream | `^proton-stream-[0-9.]+-android\.apk$` |
-| Axion Stream ([Axion build](#the-axion-build)) | `^axion-stream-[0-9.]+-android\.apk$` |
-
-The two apps have different IDs and can be installed side by side.
+`https://github.com/narrrl/proton-stream`, and set **Filter APKs by regular expression** to
+`^proton-stream-[0-9.]+-android\.apk$`. For Axion Stream, enter
+`https://github.com/narrrl/axion-stream` instead; the two apps have different IDs and can be
+installed side by side.
 
 ## Documentation
 
@@ -204,7 +199,10 @@ asked who it is before any password is typed and pinned on first use. The two ac
 mix: each one's folders open only through it, each syncs its own watch history, settings and
 shares through its own Drive, and a share of one never appears in the other's profile. On Arch
 Linux, `axion-stream-bin` on the AUR installs it from the release tarball, with a desktop entry;
-its command-line tool is also called `pstr`, so it replaces the `proton-stream` packages. The server
+its command-line tool is also called `pstr`, so it replaces the `proton-stream` packages. Its
+packages (a Linux tarball, a Windows portable `.zip`, an Android APK and the AUR package) are
+released from [narrrl/axion-stream](https://github.com/narrrl/axion-stream), which builds each
+Proton Stream release with the `axion` feature. The server
 side is documented in the Axion server's repository:
 [What is whose](https://github.com/narrrl/axion/blob/main/docs/AXION.md).
 

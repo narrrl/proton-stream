@@ -346,16 +346,13 @@ jobs:
           key: ${{ steps.target.outputs.cache-primary-key }}
 
       # The APKs bundle a GPL libmpv, so its corresponding source ships next to
-      # them. The AAB is for Play only and stays out of the GitHub release. The
-      # Axion Stream APK is the `axion` flavour, for self-hosted Axion servers.
+      # them. The AAB is for Play only and stays out of the GitHub release.
       - name: Stage release files
         run: |
           version="$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n1)"
           mkdir -p dist/android
           cp android/app/build/outputs/apk/proton/release/app-proton-release.apk \
             "dist/android/proton-stream-$version-android.apk"
-          cp android/app/build/outputs/apk/axion/release/app-axion-release.apk \
-            "dist/android/axion-stream-$version-android.apk"
           cp android/app/build/generated/mpv/mpv-android-source-*.tar.gz dist/android/
 
       - uses: actions/upload-artifact@v7
