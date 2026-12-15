@@ -1,7 +1,7 @@
 # Android Development
 
 The Android client lives in `android/`; its Rust boundary is
-`crates/pstr-android`. It targets Android 12 (API 31) and newer on
+`crates/pstr-android`. It supports Android 11 (API 30) and newer on
 `arm64-v8a` phones and tablets, `armeabi-v7a` for the many Android TVs that run a
 32-bit userspace, and `x86_64` emulators. Compose owns navigation and
 screens, while UniFFI exposes the existing catalog, share, streaming, watch-state,
@@ -137,7 +137,7 @@ workflow tests both the default derivation and the override path.
 
 ## Local Run and Verification
 
-Start an API 31+ emulator or attach a device, then run:
+Start an API 30+ emulator or attach a device, then run:
 
 ```bash
 bash scripts/build-android.sh debug

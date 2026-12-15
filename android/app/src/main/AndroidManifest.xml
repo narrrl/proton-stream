@@ -19,6 +19,7 @@
     <application
         android:name=".ProtonStreamApplication"
         android:allowBackup="false"
+        android:fullBackupContent="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:enableOnBackInvokedCallback="true"
         tools:targetApi="33"

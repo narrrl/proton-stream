@@ -156,5 +156,5 @@ When a share gains episodes of a show, the app sends a notification.
 
 ## Requirements
 
-- **Android 12** or newer, on an arm64 or x86_64 device. 32-bit devices are not supported.
+- **Android 11** or newer, on an arm64, 32-bit ARM (armeabi-v7a) or x86_64 device.
 - **iOS 17** or newer, on iPhone or iPad.

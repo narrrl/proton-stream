@@ -313,8 +313,7 @@ class PlaybackService : Service() {
      * episode, and opening its stream is a network round trip. Retiring inside
      * that gap leaves the app with no foreground state at all, so the
      * `startForeground` on the far side is a background start — which API 31+
-     * refuses with `ForegroundServiceStartNotAllowedException`, and this app's
-     * minSdk is 31.
+     * refuses with `ForegroundServiceStartNotAllowedException`.
      */
     private fun scheduleRetire() {
         if (retire?.isActive == true) return

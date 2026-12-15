@@ -4,5 +4,6 @@ Better on Android TV, styled subtitles, and a phone remote.
 - On a TV, styled subtitles keep their fonts, colours and positions, and plain ones take your subtitle style.
 - AV1 videos that a TV cannot decode play in software instead of staying black.
 - Use your phone as a remote and keyboard for the TV.
-- Scanning a share is several times faster on weak devices.
+- Faster share scans on weak devices.
+- Runs on Android 11, for older TVs.
 - The seek bar no longer traps the remote's focus.

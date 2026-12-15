@@ -110,6 +110,7 @@
           <li>A subtitle style setting: size, font, colours, outline or box, and position.</li>
           <li>Use a phone as a remote and keyboard for the TV.</li>
           <li>Scanning a share is several times faster on weak devices, and no longer makes the audio stutter while a video plays.</li>
+          <li>Android 11 is supported again, for older Android TVs.</li>
           <li>The Arch packages build with libcrypto-awslc installed.</li>
         </ul>
       </description>

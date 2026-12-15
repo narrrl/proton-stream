@@ -10,6 +10,7 @@ plugins {
 }
 
 val repositoryRoot = rootProject.projectDir.parentFile
+val androidMinSdk = 30
 
 /** The product flavours, each with its own Rust build; see `productFlavors`. */
 val brands = listOf("proton", "axion")
@@ -61,7 +62,7 @@ android {
 
     defaultConfig {
         applicationId = "io.narl.protonstream"
-        minSdk = 31
+        minSdk = androidMinSdk
         targetSdk = 36
         versionCode = releaseVersionCode
         versionName = releaseVersionName
@@ -284,13 +285,14 @@ val rustTasks = brands.associateWith { brand ->
                 "--target", "arm64-v8a",
                 "--target", "armeabi-v7a",
                 "--target", "x86_64",
-                "--platform", "31",
+                "--platform", androidMinSdk.toString(),
                 "--output-dir", out.absolutePath,
                 "build", "--release", "-p", "pstr-android", "--lib",
             ) + rustFeatures(brand),
         )
         val targetDir = if (brand == "proton") "target/android" else "target/android-$brand"
         environment("CARGO_TARGET_DIR", repositoryRoot.resolve(targetDir).absolutePath)
+        inputs.property("androidMinSdk", androidMinSdk)
         inputs.files(rustSources)
         outputs.dir(out)
     }
