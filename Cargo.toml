@@ -9,6 +9,9 @@ members = [
     "crates/pstr-cli",
     "crates/pstr-android",
 ]
+# Patched copies of crates.io crates, applied by .cargo/config.toml; see
+# vendor/README.md.
+exclude = ["vendor"]
 
 [workspace.package]
 version = "2.8.1"
@@ -29,7 +32,7 @@ opt-level = 2
 
 [workspace.dependencies]
 proton-sdk = { version = "0.15.1" }
-proton-drive-rs = { version = "0.15.1" }
+proton-drive-rs = { version = "0.15.4" }
 # Axion, the self-hosted server, and its own API (`/axion/v1`). Only in a
 # build with the `axion` feature; the Proton build does not link it.
 axion-client = { version = "0.1.2" }

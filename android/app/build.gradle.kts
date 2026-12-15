@@ -225,7 +225,16 @@ val buildLibmpvAndroid by tasks.registering(Exec::class) {
     // rebuilt libmpv from source on every run.
 }
 
-val rustSources = fileTree(repositoryRoot.resolve("crates")) { include("**/*.rs", "**/Cargo.toml") }
+// Everything cargo reads: the crates, and the workspace manifest, lockfile,
+// cargo config and patched crates, so a dependency bump or patch rebuilds too.
+val rustSources =
+    fileTree(repositoryRoot.resolve("crates")) { include("**/*.rs", "**/Cargo.toml") } +
+        fileTree(repositoryRoot.resolve("vendor")) { include("**/*.rs", "**/Cargo.toml") } +
+        files(
+            repositoryRoot.resolve("Cargo.toml"),
+            repositoryRoot.resolve("Cargo.lock"),
+            repositoryRoot.resolve(".cargo/config.toml"),
+        )
 
 /** Per flavour: the host library for binding generation, the bindings, and every ABI. */
 class RustTasks(val bindings: TaskProvider<Exec>, val android: TaskProvider<Exec>)
