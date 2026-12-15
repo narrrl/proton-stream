@@ -1,0 +1,8 @@
+Better on Android TV, styled subtitles, and a phone remote.
+
+- Fixes green video on older TVs, plus a Video decoder setting.
+- On a TV, styled subtitles keep their fonts, colours and positions, and plain ones take your subtitle style.
+- AV1 videos that a TV cannot decode play in software instead of staying black.
+- Use your phone as a remote and keyboard for the TV.
+- Scanning a share is several times faster on weak devices.
+- The seek bar no longer traps the remote's focus.
