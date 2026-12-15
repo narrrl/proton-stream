@@ -98,7 +98,6 @@ import io.narl.protonstream.remote.PhoneRemoteTarget
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.graphics.Shadow
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -1106,12 +1105,12 @@ private fun DirectSubtitle(text: String, style: SubtitleStyleRecord?, modifier: 
     val boxed = style?.boxed ?: false
     val box = style?.boxColour?.let(::rgbaColor) ?: Color.Black.copy(alpha = 0.7f)
     val fromBottom = (100.0 - (style?.position ?: 100.0)).coerceIn(0.0, 100.0) / 100.0
-    val height = LocalConfiguration.current.screenHeightDp
+    val height = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
     val base = MaterialTheme.typography.headlineSmall
     Text(
         text = text,
         modifier = modifier
-            .padding(start = 48.dp, end = 48.dp, bottom = 32.dp + (height * fromBottom).dp)
+            .padding(start = 48.dp, end = 48.dp, bottom = 32.dp + height * fromBottom.toFloat())
             .then(if (boxed) Modifier.background(box, RoundedCornerShape(4.dp)) else Modifier)
             .padding(horizontal = 10.dp, vertical = 4.dp),
         color = colour,
