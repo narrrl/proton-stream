@@ -2,6 +2,7 @@ package io.narl.protonstream.settings
 
 import android.content.Context
 import androidx.core.content.edit
+import io.narl.protonstream.ui.isTelevision
 
 /**
  * The settings that are Android's alone.
@@ -12,24 +13,33 @@ import androidx.core.content.edit
  */
 class SettingsStore(context: Context) {
     private val preferences = context.getSharedPreferences(NAME, Context.MODE_PRIVATE)
+    private val television = isTelevision(context.resources.configuration)
 
     var wifiOnly: Boolean
         get() = preferences.getBoolean(KEY_WIFI_ONLY, true)
         set(value) { preferences.edit().putBoolean(KEY_WIFI_ONLY, value).apply() }
 
+    /**
+     * Whether playback goes on with the app in the background. Never on a
+     * television: leaving the app there with the Home key means watching
+     * something else, and an episode that keeps playing under it is in the way.
+     */
     var backgroundAudio: Boolean
-        get() = preferences.getBoolean(KEY_BACKGROUND_AUDIO, true)
+        get() = !television && preferences.getBoolean(KEY_BACKGROUND_AUDIO, true)
         set(value) { preferences.edit().putBoolean(KEY_BACKGROUND_AUDIO, value).apply() }
 
     /**
-     * Whether mpv may decode in hardware. Off is the way out for a device whose
-     * MediaCodec decoder shows green or torn frames; it costs battery, so it is
-     * on unless the viewer turns it off. Read at each load, so a change applies
-     * from the next file.
+     * How mpv decodes video. Another choice than [VideoDecoder.Auto] is the
+     * way out for a device whose MediaCodec decoder shows green or torn
+     * frames. Read at each load, so a change applies from the next file.
+     *
+     * Before the choice there was an on/off switch for hardware decoding: off
+     * still reads as [VideoDecoder.Software].
      */
-    var hardwareDecoding: Boolean
-        get() = preferences.getBoolean(KEY_HARDWARE_DECODING, true)
-        set(value) { preferences.edit().putBoolean(KEY_HARDWARE_DECODING, value).apply() }
+    var videoDecoder: VideoDecoder
+        get() = preferences.getString(KEY_VIDEO_DECODER, null)?.let(VideoDecoder::parse)
+            ?: if (preferences.getBoolean(KEY_HARDWARE_DECODING, true)) VideoDecoder.Auto else VideoDecoder.Software
+        set(value) { preferences.edit().putString(KEY_VIDEO_DECODER, value.name).remove(KEY_HARDWARE_DECODING).apply() }
 
     /** The streaming cache's budget, in GiB. See [CACHE_BUDGET_CHOICES]. */
     var cacheBudgetGib: Int
@@ -88,6 +98,7 @@ class SettingsStore(context: Context) {
         private const val KEY_BACKGROUND_AUDIO = "background_audio"
         private const val KEY_WATCH_NEXT = "watch_next"
         private const val KEY_HARDWARE_DECODING = "hardware_decoding"
+        private const val KEY_VIDEO_DECODER = "video_decoder"
         private const val KEY_CACHE_BUDGET_GIB = "cache_budget_gib"
         private const val KEY_LIBRARY_SORT = "library_sort"
         private const val KEY_LIBRARY_GROUPED = "library_grouped"

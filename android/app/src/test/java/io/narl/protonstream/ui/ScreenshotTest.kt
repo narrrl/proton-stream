@@ -107,7 +107,7 @@ class ScreenshotTest {
     @Test
     @Config(qualifiers = RobolectricDeviceQualifiers.Television1080p)
     fun `the television's home`() = capture("tv-home") {
-        TvTheme { TvHome(MATCHED, TV_ACTIONS, { LazyListState() }, LazyListState(), null, {}) }
+        TvTheme { TvHome(MATCHED, TV_ACTIONS, { LazyListState() }, LazyListState(), { null }, {}) }
     }
 
     @Test

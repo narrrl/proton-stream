@@ -60,7 +60,8 @@ your Drive**. See [Account and sync](ACCOUNT_AND_SYNC.md).
 - **Skip opening** and **Skip ending** work as on the desktop, AniSkip included: see
   [The player](USER_GUIDE.md#the-player).
 - Sound keeps playing with the screen off or the app in the background, with controls on the lock
-  screen. Turn off **Background audio** in Settings to stop that.
+  screen. Turn off **Background audio** in Settings to stop that. On a TV, playback always stops
+  when you leave the app.
 
 Picture-in-Picture is not available on either platform.
 

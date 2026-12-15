@@ -16,6 +16,7 @@ import androidx.tv.material3.darkColorScheme
 import androidx.tv.material3.lightColorScheme
 import androidx.compose.material3.ColorScheme as PhoneColorScheme
 import androidx.compose.material3.MaterialTheme as PhoneTheme
+import androidx.compose.material3.LocalContentColor as PhoneContentColor
 
 /**
  * The television's theme: the app's own palette and accent, handed to
@@ -33,10 +34,16 @@ internal fun TvTheme(content: @Composable () -> Unit) {
     // its default is the platform font, and the television would otherwise be
     // the one screen of the app, and of the suite, not set in it.
     val typography = remember { tvType() }
-    // tv-material's text is black unless something says otherwise; its own
-    // surfaces do, but a page drawn straight on the background has none.
+    // Text is black unless something says otherwise; a surface does, but a
+    // page drawn straight on the background has none. Both libraries keep a
+    // content colour of their own, and the settings and the activity banner
+    // are the phone's Material, so each is set here.
     MaterialTheme(colorScheme = scheme, typography = typography) {
-        CompositionLocalProvider(LocalContentColor provides scheme.onBackground, content = content)
+        CompositionLocalProvider(
+            LocalContentColor provides scheme.onBackground,
+            PhoneContentColor provides phone.onBackground,
+            content = content,
+        )
     }
 }
 

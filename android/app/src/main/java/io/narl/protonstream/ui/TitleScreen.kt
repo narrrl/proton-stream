@@ -45,7 +45,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -1072,7 +1071,7 @@ internal fun ChangeMatchDialog(
         text = {
             Column {
                 Text("Search the configured metadata providers. Nothing is stored until you choose an entry.")
-                OutlinedTextField(term, { term = it }, Modifier.fillMaxWidth().padding(vertical = 8.dp), singleLine = true)
+                RemoteTextField(term, { term = it }, Modifier.fillMaxWidth().padding(vertical = 8.dp), singleLine = true)
                 AccentButton(enabled = term.isNotBlank() && !searching, onClick = {
                     searching = true
                     scope.launch {

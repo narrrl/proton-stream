@@ -63,13 +63,25 @@ The command line cannot show one. Sign in once in the app.
 
 ### Green blocks, a black picture or torn frames
 
-Turn off **Hardware decoding** in Settings. It applies from the next file.
+On the desktop, turn off **Hardware decoding** in Settings. It applies from the next file.
+
+On Android, pick another **Video decoder** in Settings. It applies from the next video.
+
+- **Auto** decodes in hardware. From Android 12 on it hands the frames to the GPU without a copy;
+  on Android 11 it copies them, because some Android 11 TV boxes show zero-copy frames green.
+- **Hardware** is the zero-copy path on any Android version.
+- **Hardware (copy)** keeps the hardware decoder and copies each frame.
+- **Software** does not use the hardware decoder at all.
+
+On a TV the player shows which decoder the file got under the title, for example
+`video: hevc 1920x1080 yuv420p10, decoder mediacodec-copy`. Include that line in a report.
 
 ### Video plays in slow motion on a TV box or an older phone
 
 The device cannot decode the file fast enough. The player now drops frames to keep the picture
 in step with the sound, so it plays at full speed with some stutter rather than slowly. If it
-stays poor, try **Hardware decoding** the other way round in Settings: on a weak box, software
+stays poor, try **Hardware decoding** the other way round in Settings (on Android, another **Video
+decoder**): on a weak box, software
 decoding of a 1080p H.264 file can be faster than copying every hardware-decoded frame back. A
 4K or 10-bit HEVC file may be more than such a box can play either way; a lower-resolution
 copy of the file will play.

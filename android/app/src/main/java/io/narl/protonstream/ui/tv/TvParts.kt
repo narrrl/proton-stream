@@ -6,6 +6,17 @@ import io.narl.protonstream.ui.theme.CORNER_SHEET
 import io.narl.protonstream.ui.theme.CORNER_TIGHT
 import io.narl.protonstream.ui.theme.CORNER
 import io.narl.protonstream.ui.theme.LocalBrand
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.zIndex
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -99,6 +110,42 @@ internal fun focusBorder(shape: Shape = CARD_SHAPE) = Border(
 )
 
 /**
+ * Grow a focused card and ring it, the ring scaled with the card.
+ *
+ * tv-material draws a card's own focus border at the card's resting size, so
+ * the artwork, scaled up, stood past its outline. Here one layer scales both:
+ * the ring sits a few points outside the artwork whatever the scale.
+ */
+@Composable
+private fun Modifier.cardFocus(focused: Boolean): Modifier {
+    val scale by animateFloatAsState(if (focused) FOCUSED_SCALE else 1f, label = "card focus")
+    val ring = MaterialTheme.colorScheme.border
+    return this
+        .zIndex(if (focused) 1f else 0f)
+        .graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+        }
+        .drawWithContent {
+            drawContent()
+            if (focused) {
+                val width = RING_WIDTH.toPx()
+                val out = RING_GAP.toPx() + width / 2
+                drawRoundRect(
+                    color = ring,
+                    topLeft = Offset(-out, -out),
+                    size = Size(size.width + 2 * out, size.height + 2 * out),
+                    cornerRadius = CornerRadius(CORNER.dp.toPx() + out),
+                    style = Stroke(width),
+                )
+            }
+        }
+}
+
+private val RING_WIDTH = 3.dp
+private val RING_GAP = 2.dp
+
+/**
  * One title as a poster, its name under it.
  *
  * [onFocus] tells the page which title is in front, which the backdrop follows.
@@ -113,6 +160,7 @@ internal fun PosterCard(
     onFocus: (TitleRecord) -> Unit = {},
     badge: String? = null,
 ) {
+    var focused by remember { mutableStateOf(false) }
     Column(modifier.width(POSTER_WIDTH)) {
         Card(
             onClick = onClick,
@@ -120,12 +168,16 @@ internal fun PosterCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(2f / 3f)
+                .cardFocus(focused)
                 .returnsFocus(title.key)
                 .onMenuKey(onMenu)
-                .onFocusChanged { if (it.isFocused) onFocus(title) },
+                .onFocusChanged {
+                    focused = it.isFocused
+                    if (it.isFocused) onFocus(title)
+                },
             shape = CardDefaults.shape(CARD_SHAPE),
-            scale = CardDefaults.scale(focusedScale = FOCUSED_SCALE),
-            border = CardDefaults.border(focusedBorder = focusBorder()),
+            scale = CardDefaults.scale(focusedScale = 1f),
+            border = CardDefaults.border(focusedBorder = Border.None),
         ) {
             Box(Modifier.fillMaxSize()) {
                 RemoteArtwork(
@@ -162,6 +214,7 @@ internal fun EpisodeCard(
     modifier: Modifier = Modifier,
     onFocus: (TitleRecord) -> Unit = {},
 ) {
+    var focused by remember { mutableStateOf(false) }
     Column(modifier.width(WIDE_WIDTH)) {
         Card(
             onClick = onClick,
@@ -169,11 +222,15 @@ internal fun EpisodeCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(16f / 9f)
+                .cardFocus(focused)
                 .onMenuKey(onMenu)
-                .onFocusChanged { if (it.isFocused) onFocus(title) },
+                .onFocusChanged {
+                    focused = it.isFocused
+                    if (it.isFocused) onFocus(title)
+                },
             shape = CardDefaults.shape(CARD_SHAPE),
-            scale = CardDefaults.scale(focusedScale = FOCUSED_SCALE),
-            border = CardDefaults.border(focusedBorder = focusBorder()),
+            scale = CardDefaults.scale(focusedScale = 1f),
+            border = CardDefaults.border(focusedBorder = Border.None),
         ) {
             Box(Modifier.fillMaxSize()) {
                 RemoteArtwork(

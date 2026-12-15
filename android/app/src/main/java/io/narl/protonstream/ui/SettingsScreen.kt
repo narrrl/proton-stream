@@ -14,6 +14,7 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -41,7 +42,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -53,6 +53,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -64,6 +72,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.compose.ui.unit.dp
 import io.narl.protonstream.settings.SettingsStore
+import io.narl.protonstream.settings.VideoDecoder
 import io.narl.protonstream.sync.NewEpisodesWorker
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -107,6 +116,9 @@ internal fun SettingsScreen(
     onNamesChanged: () -> Unit = {},
     /** A television's: Continue watching on its home screen, on or off. Null hides the switch. */
     onWatchNextChanged: ((Boolean) -> Unit)? = null,
+    /** A television's: open the phone remote's code. Null hides the row. */
+    onPhoneRemote: (() -> Unit)? = null,
+    phoneRemoteOn: Boolean = false,
 ) {
     val context = LocalContext.current
     val settings = remember { SettingsStore(context) }
@@ -114,7 +126,7 @@ internal fun SettingsScreen(
     var backgroundAudio by remember { mutableStateOf(settings.backgroundAudio) }
     var newEpisodes by remember { mutableStateOf(settings.newEpisodeNotifications) }
     var watchNext by remember { mutableStateOf(settings.watchNext) }
-    var hardwareDecoding by remember { mutableStateOf(settings.hardwareDecoding) }
+    var videoDecoder by remember { mutableStateOf(settings.videoDecoder) }
     var cacheBudgetGib by remember { mutableStateOf(settings.cacheBudgetGib) }
     // Playback preferences are the shared store's, not this app's: they are the
     // same file the desktop client reads, so a language chosen on one is the
@@ -139,205 +151,256 @@ internal fun SettingsScreen(
     // One row per area on the first page, each opening its own page: grouped
     // on one page, the storage controls sat a long scroll below playback, and
     // every setting added made the rest harder to find.
-    var page by rememberSaveable { mutableStateOf(initialPage) }
-    BackHandler(enabled = page != null) { page = null }
+    //
+    // A television shows the areas beside the open one instead, the way its
+    // own settings do: a list of pages to move down and a page to move right
+    // into, rather than a page to open and a Back to leave it.
+    val television = isTelevision()
+    var page by rememberSaveable { mutableStateOf(initialPage ?: SettingsPage.Playback.takeIf { television }) }
+    BackHandler(enabled = page != null && !television) { page = null }
+    val pick: (SettingsPage) -> Unit = { page = it }
     val back: @Composable () -> Unit = {
         IconButton(onClick = { page = null }) {
             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to settings")
         }
     }
-    when (page) {
-        null -> TabPage("Settings", padding) { body ->
-            Column(Modifier.fillMaxSize().padding(body).verticalScroll(rememberScrollState())) {
-                SettingsPage.entries.forEach { entry ->
-                    ListItem(
-                        headlineContent = { Text(entry.title) },
-                        supportingContent = {
-                            Text(
-                                when (entry) {
-                                    SettingsPage.Playback -> "Autoplay, languages and decoding"
-                                    SettingsPage.Storage -> "${formatBytes(state.storage.cacheBytes)} cached · " +
-                                        "${state.storage.offlineCount} offline"
-                                    SettingsPage.Appearance -> "Palette, accent and gradient"
-                                    SettingsPage.Metadata -> if (state.metadataSettings.enabled) {
-                                        "On · ${state.metadataSettings.provider.displayName()}"
-                                    } else {
-                                        "Off"
-                                    }
-                                    SettingsPage.About -> "Version $version · licences"
-                                },
-                            )
-                        },
-                        leadingContent = { Icon(entry.icon, contentDescription = null) },
-                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                        modifier = Modifier.clickable { page = entry },
-                    )
-                }
-            }
-        }
-        SettingsPage.Playback -> SettingsSubPage(SettingsPage.Playback, padding, back) {
-            prefs?.let { current ->
-                SettingSwitch(
-                    "Autoplay next episode",
-                    "Starts the next episode when the credits begin",
-                    current.autoplayNext,
-                ) { on -> update { it.copy(autoplayNext = on) } }
-                // Off is the safer default: a mis-named chapter then costs a tap on
-                // Skip rather than a scene.
-                SettingSwitch(
-                    "Skip openings and endings",
-                    "Uses the release's chapters; off shows a Skip button instead",
-                    current.autoSkip,
-                ) { on -> update { it.copy(autoSkip = on) } }
-                SettingSwitch("Subtitles", "Shown by default where a file has them", current.subtitles) { on ->
-                    update { it.copy(subtitles = on) }
-                }
-                // Preferences, not filters: a file with nothing in the language
-                // plays its own default track. A show that has been given its
-                // own choice keeps it.
-                LanguageSetting("Audio language", current.audioLanguage) { tag ->
-                    update { it.copy(audioLanguage = tag) }
-                }
-                LanguageSetting("Subtitle language", current.subtitleLanguage) { tag ->
-                    update { it.copy(subtitleLanguage = tag) }
-                }
-            }
-            SettingSwitch(
-                "Hardware decoding",
-                "Turn off if video shows green or torn frames",
-                hardwareDecoding,
-            ) {
-                hardwareDecoding = it
-                settings.hardwareDecoding = it
-            }
-            SettingSwitch(
-                "Background audio",
-                "Keeps playing with the app closed, from the notification",
-                backgroundAudio,
-            ) {
-                backgroundAudio = it
-                settings.backgroundAudio = it
-            }
-            SettingSwitch(
-                "New episode notifications",
-                "Looks at your shares every few hours and says when a show gains episodes",
-                newEpisodes,
-            ) {
-                newEpisodes = it
-                settings.newEpisodeNotifications = it
-                NewEpisodesWorker.schedule(context)
-            }
-            onWatchNextChanged?.let { changed ->
-                SettingSwitch(
-                    "Continue watching on the home screen",
-                    "Shows what you are watching in the TV's Watch Next row",
-                    watchNext,
-                ) {
-                    watchNext = it
-                    changed(it)
-                }
-            }
-        }
-        SettingsPage.Storage -> SettingsSubPage(SettingsPage.Storage, padding, back) {
-            SettingSwitch("Download on Wi-Fi only", "Mobile data is never used for downloads", wifiOnly) {
-                wifiOnly = it
-                settings.wifiOnly = it
-                // Constraints are baked in at enqueue time, so a queue that already
-                // exists keeps the policy it was queued under until it is re-issued.
-                DownloadCoordinator.applyNetworkPolicy(context)
-            }
-            Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                Text("Streaming cache")
-                Text(
-                    "${formatBytes(state.storage.cacheBytes)} of $cacheBudgetGib GiB used",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                AccentProgress(
-                    progress = {
-                        (state.storage.cacheBytes.toDouble() / SettingsStore.gibToBytes(cacheBudgetGib).toDouble())
-                            .toFloat().coerceIn(0f, 1f)
-                    },
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                )
-                // What has been watched is kept up to this much, so going back over
-                // a scene costs no download. A lower choice frees the difference at
-                // once. Wrapping, so five chips survive a narrow phone at a large
-                // font scale.
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SettingsStore.CACHE_BUDGET_CHOICES.forEach { gib ->
-                        FilterChip(
-                            selected = gib == cacheBudgetGib,
-                            onClick = {
-                                cacheBudgetGib = gib
-                                settings.cacheBudgetGib = gib
-                                scope.launch(Dispatchers.IO) {
-                                    runCatching {
-                                        NativeRuntime.engine().setStreamCacheBudget(SettingsStore.gibToBytes(gib))
-                                    }
-                                }
+    // Not inside a page: a rail rebuilt with every page it opened lost the
+    // focus it held, which fell to the app's own drawer.
+    val pages: @Composable () -> Unit = {
+        when (page) {
+            null -> TabPage("Settings", padding) { body ->
+                Column(Modifier.fillMaxSize().padding(body).verticalScroll(rememberScrollState())) {
+                    SettingsPage.entries.forEach { entry ->
+                        ListItem(
+                            headlineContent = { Text(entry.title) },
+                            supportingContent = {
+                                Text(
+                                    when (entry) {
+                                        SettingsPage.Playback -> "Autoplay, languages and decoding"
+                                        SettingsPage.Storage -> "${formatBytes(state.storage.cacheBytes)} cached · " +
+                                            "${state.storage.offlineCount} offline"
+                                        SettingsPage.Subtitles -> "Size, colour and background"
+                                        SettingsPage.Appearance -> "Palette, accent and gradient"
+                                        SettingsPage.Metadata -> if (state.metadataSettings.enabled) {
+                                            "On · ${state.metadataSettings.provider.displayName()}"
+                                        } else {
+                                            "Off"
+                                        }
+                                        SettingsPage.About -> "Version $version · licences"
+                                    },
+                                )
                             },
-                            label = { Text("$gib GiB") },
+                            leadingContent = { Icon(entry.icon, contentDescription = null) },
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                            modifier = Modifier.clickable { page = entry },
                         )
                     }
                 }
             }
-            // The cache is rebuildable, so it goes without asking. Offline episodes
-            // are a choice the viewer made, so that one asks.
-            SettingAction("Clear streaming cache", "Frees ${formatBytes(state.storage.cacheBytes)}", onClick = onClearCache)
-            SettingAction(
-                "Delete all offline episodes",
-                "${state.storage.offlineCount} " + (if (state.storage.offlineCount == 1uL) "episode" else "episodes") +
-                    " · ${formatBytes(state.storage.offlineBytes)}" +
-                    (
-                        state.storage.partialBytes.takeIf { it > 0uL }
-                            ?.let { " · ${formatBytes(it)} unfinished" }
-                            .orEmpty()
-                        ),
-                enabled = state.storage.offlineCount > 0uL || state.storage.partialBytes > 0uL,
-                onClick = { confirmDelete = true },
-            )
-        }
-        SettingsPage.Appearance -> SettingsSubPage(SettingsPage.Appearance, padding, back) {
-            Column(Modifier.padding(horizontal = 16.dp)) { AppearancePicker(onNamesChanged) }
-        }
-        SettingsPage.Metadata -> SettingsSubPage(SettingsPage.Metadata, padding, back) {
-            SettingAction(
-                "Metadata enrichment",
-                if (state.metadataSettings.enabled) {
-                    "On · ${state.metadataSettings.provider.displayName()} · sends title names to it"
-                } else {
-                    "Off, the privacy default"
-                },
-                onClick = { showMetadata = true },
-            )
-            // Every title looked up again, matched ones included: the way out of a
-            // library the provider answered wrong, which otherwise stays wrong for
-            // as long as the match is remembered.
-            SettingAction(
-                "Match everything again",
-                "Looks every title up again, hand-picked matches excepted",
-                enabled = state.metadataSettings.enabled && !state.refreshing,
-                onClick = onMatchAgain,
-            )
-        }
-        SettingsPage.About -> SettingsSubPage(SettingsPage.About, padding, back) {
-            ListItem(
-                leadingContent = { BrandMark(56.dp) },
-                headlineContent = { Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge) },
-                supportingContent = { Text("Version $version") },
-                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-            )
-            SettingAction("The suite", "Proton Drive for Linux and Proton Gallery wear the same colours") {
-                uriHandler.openUri("https://proton-stream.narl.io")
+            SettingsPage.Playback -> SettingsSubPage(SettingsPage.Playback, padding, back) {
+                onPhoneRemote?.let { open ->
+                    SettingAction(
+                        "Phone remote",
+                        if (phoneRemoteOn) "On · show the code again or turn it off" else "Control the TV from any phone's browser",
+                        onClick = open,
+                    )
+                }
+                prefs?.let { current ->
+                    SettingSwitch(
+                        "Autoplay next episode",
+                        "Starts the next episode when the credits begin",
+                        current.autoplayNext,
+                    ) { on -> update { it.copy(autoplayNext = on) } }
+                    // Off is the safer default: a mis-named chapter then costs a tap on
+                    // Skip rather than a scene.
+                    SettingSwitch(
+                        "Skip openings and endings",
+                        "Uses the release's chapters; off shows a Skip button instead",
+                        current.autoSkip,
+                    ) { on -> update { it.copy(autoSkip = on) } }
+                    SettingSwitch("Subtitles", "Shown by default where a file has them", current.subtitles) { on ->
+                        update { it.copy(subtitles = on) }
+                    }
+                    // Preferences, not filters: a file with nothing in the language
+                    // plays its own default track. A show that has been given its
+                    // own choice keeps it.
+                    LanguageSetting("Audio language", current.audioLanguage) { tag ->
+                        update { it.copy(audioLanguage = tag) }
+                    }
+                    LanguageSetting("Subtitle language", current.subtitleLanguage) { tag ->
+                        update { it.copy(subtitleLanguage = tag) }
+                    }
+                }
+                // A choice rather than a switch: a box whose zero-copy frames come
+                // out green may decode fine on the copy path, which keeps the
+                // hardware decoder, and software is the last way out.
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                    Text("Video decoder")
+                    Text(
+                        "Try another if video shows green or torn frames. Applies from the next video.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    FlowRow(
+                        Modifier.padding(top = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        VideoDecoder.entries.forEach { choice ->
+                            FilterChip(
+                                selected = choice == videoDecoder,
+                                onClick = {
+                                    videoDecoder = choice
+                                    settings.videoDecoder = choice
+                                },
+                                label = { Text(choice.label) },
+                            )
+                        }
+                    }
+                }
+                // Not on a television, where playback always stops with the app
+                // (`SettingsStore.backgroundAudio`).
+                if (!isTelevision()) {
+                    SettingSwitch(
+                        "Background audio",
+                        "Keeps playing with the app closed, from the notification",
+                        backgroundAudio,
+                    ) {
+                        backgroundAudio = it
+                        settings.backgroundAudio = it
+                    }
+                }
+                SettingSwitch(
+                    "New episode notifications",
+                    "Looks at your shares every few hours and says when a show gains episodes",
+                    newEpisodes,
+                ) {
+                    newEpisodes = it
+                    settings.newEpisodeNotifications = it
+                    NewEpisodesWorker.schedule(context)
+                }
+                onWatchNextChanged?.let { changed ->
+                    SettingSwitch(
+                        "Continue watching on the home screen",
+                        "Shows what you are watching in the TV's Watch Next row",
+                        watchNext,
+                    ) {
+                        watchNext = it
+                        changed(it)
+                    }
+                }
             }
-            SettingAction("Licence", "GPL-3.0-or-later. Comes with absolutely no warranty.") {
-                legalDocument = LegalDocument("GNU GPL v3", "licenses/GPL-3.0.txt")
+            SettingsPage.Storage -> SettingsSubPage(SettingsPage.Storage, padding, back) {
+                SettingSwitch("Download on Wi-Fi only", "Mobile data is never used for downloads", wifiOnly) {
+                    wifiOnly = it
+                    settings.wifiOnly = it
+                    // Constraints are baked in at enqueue time, so a queue that already
+                    // exists keeps the policy it was queued under until it is re-issued.
+                    DownloadCoordinator.applyNetworkPolicy(context)
+                }
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                    Text("Streaming cache")
+                    Text(
+                        "${formatBytes(state.storage.cacheBytes)} of $cacheBudgetGib GiB used",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    AccentProgress(
+                        progress = {
+                            (state.storage.cacheBytes.toDouble() / SettingsStore.gibToBytes(cacheBudgetGib).toDouble())
+                                .toFloat().coerceIn(0f, 1f)
+                        },
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                    )
+                    // What has been watched is kept up to this much, so going back over
+                    // a scene costs no download. A lower choice frees the difference at
+                    // once. Wrapping, so five chips survive a narrow phone at a large
+                    // font scale.
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SettingsStore.CACHE_BUDGET_CHOICES.forEach { gib ->
+                            FilterChip(
+                                selected = gib == cacheBudgetGib,
+                                onClick = {
+                                    cacheBudgetGib = gib
+                                    settings.cacheBudgetGib = gib
+                                    scope.launch(Dispatchers.IO) {
+                                        runCatching {
+                                            NativeRuntime.engine().setStreamCacheBudget(SettingsStore.gibToBytes(gib))
+                                        }
+                                    }
+                                },
+                                label = { Text("$gib GiB") },
+                            )
+                        }
+                    }
+                }
+                // The cache is rebuildable, so it goes without asking. Offline episodes
+                // are a choice the viewer made, so that one asks.
+                SettingAction("Clear streaming cache", "Frees ${formatBytes(state.storage.cacheBytes)}", onClick = onClearCache)
+                SettingAction(
+                    "Delete all offline episodes",
+                    "${state.storage.offlineCount} " + (if (state.storage.offlineCount == 1uL) "episode" else "episodes") +
+                        " · ${formatBytes(state.storage.offlineBytes)}" +
+                        (
+                            state.storage.partialBytes.takeIf { it > 0uL }
+                                ?.let { " · ${formatBytes(it)} unfinished" }
+                                .orEmpty()
+                            ),
+                    enabled = state.storage.offlineCount > 0uL || state.storage.partialBytes > 0uL,
+                    onClick = { confirmDelete = true },
+                )
             }
-            SettingAction("Third-party notices", "libmpv, Inter and the other components bundled") {
-                legalDocument = LegalDocument("Third-party notices", "licenses/THIRD_PARTY_NOTICES.md")
+            SettingsPage.Subtitles -> SettingsSubPage(SettingsPage.Subtitles, padding, back) {
+                Column(Modifier.padding(horizontal = 16.dp)) { SubtitleStylePicker() }
+            }
+            SettingsPage.Appearance -> SettingsSubPage(SettingsPage.Appearance, padding, back) {
+                Column(Modifier.padding(horizontal = 16.dp)) { AppearancePicker(onNamesChanged) }
+            }
+            SettingsPage.Metadata -> SettingsSubPage(SettingsPage.Metadata, padding, back) {
+                SettingAction(
+                    "Metadata enrichment",
+                    if (state.metadataSettings.enabled) {
+                        "On · ${state.metadataSettings.provider.displayName()} · sends title names to it"
+                    } else {
+                        "Off, the privacy default"
+                    },
+                    onClick = { showMetadata = true },
+                )
+                // Every title looked up again, matched ones included: the way out of a
+                // library the provider answered wrong, which otherwise stays wrong for
+                // as long as the match is remembered.
+                SettingAction(
+                    "Match everything again",
+                    "Looks every title up again, hand-picked matches excepted",
+                    enabled = state.metadataSettings.enabled && !state.refreshing,
+                    onClick = onMatchAgain,
+                )
+            }
+            SettingsPage.About -> SettingsSubPage(SettingsPage.About, padding, back) {
+                ListItem(
+                    leadingContent = { BrandMark(56.dp) },
+                    headlineContent = { Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge) },
+                    supportingContent = { Text("Version $version") },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                )
+                SettingAction("The suite", "Proton Drive for Linux and Proton Gallery wear the same colours") {
+                    uriHandler.openUri("https://proton-stream.narl.io")
+                }
+                SettingAction("Licence", "GPL-3.0-or-later. Comes with absolutely no warranty.") {
+                    legalDocument = LegalDocument("GNU GPL v3", "licenses/GPL-3.0.txt")
+                }
+                SettingAction("Third-party notices", "libmpv, Inter and the other components bundled") {
+                    legalDocument = LegalDocument("Third-party notices", "licenses/THIRD_PARTY_NOTICES.md")
+                }
             }
         }
+    }
+    if (television) {
+        Row(Modifier.fillMaxSize().padding(padding)) {
+            SettingsRail(page ?: SettingsPage.Playback, pick)
+            Box(Modifier.weight(1f).fillMaxHeight()) { pages() }
+        }
+    } else {
+        pages()
     }
     if (confirmDelete) {
         AlertDialog(
@@ -372,6 +435,7 @@ internal fun SettingsScreen(
 internal enum class SettingsPage(val title: String, val icon: ImageVector) {
     Playback("Playback", Icons.Default.PlayCircle),
     Storage("Downloads and storage", Icons.Default.Storage),
+    Subtitles("Subtitles", Icons.Default.Subtitles),
     Appearance("Appearance", Icons.Default.Palette),
     Metadata("Metadata", Icons.AutoMirrored.Filled.ManageSearch),
     About("About", Icons.Default.Info),
@@ -385,10 +449,64 @@ private fun SettingsSubPage(
     back: @Composable () -> Unit,
     rows: @Composable ColumnScope.() -> Unit,
 ) {
+    if (isTelevision()) {
+        // The rail beside it is the screen's; this is the page alone.
+        Column(
+            Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(start = 24.dp, end = 16.dp, top = 16.dp),
+        ) {
+            Text(page.title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(bottom = 8.dp))
+            rows()
+            Spacer(Modifier.height(24.dp))
+        }
+        return
+    }
     TabPage(page.title, padding, navigationIcon = back) { body ->
         Column(Modifier.fillMaxSize().padding(body).verticalScroll(rememberScrollState())) {
             rows()
             Spacer(Modifier.height(24.dp))
+        }
+    }
+}
+
+/**
+ * A television's list of settings pages, beside the open one. Moving onto an
+ * entry opens its page; Right moves into it.
+ *
+ * Left from anywhere on the page comes back to the open page's own entry.
+ * Without that, the focus search took the entry level with wherever the
+ * focus was — Left from the accent row landed on Metadata, and opened it.
+ */
+@Composable
+private fun SettingsRail(open: SettingsPage, pick: (SettingsPage) -> Unit) {
+    val entries = remember { SettingsPage.entries.associateWith { FocusRequester() } }
+    Column(
+        Modifier
+            .width(300.dp)
+            .fillMaxHeight()
+            .padding(vertical = 16.dp)
+            .focusProperties { onEnter = { entries.getValue(open).requestFocus() } }
+            .focusGroup()
+            .selectableGroup(),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        SettingsPage.entries.forEach { entry ->
+            val chosen = entry == open
+            ListItem(
+                headlineContent = { Text(entry.title) },
+                leadingContent = { Icon(entry.icon, contentDescription = null) },
+                colors = ListItemDefaults.colors(
+                    containerColor = if (chosen) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+                ),
+                modifier = Modifier
+                    .focusRequester(entries.getValue(entry))
+                    .clip(MaterialTheme.shapes.medium)
+                    .focusHighlight(MaterialTheme.shapes.medium)
+                    .onFocusChanged { if (it.isFocused) pick(entry) }
+                    .selectable(selected = chosen, role = Role.Tab, onClick = { pick(entry) }),
+            )
         }
     }
 }
@@ -479,9 +597,9 @@ private fun MetadataSettingsDialog(
                     style = MaterialTheme.typography.bodySmall,
                 )
                 if (provider == MetadataProvider.TMDB) {
-                    OutlinedTextField(language, { language = it }, label = { Text("Language") }, singleLine = true)
+                    RemoteTextField(language, { language = it }, label = { Text("Language") }, singleLine = true)
                 }
-                OutlinedTextField(
+                RemoteTextField(
                     apiKey,
                     { apiKey = it },
                     label = {

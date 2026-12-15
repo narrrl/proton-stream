@@ -4854,8 +4854,6 @@ checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
 [[package]]
 name = "pgp"
 version = "0.21.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ae70f4d9325a391db30d115d6191a7bb67cec856aa0bba131290f0c4e09a532a"
 dependencies = [
  "aead 0.5.2",
  "aes 0.8.4",
@@ -5253,9 +5251,9 @@ dependencies = [
 
 [[package]]
 name = "proton-drive-rs"
-version = "0.15.1"
+version = "0.15.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9c7699e73081b3ff79d7e5aa6a895f5fd446c11316d997f01400692185b76d0c"
+checksum = "9a942f6d26df6d288d7dd0686ad51dd407fd30c75e5095cc277cf57d89d815e8"
 dependencies = [
  "async-trait",
  "base64 0.23.0",
@@ -5313,9 +5311,9 @@ dependencies = [
 
 [[package]]
 name = "proton-sdk"
-version = "0.15.1"
+version = "0.15.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b7f41503e934d19a6771ac80fdb93ba20ed44e1ca83d101ab5abf03e156eabed"
+checksum = "b2d07eee69e22ab02643c2ea38ff0f01ad7537794a55e7f71b1d706c2169e02f"
 dependencies = [
  "aes-gcm 0.11.0",
  "async-trait",
@@ -5352,6 +5350,7 @@ dependencies = [
  "android_logger",
  "futures",
  "jni 0.21.1",
+ "libc",
  "log",
  "parking_lot",
  "pstr-core",
@@ -6306,9 +6305,8 @@ dependencies = [
 [[package]]
 name = "sha2"
 version = "0.10.9"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a7507d819769d01a365ab707794a4084392c824f54a7a6a7862f8c3d0892b283"
 dependencies = [
+ "aws-lc-sys",
  "cfg-if",
  "cpufeatures 0.2.17",
  "digest 0.10.7",
@@ -6317,9 +6315,8 @@ dependencies = [
 [[package]]
 name = "sha2"
 version = "0.11.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "446ba717509524cb3f22f17ecc096f10f4822d76ab5c0b9822c5f9c284e825f4"
 dependencies = [
+ "aws-lc-sys",
  "cfg-if",
  "cpufeatures 0.3.0",
  "digest 0.11.3",

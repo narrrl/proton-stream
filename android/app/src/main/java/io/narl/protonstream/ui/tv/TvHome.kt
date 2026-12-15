@@ -3,6 +3,8 @@ package io.narl.protonstream.ui.tv
 import io.narl.protonstream.ui.copperStar
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -76,6 +78,10 @@ internal class HomeActions(
  * The top follows the focus, so moving along a row shows each title's picture
  * and synopsis without opening it. It waits a moment first: a row run through
  * at the remote's repeat rate would otherwise load every backdrop on the way.
+ *
+ * [heroKey] is read only by the top ([TvHero]), so a key press that moves the
+ * focus redraws the top and not every row: on a slow box, recomposing the
+ * whole page per press is what made moving along a row lag.
  */
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
@@ -84,7 +90,7 @@ internal fun TvHome(
     actions: HomeActions,
     rows: (String) -> LazyListState,
     page: LazyListState,
-    heroKey: String?,
+    heroKey: () -> String?,
     onHero: (String) -> Unit,
 ) {
     val resumable = remember(state.titles) { continueWatching(state.titles) }
@@ -115,18 +121,13 @@ internal fun TvHome(
         )
     }
 
-    val wanted = heroKey?.let(byKey::get) ?: resumable.firstOrNull()?.title ?: state.titles.first()
-    var hero by remember { mutableStateOf(wanted) }
-    LaunchedEffect(wanted.key) {
-        if (wanted.key != hero.key) delay(HERO_SETTLE_MS)
-        hero = wanted
-    }
-    val focus = { title: TitleRecord -> onHero(title.key) }
+    val fallback = resumable.firstOrNull()?.title ?: state.titles.first()
+    val focus = remember(onHero) { { title: TitleRecord -> onHero(title.key) } }
 
     Box(Modifier.fillMaxSize()) {
-        PageBackdrop(hero)
+        TvHero(heroKey, byKey, fallback)
         Column(Modifier.fillMaxSize()) {
-            HeroText(hero, Modifier.fillMaxHeight(HERO_SHARE))
+            Spacer(Modifier.fillMaxHeight(HERO_SHARE))
             ScrollsTo(ROW_LEAD) {
                 LazyColumn(
                     state = page,
@@ -291,6 +292,27 @@ internal fun TitleMenu(title: TitleRecord, actions: HomeActions, onDismiss: () -
 }
 
 /** The title in front: its logo or name, what it is, and its synopsis. */
+/**
+ * The top of [TvHome]: the focused title over its backdrop, once the focus
+ * has settled on it for [HERO_SETTLE_MS].
+ */
+@Composable
+private fun BoxScope.TvHero(heroKey: () -> String?, byKey: Map<String, TitleRecord>, fallback: TitleRecord) {
+    val wanted = heroKey()?.let(byKey::get) ?: fallback
+    var hero by remember { mutableStateOf(wanted) }
+    LaunchedEffect(wanted.key) {
+        if (wanted.key != hero.key) delay(HERO_SETTLE_MS)
+        hero = wanted
+    }
+    // The same title read again, with the artwork or synopsis that has
+    // arrived since, shows at once.
+    val shown = if (hero.key == wanted.key) wanted else hero
+    PageBackdrop(shown)
+    Column(Modifier.fillMaxSize()) {
+        HeroText(shown, Modifier.fillMaxHeight(HERO_SHARE))
+    }
+}
+
 @Composable
 private fun HeroText(title: TitleRecord, modifier: Modifier = Modifier) {
     Column(

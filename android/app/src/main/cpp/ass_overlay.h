@@ -1,0 +1,66 @@
+// Styled subtitles for direct output.
+//
+// With `vo=mediacodec_embed`, MediaCodec decodes straight into the video
+// Surface and mpv draws no subtitles. Plain text drawn by the app loses what
+// an ASS track is made of: fonts, colours, borders, positions, signs and
+// karaoke. This overlay renders the ASS events mpv has decoded with libass
+// (the copy linked into libmpv) into a second, transparent Surface that sits
+// on top of the video at the video's size.
+#pragma once
+
+#include <android/native_window.h>
+
+#include <condition_variable>
+#include <cstdint>
+#include <functional>
+#include <mutex>
+#include <string>
+#include <thread>
+
+class AssOverlay {
+  public:
+    /// `now_ms` gives the playback position, read on the overlay's thread.
+    explicit AssOverlay(std::function<int64_t()> now_ms);
+    ~AssOverlay();
+
+    AssOverlay(const AssOverlay &) = delete;
+    AssOverlay &operator=(const AssOverlay &) = delete;
+
+    /// The Surface to draw into, acquired by the caller and owned from here
+    /// on; null to stop drawing. Returns once the thread has let go of the
+    /// previous window.
+    void set_window(ANativeWindow *window);
+
+    /// The track's header (`sub-ass-extradata`): script info and styles.
+    /// Empty drops the track, which clears the overlay.
+    void set_header(std::string header);
+
+    /// The events on screen now, as `sub-text/ass-full` gives them: one
+    /// `Dialogue:` line each, with their own start and end.
+    void set_events(std::string events);
+
+    /// The video's size, which ASS positions and aspect are relative to.
+    void set_video_size(int width, int height);
+
+    /// Whether anything is shown at all.
+    void set_active(bool active);
+
+  private:
+    void run();
+
+    std::function<int64_t()> now_ms_;
+    std::mutex mutex_;
+    std::condition_variable cv_;
+    bool running_ = true;
+    bool active_ = false;
+    ANativeWindow *window_ = nullptr;
+    uint64_t window_epoch_ = 0;
+    uint64_t window_seen_ = 0;
+    std::string header_;
+    uint64_t header_version_ = 0;
+    std::string events_;
+    uint64_t events_version_ = 0;
+    int video_width_ = 0;
+    int video_height_ = 0;
+    std::thread thread_;
+};

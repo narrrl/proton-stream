@@ -1,0 +1,15 @@
+# Hash with aws-lc's assembly on 32-bit ARM Android, and feed rPGP's S2K
+# in large chunks; see vendor/README.md.
+#
+# The patch lives here rather than in Cargo.toml: the release and packaging
+# scripts refuse a `[patch.crates-io]` there, which is how they catch a path
+# patch to an unpublished sibling SDK checkout. These patches point inside
+# this repository. The sha2 copies change nothing outside 32-bit ARM Android;
+# the pgp copy changes how S2K input is fed, not what it hashes.
+#
+# Both versions are in the tree: rPGP and ed25519-dalek use 0.10, the Proton
+# SDK crates 0.11.
+[patch.crates-io]
+sha2 = { path = "vendor/sha2-0.10.9" }
+sha2_011 = { package = "sha2", path = "vendor/sha2-0.11.0" }
+pgp = { path = "vendor/pgp-0.21.0" }
