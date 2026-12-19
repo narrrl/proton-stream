@@ -21,7 +21,10 @@ On a computer the library has two views, picked with **Home** and **All titles**
 search box. **Home** has the banner, Continue watching and the shelves, and ends with a button to
 every title. **All titles** opens straight on the grid, with the count, filters, sort order and
 grouping in a line that stays at the top while you scroll. **Reset** in that line shows every
-title again in the default order. The library opens on the view you used last. A search lists
+title again in the default order. **Grid** and **List** at the end of the line switch between
+covers and a list with one line per title: a small cover, the name, how many episodes and how far
+you are. The list shows many more titles at once, for finding one by name. The library opens on
+the view you used last. A search lists
 what it finds under the bar in either view. Before you have anything to resume and before any
 shelf appears, the library shows every title and offers no switch.
 
