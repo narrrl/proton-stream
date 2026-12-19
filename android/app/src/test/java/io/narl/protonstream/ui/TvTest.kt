@@ -7,6 +7,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
@@ -174,5 +177,32 @@ class TvTest {
     fun `a title on a shelf and in the grid takes the focus back in the grid it was opened from`() {
         // Scrolled down to the grid, as the page was kept while the title was open.
         assertEquals("all" to "akira", focusReturnedTo("all", LazyListState(firstVisibleItemIndex = 99)))
+    }
+
+    @OptIn(ExperimentalComposeUiApi::class)
+    @Test
+    fun `a spoken search moves the focus only once its own results are in`() {
+        // The query is the one just spoken; the results are still the last search's.
+        var state by mutableStateOf(ScreenshotTest.MATCHED.copy(query = "o"))
+        compose.setContent {
+            val modes = LocalInputModeManager.current
+            LaunchedEffect(Unit) { modes.requestInputMode(InputMode.Keyboard) }
+            ProtonStreamTheme {
+                CompositionLocalProvider(LocalArtworkLoading provides false) {
+                    TvTheme { TvSearch(state, {}, ScreenshotTest.TV_ACTIONS, {}, {}, reveal = true) }
+                }
+            }
+        }
+        val field = compose.onNode(hasSetTextAction())
+        field.requestFocus()
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.waitForIdle()
+        field.assertIsFocused()
+        state = state.copy(arrangement = state.arrangement?.copy(query = "o"))
+        compose.waitForIdle()
+        // Past the pause the window takes to get its focus back from the speech input.
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.waitForIdle()
+        field.assertIsNotFocused()
     }
 }

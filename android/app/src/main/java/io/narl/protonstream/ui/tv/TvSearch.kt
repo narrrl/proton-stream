@@ -97,10 +97,19 @@ internal fun TvSearch(
             onRevealed()
         }
     }
-    val found = tiles.isNotEmpty() || state.searchExtras?.isEmpty() == false
+    // Whether what is shown answers the query shown: the query changes as
+    // soon as it is spoken, the results only when the search has run, and
+    // until then they are the last search's.
+    val answered = state.arrangement?.query == state.query.takeIf(String::isNotBlank).orEmpty()
+    val found = answered && (tiles.isNotEmpty() || state.searchExtras?.isEmpty() == false)
     val keyboard = LocalSoftwareKeyboardController.current
-    LaunchedEffect(revealing, found) {
-        if (!revealing || !found) return@LaunchedEffect
+    LaunchedEffect(revealing, answered, found) {
+        if (!revealing || !answered) return@LaunchedEffect
+        // Nothing found: the focus stays on the field, to say it again.
+        if (!found) {
+            revealing = false
+            return@LaunchedEffect
+        }
         // After the window has its focus back from the speech input, which
         // would otherwise bring the keyboard up for the field.
         delay(REVEAL_SETTLE_MS)
