@@ -35,11 +35,18 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -63,6 +70,8 @@ import io.narl.protonstream.ui.theme.AccentProgress
 import io.narl.protonstream.ui.thumbnailSource
 import io.narl.protonstream.ui.timeLeft
 import io.narl.protonstream.ui.tryFocus
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import uniffi.pstr_android.EpisodeRecord
 import uniffi.pstr_android.SeasonRecord
 import uniffi.pstr_android.TitleRecord
@@ -83,8 +92,9 @@ internal class TitleActions(
  * that plays it, then its seasons and episodes, then what else is like it.
  *
  * Opens with Play focused, so OK straight away does what most visits are for.
- * Moving down scrolls the page to the episodes; a season is picked from the
- * chips above them.
+ * Down from Play goes straight to the episode Play would play, past the season
+ * chips and the episodes before it: in a season of a hundred that was eighty
+ * presses. A season is picked from the chips above the episodes.
  */
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
@@ -110,6 +120,11 @@ internal fun TvTitle(
     var titleMenu by remember { mutableStateOf<TitleRecord?>(null) }
     val play = remember { FocusRequester() }
     LaunchedEffect(title.key) { play.tryFocus() }
+    // The row of the episode Play would play, where the picked season holds it.
+    val active = remember { FocusRequester() }
+    val activeIndex = season?.episodes?.indexOfFirst { it.linkId == upNext?.linkId } ?: -1
+    val firstEpisodeItem = if (title.seasons.size > 1) 2 else 1
+    val scope = rememberCoroutineScope()
 
     Box(Modifier.fillMaxSize()) {
         PageBackdrop(title, height = 0.85f)
@@ -169,20 +184,41 @@ internal fun TvTitle(
                             Button(
                                 onClick = { actions.onPlay(nextUp) },
                                 enabled = playerReady && playlist.isNotEmpty(),
-                                modifier = Modifier.focusRequester(play),
+                                contentPadding = PaddingValues(horizontal = 32.dp, vertical = 16.dp),
+                                modifier = Modifier
+                                    .focusRequester(play)
+                                    .onPreviewKeyEvent { event ->
+                                        if (event.key != Key.DirectionDown || activeIndex < 0) {
+                                            return@onPreviewKeyEvent false
+                                        }
+                                        if (event.type == KeyEventType.KeyDown) {
+                                            val target = firstEpisodeItem + activeIndex
+                                            scope.launch {
+                                                // The episode before it stays in sight
+                                                // above, so the row reads as "next".
+                                                page.scrollToItem((target - 1).coerceAtLeast(0))
+                                                snapshotFlow { page.layoutInfo.visibleItemsInfo.any { it.index == target } }
+                                                    .first { it }
+                                                active.tryFocus()
+                                            }
+                                        }
+                                        true
+                                    },
                             ) {
-                                Icon(Icons.Default.PlayArrow, contentDescription = null)
-                                Spacer(Modifier.width(8.dp))
+                                Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(28.dp))
+                                Spacer(Modifier.width(12.dp))
                                 Text(
                                     when {
                                         !playerReady -> "Player loading…"
                                         upNext == null -> "Play"
-                                        upNext.resumeAt != null -> "Resume ${upNext.label}"
+                                        upNext.resumeAt != null ->
+                                            listOfNotNull("Resume ${upNext.label}", upNext.timeLeft()).joinToString(" · ")
                                         // Watched through, it starts the show again: nothing to continue.
                                         title.watchedCount > 0uL && !upNext.watched -> "Continue with ${upNext.label}"
                                         playlist.size == 1 -> "Play"
                                         else -> "Play ${upNext.label}"
                                     },
+                                    style = MaterialTheme.typography.titleMedium,
                                     maxLines = 1,
                                 )
                             }
@@ -237,7 +273,9 @@ internal fun TvTitle(
                             enabled = playerReady,
                             onPlay = { actions.onPlay(offset + index) },
                             onMenu = { menuFor = episode },
-                            modifier = Modifier.padding(top = if (index == 0) 16.dp else 0.dp),
+                            modifier = Modifier
+                                .padding(top = if (index == 0) 16.dp else 0.dp)
+                                .then(if (index == activeIndex) Modifier.focusRequester(active) else Modifier),
                         )
                     }
                 }
