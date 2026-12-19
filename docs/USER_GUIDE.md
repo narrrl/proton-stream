@@ -30,9 +30,10 @@ shelf appears, the library shows every title and offers no switch.
   picture, a different set each day, moving on every eight seconds. It holds still while the
   pointer is over it; on a phone, swipe it or tap a dot under it to move on yourself. Its shading
   takes on the colours of the picture behind it, and so does the top of a title's page.
-  On a computer, when you have something to resume, the banner is only as tall as leaves room for
-  a whole **Continue watching** row under it. In a short window it becomes a strip with the
-  name, **Resume** and how far you are, without the synopsis.
+  When you have something to resume, the banner is only as tall as leaves room for a whole
+  **Continue watching** row under it, so on a phone that row sits above the bottom bar without a
+  scroll. In a short window on a computer it becomes a strip with the name, **Resume** and how
+  far you are, without the synopsis.
 - **Continue watching** has the episode you stopped in for each show, or the next one when you
   finished an episode. To take a show off this row, right-click it and choose **Remove from
   Continue watching**.
@@ -48,7 +49,8 @@ shelf appears, the library shows every title and offers no switch.
   genre with at least three titles. On a shelf, a show that is still airing says when its next
   episode is out, for example **Ep 8 · in 2 d**.
 - **All titles** is the full grid. Choose a filter and a sort order above it. On a phone, tablet
-  or TV it follows the shelves on the same page.
+  or TV it follows the shelves on the same page. On a phone, once the filters have scrolled
+  away, the bar at the top names the one you picked; tap it to show every title again.
 
 Rows that run past the window fade out at the edge. Point at a row to show the arrows at its
 ends, which move it along by a page.

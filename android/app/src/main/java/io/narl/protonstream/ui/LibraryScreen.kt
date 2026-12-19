@@ -15,11 +15,13 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.selected
@@ -92,6 +94,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
@@ -252,7 +255,20 @@ internal fun LibraryScreen(
     val overBanner = !searching && !state.loading && state.query.isBlank() && featured.isNotEmpty()
     val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val grid = rememberLazyGridState()
+    // The filter chips scroll away with the heading over the grid; past it, the
+    // bar says what the grid is filtered by, and one tap shows everything again.
+    val filterOutOfSight by remember(grid) {
+        derivedStateOf { grid.layoutInfo.visibleItemsInfo.none { it.key == "library-heading" } }
+    }
     val actions: @Composable RowScope.() -> Unit = {
+        if (state.filter != LibraryFilter.ALL && state.query.isBlank() && filterOutOfSight) {
+            InputChip(
+                selected = true,
+                onClick = { onFilter(LibraryFilter.ALL) },
+                label = { Text(state.filter.label()) },
+                trailingIcon = { Icon(Icons.Default.Close, contentDescription = "Show every title", Modifier.size(18.dp)) },
+            )
+        }
         IconButton(onClick = { searching = true }) {
             Icon(Icons.Default.Search, contentDescription = "Search library")
         }
@@ -544,6 +560,27 @@ private fun LibraryGrid(
             .map { shelf -> Shelf(shelf.label, shelf.keys.mapNotNull(byKey::get)) }
             .filter { it.titles.isNotEmpty() }
     }
+    // Measured on the last layout: the grid's height, and what lies between
+    // the banner and the end of Continue watching. The banner leaves room for
+    // that whole row above the bottom bar, so the episode to resume is in
+    // reach of a thumb without a scroll.
+    val density = LocalDensity.current
+    val viewport by remember(grid) { derivedStateOf { grid.layoutInfo.viewportSize.height } }
+    var offerHeight by remember { mutableIntStateOf(0) }
+    var resumeHeight by remember { mutableIntStateOf(0) }
+    val screenHeight = with(density) { LocalWindowInfo.current.containerSize.height.toDp() }
+    val bannerHeight = with(density) {
+        bannerHeight(
+            screen = screenHeight,
+            viewport = viewport.takeIf { it > 0 }?.toDp(),
+            below = resumeHeight.takeIf { resumable.isNotEmpty() && it > 0 }?.let {
+                // The grid's gap above each item, and a little air under
+                // the caption so it does not sit on the bar.
+                (it + offerHeight).toDp() + GRID_GAP * (if (offerHeight > 0) 2 else 1) + 8.dp
+            },
+            television = isTelevision(),
+        )
+    }
     // Posters, three across on a phone. Cropped backdrops at full width fitted
     // two titles to a screen, which is a library read one row at a time.
     LazyVerticalGrid(
@@ -551,7 +588,7 @@ private fun LibraryGrid(
         modifier = Modifier.fillMaxSize(),
         state = grid,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(GRID_GAP),
         // No room above a banner: it starts under the status bar, and the bar
         // lies over it.
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = if (featured.isEmpty()) 8.dp else 0.dp, bottom = 24.dp),
@@ -561,6 +598,7 @@ private fun LibraryGrid(
                 FeaturedBanner(
                     featured,
                     resumable,
+                    height = bannerHeight,
                     onPlay = onResume,
                     onOpen = onTitle,
                     onSetOnList = onSetOnList,
@@ -573,11 +611,13 @@ private fun LibraryGrid(
         // through. Inside the grid rather than pinned over it, so the shelf
         // scrolls away with the rest.
         if (metadataOffer != null && state.query.isBlank()) {
-            item(key = "metadata-offer", span = { GridItemSpan(maxLineSpan) }) { MetadataOfferCard(metadataOffer) }
+            item(key = "metadata-offer", span = { GridItemSpan(maxLineSpan) }) {
+                Box(Modifier.onSizeChanged { offerHeight = it.height }) { MetadataOfferCard(metadataOffer) }
+            }
         }
         if (state.query.isBlank() && resumable.isNotEmpty()) {
             item(key = "continue-watching", span = { GridItemSpan(maxLineSpan) }) {
-                Column {
+                Column(Modifier.onSizeChanged { resumeHeight = it.height }) {
                     Text("Continue watching", style = MaterialTheme.typography.titleMedium)
                     LazyRow(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -778,6 +818,31 @@ private const val FEATURED_MAX = 5
 /** How long each title holds the banner: the desktop's `HOLD`. */
 private const val HOLD_MS = 8_000L
 
+/** The gap between the grid's rows, and between the items above it. */
+private val GRID_GAP = 16.dp
+
+/** The banner's height on a phone with something to resume, at least. */
+internal val BANNER_STRIP = 320.dp
+
+/** The banner's height, at most: on a tablet, more of it is only more picture. */
+internal val BANNER_MAX = 620.dp
+
+/**
+ * How tall the library's banner is on a [screen] this high.
+ *
+ * With something to resume, [below] is what lies between the banner and the
+ * end of Continue watching, and the banner takes what the grid's [viewport]
+ * leaves after it, so that row is whole above the bottom bar. Without, it is
+ * most of a phone's first screen, but never so much of a tablet's that nothing
+ * under it shows. A television's screen is 540dp high, and there the first row
+ * under the banner has to show: it is where the D-pad goes next.
+ */
+internal fun bannerHeight(screen: Dp, viewport: Dp?, below: Dp?, television: Boolean): Dp = when {
+    television -> screen * 0.55f
+    viewport != null && below != null -> (viewport - below).coerceIn(BANNER_STRIP, BANNER_MAX)
+    else -> (screen * 0.62f).coerceIn(360.dp, BANNER_MAX)
+}
+
 /** How long one title takes to give way to the next: the desktop's `TURN`. */
 private const val TURN_MS = 600
 
@@ -863,6 +928,7 @@ private fun FeaturedBanner(
     onPlay: (TitleRecord, Int) -> Unit,
     onOpen: (TitleRecord) -> Unit,
     onSetOnList: (TitleRecord, Boolean) -> Unit,
+    height: Dp,
     modifier: Modifier = Modifier,
 ) {
     val pager = rememberPagerState { titles.size }
@@ -879,12 +945,6 @@ private fun FeaturedBanner(
             pager.animateScrollToPage((pager.settledPage + 1) % titles.size, animationSpec = tween(TURN_MS))
         }
     }
-    // Most of a phone's first screen, but never so much of a tablet's that
-    // nothing under it shows.
-    val screenHeight = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
-    // A television's screen is 540dp high, and there the first row under the
-    // banner has to show: it is where the D-pad goes next.
-    val height = if (isTelevision()) screenHeight * 0.55f else (screenHeight * 0.62f).coerceIn(360.dp, 620.dp)
     Box(modifier.fillMaxWidth().height(height).onFocusChanged { focused = it.hasFocus }) {
         HorizontalPager(pager, Modifier.fillMaxSize(), key = { titles[it].key }) { page ->
             val title = titles[page]
