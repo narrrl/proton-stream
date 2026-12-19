@@ -287,4 +287,28 @@ class TvTest {
         assertEquals(before, compose.onNodeWithTag("two").getBoundsInRoot().height)
         assertEquals(before, compose.onNodeWithTag("one").getBoundsInRoot().height)
     }
+
+    @OptIn(ExperimentalComposeUiApi::class)
+    @Test
+    fun `a television with no shares offers to add one from a phone with the focus on it`() {
+        compose.setContent {
+            val modes = LocalInputModeManager.current
+            LaunchedEffect(Unit) { modes.requestInputMode(InputMode.Keyboard) }
+            ProtonStreamTheme {
+                SharesScreen(
+                    emptyList(),
+                    { _, _, _ -> null },
+                    { _, _, _ -> },
+                    {},
+                    {},
+                    null,
+                    {},
+                    PaddingValues(),
+                    startHandoff = { Result.failure(UnsupportedOperationException()) },
+                )
+            }
+        }
+        compose.waitForIdle()
+        compose.onNode(hasText("Add a share from your phone")).assertIsFocused()
+    }
 }

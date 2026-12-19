@@ -92,6 +92,10 @@ internal fun SharesScreen(
 ) {
     var showAdd by remember { mutableStateOf(false) }
     var typing by remember { mutableStateOf(false) }
+    // A TV, where a link comes from a phone: with nothing added yet, that is
+    // the page's first action, large and with the focus, rather than the
+    // corner button a remote has to find.
+    val fromPhone = startHandoff != null && shares.isEmpty()
     var renaming by remember { mutableStateOf<ShareRecord?>(null) }
     var signingIn by remember { mutableStateOf(false) }
     var browsing by remember { mutableStateOf(false) }
@@ -101,7 +105,16 @@ internal fun SharesScreen(
     TabPage("Shares", padding) { body ->
         Box(Modifier.fillMaxSize().padding(body)) {
             if (shares.isEmpty() && account.state == null) {
-                EmptyState("No shares yet", "Add a Proton Drive public link to build your library.")
+                if (fromPhone) {
+                    EmptyState(
+                        "No shares yet",
+                        "Add a Proton Drive public link to build your library. Your phone can send it here.",
+                        action = "Add a share from your phone" to { showAdd = true },
+                        focusAction = true,
+                    )
+                } else {
+                    EmptyState("No shares yet", "Add a Proton Drive public link to build your library.")
+                }
             } else {
                 LazyColumn(contentPadding = PaddingValues(top = 8.dp, bottom = 96.dp)) {
                     if (accountActions != null) {
@@ -123,6 +136,12 @@ internal fun SharesScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(16.dp),
                             )
+                            if (fromPhone) {
+                                AccentButton(
+                                    onClick = { showAdd = true },
+                                    modifier = Modifier.padding(horizontal = 16.dp),
+                                ) { Text("Add a share from your phone") }
+                            }
                         }
                     }
                     items(shares, key = { it.id }) { share ->
