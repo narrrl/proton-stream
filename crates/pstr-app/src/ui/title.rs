@@ -1014,6 +1014,31 @@ fn episode_row(
     offline: &OfflineView<'_>,
     actions: &mut Vec<Action>,
 ) {
+    let row_id = ui.id().with(("episode", &episode.node.link_id));
+    // A long season is hundreds of rows, each a still, a laid-out name and
+    // a wrapped synopsis. A row that has been drawn once at this width and
+    // zoom is stepped over by its height while it is off screen, a row's
+    // height from it. Not while the keyboard has the focus: a row stepped
+    // over has no buttons to Tab to.
+    let width = ui.available_width();
+    let measured = row_id.with((
+        "height",
+        width.round() as i32,
+        (ui.ctx().zoom_factor() * 100.0).round() as i32,
+    ));
+    let keyboard = ui.ctx().memory(|memory| memory.focused().is_some());
+    if !keyboard && let Some(height) = ui.data(|data| data.get_temp::<f32>(measured)) {
+        let rect = egui::Rect::from_min_size(ui.next_widget_position(), egui::vec2(width, height));
+        if !ui.is_rect_visible(rect.expand2(egui::vec2(0.0, height))) {
+            ui.allocate_space(egui::vec2(
+                width,
+                (height - ui.spacing().item_spacing.y).max(0.0),
+            ));
+            return;
+        }
+    }
+    let top = ui.next_widget_position().y;
+
     // Cloned out before `ui` borrows: the row draws while `art` is held.
     let found = art.episode(&title.key, episode).map(|found| {
         (
@@ -1024,7 +1049,6 @@ fn episode_row(
         )
     });
     let watched = episode.is_watched();
-    let row_id = ui.id().with(("episode", &episode.node.link_id));
 
     let frame = egui::Frame::new()
         .corner_radius(egui::CornerRadius::same(theme::radius::LG))
@@ -1158,6 +1182,8 @@ fn episode_row(
     prepared.frame.fill = theme::card().gamma_multiply(0.35 + 0.65 * lit);
     prepared.paint(ui);
     ui.add_space(theme::space::XXS);
+    let height = ui.next_widget_position().y - top;
+    ui.data_mut(|data| data.insert_temp(measured, height));
 }
 
 /// The grey line under an episode's name: when it aired, how long it runs,
