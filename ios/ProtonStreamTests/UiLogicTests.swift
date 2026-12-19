@@ -339,3 +339,33 @@ final class StatusTextTests: XCTestCase {
         XCTAssertEqual(statusText(title(status: nil, airing: true))?.text, "Airing")
     }
 }
+
+final class PlayingEpisodeTests: XCTestCase {
+    private let e1 = episode("e1"), e2 = episode("e2"), e3 = episode("e3")
+
+    private func keys(_ resolved: (episodes: [EpisodeRecord], index: Int)) -> ([String], Int) {
+        (resolved.episodes.map(mediaKey), resolved.index)
+    }
+
+    func testAnEpisodeAddedBeforeThePlayingOneLeavesTheSameEpisodePlaying() {
+        let resolved = resolvePlaying([e1, e2, e3], media: mediaKey(e3), lastKnown: e3)
+        XCTAssertEqual(mediaKey(resolved.episodes[resolved.index]), mediaKey(e3))
+        XCTAssertEqual(resolved.index, 2)
+    }
+
+    func testAReorderedPlaylistFollowsThePlayingEpisode() {
+        let resolved = resolvePlaying([e3, e1, e2], media: mediaKey(e1), lastKnown: e1)
+        XCTAssertEqual(resolved.index, 1)
+    }
+
+    func testAnEpisodeRemovedFromTheLibraryKeepsPlayingAloneRatherThanItsNeighbour() {
+        let resolved = keys(resolvePlaying([e1, e3], media: mediaKey(e2), lastKnown: e2))
+        XCTAssertEqual(resolved.0, [mediaKey(e2)])
+        XCTAssertEqual(resolved.1, 0)
+    }
+
+    func testARemovedEpisodeWithNoRecordOfItHasNothingToPlay() {
+        XCTAssertTrue(resolvePlaying([e1, e3], media: mediaKey(e2), lastKnown: nil).episodes.isEmpty)
+        XCTAssertTrue(resolvePlaying([e1, e3], media: mediaKey(e2), lastKnown: e1).episodes.isEmpty)
+    }
+}

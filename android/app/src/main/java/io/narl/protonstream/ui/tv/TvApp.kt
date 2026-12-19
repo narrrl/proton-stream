@@ -29,7 +29,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -63,6 +62,8 @@ import androidx.work.WorkManager
 import io.narl.protonstream.TvRequest
 import io.narl.protonstream.playback.LibmpvHost
 import io.narl.protonstream.playback.PlayerScreen
+import io.narl.protonstream.playback.mediaKeyAt
+import io.narl.protonstream.playback.rememberPlaying
 import io.narl.protonstream.ui.AccountActions
 import io.narl.protonstream.ui.ActivityBanner
 import io.narl.protonstream.ui.AppViewModel
@@ -122,7 +123,9 @@ fun TvApp(
     var place by rememberSaveable { mutableStateOf(Place.Home) }
     var selectedTitleKey by rememberSaveable { mutableStateOf<String?>(null) }
     var playingTitleKey by rememberSaveable { mutableStateOf<String?>(null) }
-    var playingIndex by rememberSaveable { mutableIntStateOf(0) }
+    // The episode by its share and link, not its place in the playlist: a
+    // reload can put another episode at that place. See `PlayingEpisode`.
+    var playingMedia by rememberSaveable { mutableStateOf<String?>(null) }
     var heroKey by rememberSaveable { mutableStateOf<String?>(null) }
     var addingShare by remember { mutableStateOf(false) }
     // The remote's Search key: the Search page, listening.
@@ -164,7 +167,7 @@ fun TvApp(
     val playing = playingTitleKey?.let { key -> state.titles.firstOrNull { it.key == key } }
     val play = { title: TitleRecord, index: Int ->
         playingTitleKey = title.key
-        playingIndex = index
+        playingMedia = mediaKeyAt(title.seasons.flatMap(SeasonRecord::episodes), index)
     }
     val close = {
         playingTitleKey = null
@@ -388,15 +391,16 @@ fun TvApp(
         }
     }
 
+    val playlist = remember(playing) { playing?.seasons?.flatMap(SeasonRecord::episodes).orEmpty() }
+    val resolved = rememberPlaying(playlist, playingMedia)
     playing?.let { title ->
-        val episodes = remember(title) { title.seasons.flatMap(SeasonRecord::episodes) }
         PlayerScreen(
             title = title,
-            episodes = episodes,
-            index = playingIndex.coerceIn(0, (episodes.size - 1).coerceAtLeast(0)),
+            episodes = resolved.episodes,
+            index = resolved.index,
             host = playerHost,
             minimized = false,
-            onIndexChange = { playingIndex = it },
+            onIndexChange = { playingMedia = mediaKeyAt(resolved.episodes, it) },
             onSaveProgress = model::saveProgress,
             // No mini player on a television: leaving the video stops it.
             onMinimize = close,
