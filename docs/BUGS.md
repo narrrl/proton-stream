@@ -521,6 +521,25 @@ on the laptop is still to be confirmed.
 
 ## Fixed
 
+### B83 — a theme chosen in the Axion build reset every appearance setting in the Proton build
+
+**Symptom.** The Proton build logged `appearance.json is not valid config:
+unknown variant \`axion\`` and opened with the default appearance: not only
+the default flavour but the default accent, tiles and title names as well.
+
+**Cause.** The Axion build stores its own flavours, `axion` and
+`axion-light`, in the same `appearance.json`. The Proton build has no such
+variants, so the whole file failed to parse, and a file that does not parse
+falls back to every default.
+
+**Fix.** `Appearance::flavor` reads a flavour the build does not have as the
+build's default flavour, and the rest of the file still applies. Any other
+damage to the file is still an error.
+
+**Verified.** A pstr-core test reads an Axion file in the Proton build and
+keeps its accent, gradients and tiles; the known-flavour case still reads
+as itself.
+
 ### B82 — Back from a title on a phone opened the library at its top
 
 **Symptom.** Found in the experience audit of 2.9.0. On a phone, scroll the
