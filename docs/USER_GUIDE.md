@@ -158,6 +158,8 @@ The page opens on the episodes, so the next one is on the first screen.
   here** and **Show details**, which adds the air date, the file size and the episode's
   description.
 - A film has no tabs: its description and its one file are on the page itself.
+- On an iPhone or iPad, **About** is a button beside **My List** and **Download** rather than a
+  tab, and opens a sheet over the page.
 
 An episode counts as watched once you have seen 90% of it.
 
