@@ -13,7 +13,12 @@ import uniffi.pstr_android.EpisodeRecord
  * E1 and E3 moves E3 from index 1 to index 2, and an index kept across that
  * reload would quietly switch the viewer to E2 and save their progress there.
  */
-internal data class PlayingEpisode(val episodes: List<EpisodeRecord>, val index: Int) {
+internal data class PlayingEpisode(
+    val episodes: List<EpisodeRecord>,
+    val index: Int,
+    /** The episode has left the library and plays on its own; see [resolvePlaying]. */
+    val gone: Boolean = false,
+) {
     val episode: EpisodeRecord? get() = episodes.getOrNull(index)
 }
 
@@ -30,7 +35,7 @@ internal fun resolvePlaying(playlist: List<EpisodeRecord>, media: String?, lastK
     if (media == null) return PlayingEpisode(emptyList(), 0)
     val found = playlist.indexOfFirst { mediaKey(it) == media }
     if (found >= 0) return PlayingEpisode(playlist, found)
-    if (lastKnown != null && mediaKey(lastKnown) == media) return PlayingEpisode(listOf(lastKnown), 0)
+    if (lastKnown != null && mediaKey(lastKnown) == media) return PlayingEpisode(listOf(lastKnown), 0, gone = true)
     return PlayingEpisode(emptyList(), 0)
 }
 

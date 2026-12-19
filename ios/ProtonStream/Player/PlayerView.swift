@@ -172,6 +172,11 @@ struct PlayerView: View {
                     EndCard(host: host)
                 }
 
+                GoneNotice(gone: host.gone)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    .padding(.top, 24)
+                    .allowsHitTesting(false)
+
                 if let message = host.playbackError ?? player.problem {
                     VStack(spacing: 4) {
                         Text(message).foregroundStyle(scheme.onErrorContainer).multilineTextAlignment(.center)
@@ -1028,5 +1033,36 @@ enum OrientationLock {
         guard let scene = UIApplication.shared.connectedScenes.first(where: { $0 is UIWindowScene }) as? UIWindowScene else { return }
         scene.keyWindow?.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
         scene.requestGeometryUpdate(.iOS(interfaceOrientations: mask))
+    }
+}
+
+/// Says that the playing episode is no longer in the library, for a few
+/// seconds after it left. It keeps playing, but with no neighbours: without
+/// this, the missing next and previous look like a broken player. Android's
+/// `GoneNotice`.
+private struct GoneNotice: View {
+    @Environment(\.scheme) private var scheme
+    let gone: Bool
+    @State private var showing = false
+
+    var body: some View {
+        Group {
+            if showing {
+                Text("No longer in the library. It plays on its own.")
+                    .textStyle(.labelLarge)
+                    .foregroundStyle(scheme.onSurface)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
+                    .background(scheme.surfaceContainerHighest, in: RoundedRectangle(cornerRadius: Corner.standard))
+                    .transition(.opacity)
+            }
+        }
+        .animation(.easeInOut(duration: 0.2), value: showing)
+        .task(id: gone) {
+            showing = gone
+            guard gone else { return }
+            try? await Task.sleep(for: .seconds(5))
+            if !Task.isCancelled { showing = false }
+        }
     }
 }

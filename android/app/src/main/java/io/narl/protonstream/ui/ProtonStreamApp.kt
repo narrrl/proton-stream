@@ -491,6 +491,7 @@ fun ProtonStreamApp(
             host = playerHost,
             minimized = playerMinimized,
             onIndexChange = { playingMedia = mediaKeyAt(resolved.episodes, it) },
+            gone = resolved.gone,
             onSaveProgress = model::saveProgress,
             onMinimize = { playerMinimized = true },
             onClose = {

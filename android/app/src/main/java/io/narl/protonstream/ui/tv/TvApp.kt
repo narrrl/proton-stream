@@ -439,6 +439,7 @@ fun TvApp(
             host = playerHost,
             minimized = false,
             onIndexChange = { playingMedia = mediaKeyAt(resolved.episodes, it) },
+            gone = resolved.gone,
             onSaveProgress = model::saveProgress,
             // No mini player on a television: leaving the video stops it.
             onMinimize = close,

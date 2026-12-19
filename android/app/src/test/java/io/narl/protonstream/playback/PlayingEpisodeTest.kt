@@ -34,6 +34,13 @@ class PlayingEpisodeTest {
     }
 
     @Test
+    fun `only an episode that left the library is marked as gone`() {
+        assertEquals(true, resolvePlaying(listOf(e1, e3), mediaKey(e2), lastKnown = e2).gone)
+        assertEquals(false, resolvePlaying(listOf(e1, e2, e3), mediaKey(e2), lastKnown = e2).gone)
+        assertEquals(false, resolvePlaying(listOf(e1, e3), mediaKey(e2), lastKnown = null).gone)
+    }
+
+    @Test
     fun `a removed episode with no record of it left has nothing to play`() {
         val playing = resolvePlaying(listOf(e1, e3), mediaKey(e2), lastKnown = null)
         assertNull(playing.episode)
