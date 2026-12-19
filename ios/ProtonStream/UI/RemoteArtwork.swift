@@ -567,28 +567,21 @@ final class ArtworkLoader: @unchecked Sendable {
         return image
     }
 
+    /// The body of `url`, or nil when the request fails, leaves HTTPS or runs
+    /// past `maxBytes`. Read in the chunks the network delivers: reading it a
+    /// byte at a time through `bytes(from:)` was seconds of CPU for a screen
+    /// of posters on an old iPad.
     private func download(_ url: URL) async -> Data? {
-        guard let (stream, response) = try? await session.bytes(from: url),
-              let http = response as? HTTPURLResponse,
-              (200 ... 299).contains(http.statusCode),
-              // A redirect must not leave HTTPS.
-              http.url?.scheme?.lowercased() == "https"
-        else { return nil }
-        // Refused before reading when the server says up front it is too big.
-        if response.expectedContentLength > Int64(Self.maxBytes) { return nil }
-        // An array sized once, not a `Data` grown a byte at a time: on an old
-        // iPad, a screen of posters read that way was seconds of CPU.
-        var bytes = [UInt8]()
-        bytes.reserveCapacity(Int(min(max(response.expectedContentLength, 0), Int64(Self.maxBytes))))
-        do {
-            for try await byte in stream {
-                bytes.append(byte)
-                if bytes.count > Self.maxBytes { return nil }
+        let fetch = BoundedFetch(limit: Self.maxBytes)
+        let task = session.dataTask(with: url)
+        task.delegate = fetch
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                fetch.start(task, continuation)
             }
-        } catch {
-            return nil
+        } onCancel: {
+            task.cancel()
         }
-        return Data(bytes)
     }
 
     /// Decode within a bound the display can actually use: the compressed size
@@ -651,5 +644,67 @@ private extension UIImage {
     var cost: Int {
         guard let image = cgImage else { return 0 }
         return image.bytesPerRow * image.height
+    }
+}
+
+/// One artwork request's body, gathered as it arrives and abandoned once it
+/// is over its limit or leaves HTTPS. The delegate of a single task: the
+/// session calls it serially, and the lock guards only the continuation,
+/// which cancellation can race.
+private final class BoundedFetch: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+    private let limit: Int
+    private var body = Data()
+    private var refused = false
+    private var continuation: CheckedContinuation<Data?, Never>?
+    private let lock = NSLock()
+
+    init(limit: Int) {
+        self.limit = limit
+    }
+
+    func start(_ task: URLSessionDataTask, _ continuation: CheckedContinuation<Data?, Never>) {
+        lock.withLock { self.continuation = continuation }
+        task.resume()
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        dataTask: URLSessionDataTask,
+        didReceive response: URLResponse,
+        completionHandler: @escaping (URLSession.ResponseDisposition) -> Void
+    ) {
+        guard let http = response as? HTTPURLResponse,
+              (200 ... 299).contains(http.statusCode),
+              // A redirect must not leave HTTPS.
+              http.url?.scheme?.lowercased() == "https",
+              // Refused before reading when the server says up front it is too big.
+              response.expectedContentLength <= Int64(limit)
+        else {
+            refused = true
+            completionHandler(.cancel)
+            return
+        }
+        if response.expectedContentLength > 0 {
+            body.reserveCapacity(Int(response.expectedContentLength))
+        }
+        completionHandler(.allow)
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        body.append(data)
+        // A missing or false Content-Length is caught here instead.
+        if body.count > limit {
+            refused = true
+            dataTask.cancel()
+        }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        let result = error == nil && !refused ? body : nil
+        let waiting = lock.withLock {
+            defer { continuation = nil }
+            return continuation
+        }
+        waiting?.resume(returning: result)
     }
 }
