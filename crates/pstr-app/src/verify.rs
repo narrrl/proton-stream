@@ -17,10 +17,25 @@ use std::io::{Read as _, Write as _};
 /// followed by the page's URL.
 pub const ARG: &str = "--human-verification";
 
-/// Forwards every message the page posts to this process. The page targets
-/// `window.parent`, which for a top-level page is the page itself, so a
-/// listener on its own window hears it.
+/// Forwards every message the page posts to this process.
+///
+/// The page picks its channel by what it finds: `window.AndroidInterface`
+/// gets the message as JSON text, `window.chrome.webview` (WebView2, on
+/// Windows) gets it as an object, and otherwise it posts to `window.parent`,
+/// which for a top-level page is the page itself, so a listener on its own
+/// window hears it. wry reads WebView2 messages with
+/// `TryGetWebMessageAsString`, which fails on an object, so on Windows the
+/// completion was dropped and the sign-in never went on (#88). There the
+/// bridge offers `AndroidInterface`, which the page prefers, so the message
+/// arrives as text.
 const BRIDGE: &str = r#"
+if (window.chrome && window.chrome.webview && !window.AndroidInterface) {
+    window.AndroidInterface = {
+        dispatch: function (message) {
+            try { window.ipc.postMessage(String(message)); } catch (e) {}
+        }
+    };
+}
 window.addEventListener('message', function (event) {
     try {
         window.ipc.postMessage(typeof event.data === 'string' ? event.data : JSON.stringify(event.data));
