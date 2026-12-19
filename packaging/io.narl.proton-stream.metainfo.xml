@@ -86,21 +86,36 @@
   <screenshots>
     <screenshot type="default">
       <caption>Home, with the hero carousel and shelves</caption>
-      <image>https://raw.githubusercontent.com/narrrl/proton-stream/v2.5.0/images/desktop-home.png</image>
+      <image>https://raw.githubusercontent.com/narrrl/proton-stream/v2.10.0/images/desktop-home.png</image>
     </screenshot>
     <screenshot>
       <caption>The whole library, filtered and sorted</caption>
-      <image>https://raw.githubusercontent.com/narrrl/proton-stream/v2.5.0/images/desktop-library.png</image>
+      <image>https://raw.githubusercontent.com/narrrl/proton-stream/v2.10.0/images/desktop-library.png</image>
     </screenshot>
     <screenshot>
       <caption>A title page with its seasons and episodes</caption>
-      <image>https://raw.githubusercontent.com/narrrl/proton-stream/v2.5.0/images/desktop-title.png</image>
+      <image>https://raw.githubusercontent.com/narrrl/proton-stream/v2.10.0/images/desktop-title.png</image>
     </screenshot>
   </screenshots>
 
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="2.10.0" date="2026-12-19">
+      <description>
+        <p>Redesigned title pages and library, and accounts with post-quantum encryption.</p>
+        <ul>
+          <li>Accounts that turned on post-quantum encryption in Proton can sign in and open their folders again.</li>
+          <li>The library is split into Home and All titles, and All titles can be shown as a list.</li>
+          <li>Home leaves room for a whole Continue watching row under the banner.</li>
+          <li>A wide title page shows its details beside the episodes.</li>
+          <li>The playing episode no longer changes when the library refreshes, and the player says when it has left the library.</li>
+          <li>Android and iOS: title pages open on their episodes, and one download button shows every state, with a retry after a failure.</li>
+          <li>Android TV: a larger Play button, the focused poster named in full, and Back returns to the control you came from.</li>
+          <li>A settings file written by another build no longer reads as broken.</li>
+        </ul>
+      </description>
+    </release>
     <release version="2.9.0" date="2026-12-15">
       <description>
         <p>Better on Android TV, styled subtitles, and a phone remote.</p>
