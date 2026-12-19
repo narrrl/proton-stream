@@ -1,5 +1,6 @@
 package io.narl.protonstream.ui.tv
 
+import io.narl.protonstream.ui.caption
 import io.narl.protonstream.ui.theme.horizontalScrim
 import io.narl.protonstream.ui.theme.verticalScrim
 import io.narl.protonstream.ui.theme.CORNER_SHEET
@@ -20,6 +21,7 @@ import androidx.compose.ui.zIndex
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
@@ -198,15 +200,32 @@ internal fun PosterCard(
                 badge?.let { Badge(it, Modifier.align(Alignment.TopStart).padding(6.dp)) }
             }
         }
+        // The name in full once the card has the focus, running across if it
+        // is wider than the card, with what tells it from a title of a
+        // similar name — its year and size — on a line of its own. That line
+        // is kept, empty, under every other card, so moving the focus never
+        // shifts the rows.
         Text(
             title.displayName,
             style = MaterialTheme.typography.labelLarge,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 8.dp),
+            modifier = Modifier
+                .padding(top = 8.dp)
+                .then(if (focused) Modifier.basicMarquee(initialDelayMillis = MARQUEE_DELAY_MS) else Modifier),
+        )
+        Text(
+            if (focused) title.caption() else "",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
+
+/** How long a focused card's name waits before it runs across. */
+private const val MARQUEE_DELAY_MS = 600
 
 /**
  * A wide card: a frame of the episode, how far through it is, and its name.
