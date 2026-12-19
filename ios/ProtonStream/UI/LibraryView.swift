@@ -620,6 +620,19 @@ private func featuredTitles(_ pictured: [TitleRecord], _ resumable: [Resumable])
     return picked
 }
 
+/// Whether a title's page covers the library. On a phone the library stays
+/// composed under the page, so it never disappears and has to be told.
+private struct LibraryCoveredKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    var libraryCovered: Bool {
+        get { self[LibraryCoveredKey.self] }
+        set { self[LibraryCoveredKey.self] = newValue }
+    }
+}
+
 /// The banner at the top of the library: one title at a time, edge to edge
 /// under the status bar, turning to the next every `holdSeconds` — a swipe
 /// starts the count again. It holds still under Reduce Motion and VoiceOver,
@@ -634,6 +647,7 @@ private struct FeaturedBanner: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @Environment(\.scenePhase) private var phase
+    @Environment(\.libraryCovered) private var covered
     @State private var shown = ""
     @State private var onScreen = false
 
@@ -642,7 +656,7 @@ private struct FeaturedBanner: View {
         // A page turning under VoiceOver moves what is read out, and one
         // turning where nobody sees it is work for nothing. As on Android
         // (`FeaturedBanner`).
-        let turning = titles.count > 1 && !reduceMotion && !voiceOver && phase == .active && onScreen
+        let turning = titles.count > 1 && !reduceMotion && !voiceOver && phase == .active && onScreen && !covered
         TabView(selection: Binding(get: { current }, set: { shown = $0 })) {
             ForEach(titles, id: \.key) { title in
                 FeaturedPage(
