@@ -797,6 +797,7 @@ struct PosterTile: View {
     /// `New`, `3 new`, or an airing show's countdown, at the top left.
     var badge: String?
     @Environment(\.scheme) private var scheme
+    @Environment(\.selectedTitle) private var selected
 
     init(title: TitleRecord, folded: Int = 0, badge: String? = nil) {
         self.title = title
@@ -810,6 +811,11 @@ struct PosterTile: View {
                 .accessibilityHidden(true)
                 .aspectRatio(2 / 3, contentMode: .fit)
                 .clipShape(RoundedRectangle(cornerRadius: Corner.standard))
+                .overlay {
+                    if selected == title.key {
+                        RoundedRectangle(cornerRadius: Corner.standard).strokeBorder(scheme.primary, lineWidth: 3)
+                    }
+                }
                 .overlay(alignment: .topTrailing) {
                     if folded > 0 {
                         Text("+\(folded)")
@@ -841,6 +847,21 @@ struct PosterTile: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
+        .accessibilityAddTraits(selected == title.key ? .isSelected : [])
+    }
+}
+
+/// The title open beside the library on an iPad, whose tile is ringed so the
+/// library pane shows where the page beside it came from. Nil on a phone,
+/// where the page covers the library. As on Android (`LocalSelectedTitle`).
+private struct SelectedTitleKey: EnvironmentKey {
+    static let defaultValue: String? = nil
+}
+
+extension EnvironmentValues {
+    var selectedTitle: String? {
+        get { self[SelectedTitleKey.self] }
+        set { self[SelectedTitleKey.self] = newValue }
     }
 }
 

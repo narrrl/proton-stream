@@ -1,5 +1,7 @@
 package io.narl.protonstream.ui
 
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.foundation.border
 import io.narl.protonstream.ui.theme.TileShape
 import io.narl.protonstream.ui.theme.verticalScrim
 import io.narl.protonstream.ui.theme.LocalBrand
@@ -1152,6 +1154,13 @@ private fun ContinueCard(entry: Resumable, onClick: () -> Unit, onLongClick: () 
  * only one copy of a title on screen can, and a shelf may hold the same title
  * as the grid.
  */
+/**
+ * The title open beside the library on a tablet, whose tile is ringed so the
+ * library pane shows where the page beside it came from. Null on a phone,
+ * where the page covers the library.
+ */
+internal val LocalSelectedTitle = compositionLocalOf<String?> { null }
+
 @Composable
 private fun PosterTile(
     title: TitleRecord,
@@ -1162,9 +1171,11 @@ private fun PosterTile(
     shared: Boolean = true,
     badge: String? = title.badge,
 ) {
+    val chosen = LocalSelectedTitle.current?.let { it == title.key }
     Column(
         modifier
             .returnsFocus(title.key)
+            .then(if (chosen != null) Modifier.semantics { selected = chosen } else Modifier)
             .focusHighlight(MaterialTheme.shapes.medium, grow = true)
             .onMenuKey(onLongClick)
             .clip(TileShape)
@@ -1178,6 +1189,13 @@ private fun PosterTile(
                     .fillMaxWidth()
                     .aspectRatio(2f / 3f)
                     .clip(MaterialTheme.shapes.medium)
+                    .then(
+                        if (chosen == true) {
+                            Modifier.border(3.dp, MaterialTheme.colorScheme.primary, MaterialTheme.shapes.medium)
+                        } else {
+                            Modifier
+                        },
+                    )
                     .clearAndSetSemantics {},
                 fallback = title.thumbnailSource,
                 // The tile's height, at the widest a grid column gets.

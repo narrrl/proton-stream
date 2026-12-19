@@ -179,6 +179,9 @@ The page opens on the episodes, so the next one is on the first screen.
 - A film has no tabs: its description and its one file are on the page itself.
 - On an iPhone or iPad, **About** is a button beside **My List** and **Download** rather than a
   tab, and opens a sheet over the page.
+- On a tablet held wide enough, the title's page opens beside the library rather than over it.
+  The tile of the open title has a ring in the accent colour, so you can see where you are in
+  the library.
 
 An episode counts as watched once you have seen 90% of it.
 
