@@ -70,6 +70,7 @@ import androidx.tv.material3.Text
 import io.narl.protonstream.ui.Backdrop
 import io.narl.protonstream.ui.RemoteArtwork
 import io.narl.protonstream.ui.onMenuKey
+import io.narl.protonstream.ui.LocalFocusSection
 import io.narl.protonstream.ui.returnsFocus
 import io.narl.protonstream.ui.theme.AccentProgress
 import io.narl.protonstream.ui.thumbnailSource
@@ -223,6 +224,7 @@ internal fun EpisodeCard(
                 .fillMaxWidth()
                 .aspectRatio(16f / 9f)
                 .cardFocus(focused)
+                .returnsFocus(title.key)
                 .onMenuKey(onMenu)
                 .onFocusChanged {
                     focused = it.isFocused
@@ -303,15 +305,19 @@ internal fun CardRow(
             style = MaterialTheme.typography.titleMedium,
             modifier = Modifier.padding(start = TV_SIDE, bottom = 4.dp),
         )
-        ScrollsTo(TV_SIDE) {
-            LazyRow(
-                state = state,
-                modifier = Modifier.focusRestorer(),
-                // Room around the cards for one to grow into when it is focused.
-                contentPadding = PaddingValues(horizontal = TV_SIDE, vertical = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(20.dp),
-                content = content,
-            )
+        // The row's cards give the focus back by their heading as well as
+        // their title: see `returnsFocus`.
+        CompositionLocalProvider(LocalFocusSection provides heading) {
+            ScrollsTo(TV_SIDE) {
+                LazyRow(
+                    state = state,
+                    modifier = Modifier.focusRestorer(),
+                    // Room around the cards for one to grow into when it is focused.
+                    contentPadding = PaddingValues(horizontal = TV_SIDE, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(20.dp),
+                    content = content,
+                )
+            }
         }
     }
 }

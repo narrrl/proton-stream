@@ -32,6 +32,7 @@ import io.narl.protonstream.ui.tv.TvBrowse
 import io.narl.protonstream.ui.tv.TvHome
 import io.narl.protonstream.ui.tv.TvSearch
 import io.narl.protonstream.ui.tv.TvTheme
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -144,5 +145,34 @@ class TvTest {
         val cards = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.OnLongClick))
             .fetchSemanticsNodes().size
         assertTrue("$cards cards composed", cards in 1..100)
+    }
+
+    private fun focusReturnedTo(section: String, page: LazyListState = LazyListState()): Pair<String, String>? {
+        var focused: Pair<String, String>? = null
+        compose.setContent {
+            val modes = LocalInputModeManager.current
+            LaunchedEffect(Unit) { modes.requestInputMode(InputMode.Keyboard) }
+            val back = FocusReturn("akira", section, onFocused = { s, k -> focused = s to k }) {}
+            ProtonStreamTheme {
+                CompositionLocalProvider(LocalArtworkLoading provides false, LocalFocusReturn provides back) {
+                    TvTheme {
+                        TvHome(ScreenshotTest.MATCHED, ScreenshotTest.TV_ACTIONS, { LazyListState() }, page, { null }, {})
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        return focused
+    }
+
+    @Test
+    fun `a title on a shelf and in the grid takes the focus back on the shelf it was opened from`() {
+        assertEquals("From MAPPA" to "akira", focusReturnedTo("From MAPPA"))
+    }
+
+    @Test
+    fun `a title on a shelf and in the grid takes the focus back in the grid it was opened from`() {
+        // Scrolled down to the grid, as the page was kept while the title was open.
+        assertEquals("all" to "akira", focusReturnedTo("all", LazyListState(firstVisibleItemIndex = 99)))
     }
 }

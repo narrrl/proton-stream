@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RemoveCircleOutline
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,6 +46,7 @@ import androidx.tv.material3.FilterChip
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import io.narl.protonstream.ui.AppUiState
+import io.narl.protonstream.ui.LocalFocusSection
 
 import io.narl.protonstream.ui.RemoteLogo
 import io.narl.protonstream.ui.Resumable
@@ -271,21 +273,23 @@ internal fun LazyListScope.posterRows(
     ) { row ->
         Column {
             if (row == 0) heading?.invoke()
-            Row(
-                Modifier
-                    .padding(horizontal = TV_SIDE)
-                    .padding(top = if (row == 0) ROW_PADDING else above, bottom = ROW_PADDING),
-                horizontalArrangement = Arrangement.spacedBy(GRID_GAP),
-            ) {
-                for (index in row * across until minOf(tiles.size, (row + 1) * across)) {
-                    val (title, folded) = tiles[index]
-                    PosterCard(
-                        title,
-                        { onOpen(title) },
-                        { onMenu(title) },
-                        onFocus = onFocus,
-                        badge = if (folded > 0) "+$folded" else title.badge,
-                    )
+            CompositionLocalProvider(LocalFocusSection provides name) {
+                Row(
+                    Modifier
+                        .padding(horizontal = TV_SIDE)
+                        .padding(top = if (row == 0) ROW_PADDING else above, bottom = ROW_PADDING),
+                    horizontalArrangement = Arrangement.spacedBy(GRID_GAP),
+                ) {
+                    for (index in row * across until minOf(tiles.size, (row + 1) * across)) {
+                        val (title, folded) = tiles[index]
+                        PosterCard(
+                            title,
+                            { onOpen(title) },
+                            { onMenu(title) },
+                            onFocus = onFocus,
+                            badge = if (folded > 0) "+$folded" else title.badge,
+                        )
+                    }
                 }
             }
         }

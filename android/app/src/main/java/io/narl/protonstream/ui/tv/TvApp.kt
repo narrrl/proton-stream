@@ -165,13 +165,29 @@ fun TvApp(
 
     val selectedTitle = state.titles.firstOrNull { it.key == selectedTitleKey }
     val playing = playingTitleKey?.let { key -> state.titles.firstOrNull { it.key == key } }
+    // The card the focus was last on, and the one a title or the player was
+    // opened from, which takes the focus back when it closes
+    // (`returnsFocus`): by its row as well as its title, since a title can be
+    // on a shelf and in the grid under it.
+    val focusedCard = remember { arrayOfNulls<CardAnchor>(1) }
+    var openedFrom by remember { mutableStateOf<CardAnchor?>(null) }
+    var playedFrom by remember { mutableStateOf<CardAnchor?>(null) }
+    var returnFocusTo by remember { mutableStateOf<String?>(null) }
+    var returnSection by remember { mutableStateOf<String?>(null) }
+    val returnTo = { anchor: CardAnchor ->
+        returnFocusTo = anchor.key
+        returnSection = anchor.section
+    }
     val play = { title: TitleRecord, index: Int ->
+        playedFrom = if (selectedTitleKey == null) focusedCard[0] else null
         playingTitleKey = title.key
         playingMedia = mediaKeyAt(title.seasons.flatMap(SeasonRecord::episodes), index)
     }
     val close = {
         playingTitleKey = null
         model.playerClosed()
+        playedFrom?.let(returnTo)
+        playedFrom = null
     }
 
     LaunchedEffect(shareLink) {
@@ -227,16 +243,29 @@ fun TvApp(
     }
     // Closing a title disposes the card it was opened from, and the focus with
     // it; the card takes it back (`returnsFocus`).
-    var returnFocusTo by remember { mutableStateOf<String?>(null) }
     var lastTitle by remember { mutableStateOf(selectedTitleKey) }
     LaunchedEffect(selectedTitleKey) {
-        if (selectedTitleKey == null) returnFocusTo = lastTitle
+        if (selectedTitleKey == null && lastTitle != null) {
+            openedFrom?.let(returnTo) ?: run { returnFocusTo = lastTitle }
+            openedFrom = null
+        }
         lastTitle = selectedTitleKey
+    }
+    // A card that is no longer in its row — the shelf emptied, a filter hid
+    // it — never answers; then any card of the title takes the focus back.
+    LaunchedEffect(returnFocusTo, returnSection) {
+        if (returnSection != null) {
+            delay(FOCUS_RETURN_GRACE_MS)
+            returnSection = null
+        }
     }
 
     val homeActions = HomeActions(
         onPlay = play,
-        onOpen = { selectedTitleKey = it.key },
+        onOpen = {
+            if (selectedTitleKey == null) openedFrom = focusedCard[0]
+            selectedTitleKey = it.key
+        },
         onSetOnList = model::setOnList,
         onSetTitleWatched = model::setTitleWatched,
         onForgetPosition = model::forgetPosition,
@@ -335,7 +364,16 @@ fun TvApp(
                         }
                     },
                 ) {
-                    CompositionLocalProvider(LocalFocusReturn provides FocusReturn(returnFocusTo) { returnFocusTo = null }) {
+                    CompositionLocalProvider(
+                        LocalFocusReturn provides FocusReturn(
+                            returnFocusTo,
+                            returnSection,
+                            onFocused = { section, key -> focusedCard[0] = CardAnchor(section, key) },
+                        ) {
+                            returnFocusTo = null
+                            returnSection = null
+                        },
+                    ) {
                         Box(
                             Modifier
                                 .fillMaxSize()
@@ -549,3 +587,9 @@ private fun Page(
 
 /** Long enough for a page's own focus (a title's Play, a card coming back) to land first. */
 private const val FOCUS_SETTLE_MS = 150L
+
+/** A card by the row or grid it is in and the title it shows. */
+private data class CardAnchor(val section: String, val key: String)
+
+/** How long a card named by its row has to take the focus back before any card of the title may. */
+private const val FOCUS_RETURN_GRACE_MS = 500L
