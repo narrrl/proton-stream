@@ -28,6 +28,8 @@ pub struct DesktopPrefs {
     pub filter: crate::app::Filter,
     pub sort: pstr_core::browse::Sort,
     pub grouped: bool,
+    /// Which of the library's two views it opens on.
+    pub library_mode: LibraryMode,
     /// The library's offer of posters and synopses was turned down.
     pub metadata_offer_dismissed: bool,
     /// How large text and controls are drawn, in percent. Per computer, not
@@ -45,6 +47,7 @@ impl Default for DesktopPrefs {
             // On: a share holding a series and its three films is four tiles
             // of the same picture otherwise.
             grouped: true,
+            library_mode: LibraryMode::default(),
             metadata_offer_dismissed: false,
             text_size: 100,
         }
@@ -60,6 +63,17 @@ impl DesktopPrefs {
     pub fn cache_bytes(&self) -> u64 {
         u64::from(self.cache_gib.clamp(1, 64)) << 30
     }
+}
+
+/// The library's two views: what to watch next, or every title.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LibraryMode {
+    /// The banner, Continue watching and the shelves.
+    #[default]
+    Home,
+    /// The whole catalog under a line of its filters, sort and grouping.
+    All,
 }
 
 /// The prefs and where they live.

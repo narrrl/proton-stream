@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use pstr_core::appearance::Tiles;
 use pstr_core::library::{Library, Title, TitleKind};
 
-use crate::app::{Action, Filter, LibraryView, Page, Sort};
+use crate::app::{Action, Filter, LibraryMode, LibraryView, Page, Sort};
 use crate::playback::PlaybackTarget;
 use crate::theme;
 use crate::ui::Art;
@@ -39,12 +39,14 @@ pub fn show(ui: &mut egui::Ui, art: &mut Art<'_>, shelves: Shelves<'_>, actions:
         offer_metadata,
     } = shelves;
     let searching = !search.trim().is_empty();
-    let featured = if searching {
-        Vec::new()
-    } else {
+    // A search reaches past both views and lists what it finds under the bar.
+    let home = !searching && view.mode == LibraryMode::Home && has_home(view);
+    let featured = if home {
         // From lists the view keeps per library, not a scan of every title's
         // metadata per frame: this runs on every repaint of the page.
         featured_from(library, &view.resumable, &view.pictured, today())
+    } else {
+        Vec::new()
     };
     // The panel leaves the top margin to this page, for the banner to start
     // under the bar.
@@ -66,56 +68,30 @@ pub fn show(ui: &mut egui::Ui, art: &mut Art<'_>, shelves: Shelves<'_>, actions:
     };
     let matches = pick(&view.matches);
 
+    if !home {
+        // Outside the scroll: what the grid is showing, and the way back to
+        // every title, stay in sight however far down it is read.
+        grid_line(ui, view, matches.len(), search, actions);
+        ui.add_space(theme::space::S);
+    }
+
     egui::ScrollArea::vertical()
-        .id_salt("library page")
+        // One per view, so each keeps its own place.
+        .id_salt(if home { "library home" } else { "library all" })
         .auto_shrink([false, false])
         .show(ui, |ui| {
-            // Measured under the banner on the last frame: what has to fit
-            // below it for the page to open on a whole Continue watching row.
-            let below_id = egui::Id::new("library below hero");
-            let below = ui.data(|data| data.get_temp::<f32>(below_id));
-            let resumable = pick(&view.resumable);
-            if !featured.is_empty() {
-                let height = hero_height(
-                    ui.ctx().content_rect().height(),
-                    ui.clip_rect().height(),
-                    (!resumable.is_empty()).then(|| below.unwrap_or(DEFAULT_BELOW)),
+            if home {
+                home_page(
+                    ui,
+                    art,
+                    &featured,
+                    &shelves_of(view, &pick),
+                    view,
+                    tiles,
+                    offer_metadata,
+                    actions,
                 );
-                hero(ui, art, &featured, &view.listed, height, actions);
-            }
-            let top = ui.next_widget_position().y;
-            if !featured.is_empty() {
-                ui.add_space(theme::space::L);
-            }
-            if !searching && offer_metadata {
-                metadata_offer(ui, actions);
-                ui.add_space(theme::space::XL);
-            }
-            if !searching {
-                if !resumable.is_empty() {
-                    ui::section(ui, "Continue watching");
-                    continue_row(ui, art, &resumable, view, actions);
-                    let measured = ui.next_widget_position().y - top;
-                    if below.is_none_or(|below| (below - measured).abs() > 1.0) {
-                        ui.data_mut(|data| data.insert_temp(below_id, measured));
-                        // Drawn again at once rather than a frame with the
-                        // banner at the wrong height.
-                        if !featured.is_empty() {
-                            ui.ctx().request_discard("the banner's height");
-                        }
-                    }
-                    ui.add_space(theme::space::XL);
-                }
-                // Only over the whole library: under a filter, a shelf of
-                // titles the grid below is hiding reads as the filter not
-                // working.
-                if view.filter == Filter::All {
-                    for (label, indices) in &view.shelves {
-                        ui::section(ui, label);
-                        shelf_row(ui, art, label, &pick(indices), view, tiles, actions);
-                        ui.add_space(theme::space::XL);
-                    }
-                }
+                return;
             }
 
             if searching && !view.found.is_empty() {
@@ -126,25 +102,6 @@ pub fn show(ui: &mut egui::Ui, art: &mut Art<'_>, shelves: Shelves<'_>, actions:
                     return;
                 }
             }
-
-            ui.horizontal(|ui| {
-                ui::section(
-                    ui,
-                    &if searching {
-                        format!(
-                            "{} matching {:?}",
-                            plural(matches.len(), "title"),
-                            search.trim()
-                        )
-                    } else {
-                        plural(matches.len(), "title")
-                    },
-                );
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    shelf_controls(ui, view, actions);
-                });
-            });
-            ui.add_space(theme::space::S);
 
             if matches.is_empty() {
                 ui.add_space(theme::space::M);
@@ -158,6 +115,142 @@ pub fn show(ui: &mut egui::Ui, art: &mut Art<'_>, shelves: Shelves<'_>, actions:
 
             grid(ui, art, &matches, view, tiles, true, actions);
         });
+}
+
+/// Whether Home has anything of its own to show: something to resume or a
+/// shelf. Without either it would be the banner over nothing, so the library
+/// shows every title and offers no switch.
+pub fn has_home(view: &LibraryView) -> bool {
+    !view.resumable.is_empty() || !view.shelves.is_empty()
+}
+
+/// Home's rows, as titles: Continue watching, then the shelves.
+struct HomeRows<'a> {
+    resumable: Vec<&'a Title>,
+    shelves: Vec<(&'a str, Vec<&'a Title>)>,
+    /// How many titles All titles holds, for the way there.
+    total: usize,
+}
+
+fn shelves_of<'a>(
+    view: &'a LibraryView,
+    pick: &dyn Fn(&[usize]) -> Vec<&'a Title>,
+) -> HomeRows<'a> {
+    HomeRows {
+        resumable: pick(&view.resumable),
+        shelves: view
+            .shelves
+            .iter()
+            .map(|(label, indices)| (label.as_str(), pick(indices)))
+            .collect(),
+        total: view.matches.len(),
+    }
+}
+
+/// Home: the banner, Continue watching and the shelves, then the way to
+/// every title.
+#[allow(clippy::too_many_arguments)]
+fn home_page(
+    ui: &mut egui::Ui,
+    art: &mut Art<'_>,
+    featured: &[&Title],
+    rows: &HomeRows<'_>,
+    view: &LibraryView,
+    tiles: Tiles,
+    offer_metadata: bool,
+    actions: &mut Vec<Action>,
+) {
+    // Measured under the banner on the last frame: what has to fit below it
+    // for the page to open on a whole Continue watching row.
+    let below_id = egui::Id::new("library below hero");
+    let below = ui.data(|data| data.get_temp::<f32>(below_id));
+    if !featured.is_empty() {
+        let height = hero_height(
+            ui.ctx().content_rect().height(),
+            ui.clip_rect().height(),
+            (!rows.resumable.is_empty()).then(|| below.unwrap_or(DEFAULT_BELOW)),
+        );
+        hero(ui, art, featured, &view.listed, height, actions);
+    }
+    let top = ui.next_widget_position().y;
+    if !featured.is_empty() {
+        ui.add_space(theme::space::L);
+    }
+    if offer_metadata {
+        metadata_offer(ui, actions);
+        ui.add_space(theme::space::XL);
+    }
+    if !rows.resumable.is_empty() {
+        ui::section(ui, "Continue watching");
+        continue_row(ui, art, &rows.resumable, view, actions);
+        let measured = ui.next_widget_position().y - top;
+        if below.is_none_or(|below| (below - measured).abs() > 1.0) {
+            ui.data_mut(|data| data.insert_temp(below_id, measured));
+            // Drawn again at once rather than a frame with the banner at
+            // the wrong height.
+            if !featured.is_empty() {
+                ui.ctx().request_discard("the banner's height");
+            }
+        }
+        ui.add_space(theme::space::XL);
+    }
+    for (label, titles) in &rows.shelves {
+        ui::section(ui, label);
+        shelf_row(ui, art, label, titles, view, tiles, actions);
+        ui.add_space(theme::space::XL);
+    }
+    if ui
+        .button(format!(
+            "All {}  {}",
+            plural(rows.total, "title"),
+            egui_phosphor::regular::ARROW_RIGHT
+        ))
+        .clicked()
+    {
+        actions.push(Action::SetLibraryMode(LibraryMode::All));
+    }
+    ui.add_space(theme::space::XL);
+}
+
+/// The line over All titles: how many the grid shows, and what decides
+/// which and in what order, with one click back to every title.
+fn grid_line(
+    ui: &mut egui::Ui,
+    view: &LibraryView,
+    count: usize,
+    search: &str,
+    actions: &mut Vec<Action>,
+) {
+    let search = search.trim();
+    ui.horizontal(|ui| {
+        ui::section(
+            ui,
+            &if search.is_empty() {
+                plural(count, "title")
+            } else {
+                format!("{} matching {search:?}", plural(count, "title"))
+            },
+        );
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            shelf_controls(ui, view, actions);
+            if is_arranged(view) {
+                ui.add_space(theme::space::M);
+                if ui
+                    .button("Reset")
+                    .on_hover_text("Every title, franchises folded, in the default order")
+                    .clicked()
+                {
+                    actions.push(Action::ResetShelf);
+                }
+            }
+        });
+    });
+}
+
+/// Whether the grid is filtered, sorted or grouped otherwise than it opens.
+fn is_arranged(view: &LibraryView) -> bool {
+    let fresh = LibraryView::default();
+    (view.filter, view.sort, view.grouped) != (fresh.filter, fresh.sort, fresh.grouped)
 }
 
 /// What a search found besides titles, above the titles it found: the
@@ -1271,6 +1364,28 @@ pub fn plural(count: usize, noun: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn home_is_offered_only_with_something_to_resume_or_a_shelf() {
+        let mut view = LibraryView::default();
+        assert!(!has_home(&view));
+        view.resumable = vec![0];
+        assert!(has_home(&view));
+        view.resumable.clear();
+        view.shelves = vec![("Recently added".to_owned(), vec![0])];
+        assert!(has_home(&view));
+    }
+
+    #[test]
+    fn reset_is_offered_only_once_the_grid_is_arranged_otherwise() {
+        let mut view = LibraryView::default();
+        assert!(!is_arranged(&view));
+        view.filter = Filter::Films;
+        assert!(is_arranged(&view));
+        view.filter = Filter::All;
+        view.grouped = !view.grouped;
+        assert!(is_arranged(&view));
+    }
 
     #[test]
     fn the_banner_leaves_room_for_a_whole_continue_watching_row() {
