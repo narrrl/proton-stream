@@ -949,6 +949,22 @@ pub fn card_height(width: f32, aspect: f32) -> f32 {
     (width * aspect).round() + CARD_TEXT_HEIGHT
 }
 
+/// The room a [`card`] takes, for one off screen: allocated, named and
+/// focusable like the card, so the keyboard still reaches it and brings it
+/// into view, but with no picture asked for and no text laid out.
+///
+/// Allocated the same way as [`card`], so a tile keeps its id, and its focus,
+/// as it scrolls in and out of view.
+pub fn card_slot(ui: &mut egui::Ui, name: &str, width: f32, aspect: f32) -> egui::Response {
+    let (_, response) =
+        ui.allocate_exact_size(Vec2::new(width, card_height(width, aspect)), Sense::click());
+    let response = response.named(name);
+    if response.gained_focus() {
+        response.scroll_to_me(None);
+    }
+    response
+}
+
 /// Draw one tile and report whether it was clicked.
 ///
 /// A landscape picture is cropped to fill: a grid of differently-shaped black

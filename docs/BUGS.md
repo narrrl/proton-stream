@@ -521,6 +521,31 @@ on the laptop is still to be confirmed.
 
 ## Fixed
 
+### B81 — a library reload could switch the player to a neighbouring episode
+
+**Symptom.** Found in the experience audit of 2.9.0, not on a device. With E1
+and E3 of a series in the library and E3 playing, a crawl that brings in E2
+leaves the player showing E2: the next save writes E3's position to E2, and
+Next and Previous step from the wrong place. An episode removed under the
+player was replaced the same way.
+
+**Cause.** Phone and TV kept the playing episode as a title key and an index,
+and clamped that index into the playlist rebuilt from the reloaded library.
+E3 was at index 1 before the reload and E2 is at index 1 after it. iOS found
+a moved episode by its identity, but when the episode had gone it took the
+new playlist with the old index.
+
+**Fix.** The episode is kept by its share and link (`mediaKey`), saved across
+process recreation, and looked up in each rebuilt playlist
+(`playback/PlayingEpisode.kt`, `resolvePlaying` in `PlayerHost.swift`). If the
+episode is no longer in the library, it keeps playing on its own, a playlist
+of one with no neighbour to step to. It is never replaced by another episode.
+
+**Verified.** `PlayingEpisodeTest` (insertion before, reorder, removal,
+advance after insertion, restoring a saved identity) and the Swift
+`PlayingEpisodeTests`. The `process-recreation` acceptance case now also
+fails unless the process really was recreated.
+
 ### B80 — 4K AV1 with hardware decoding ran an Android phone out of memory
 
 **Symptom.** On a Pixel 6 (Android 17), a 4K AV1 episode (3840×1604) with

@@ -70,6 +70,7 @@ import androidx.tv.material3.Text
 import io.narl.protonstream.ui.Backdrop
 import io.narl.protonstream.ui.RemoteArtwork
 import io.narl.protonstream.ui.onMenuKey
+import io.narl.protonstream.ui.LocalFocusSection
 import io.narl.protonstream.ui.returnsFocus
 import io.narl.protonstream.ui.theme.AccentProgress
 import io.narl.protonstream.ui.thumbnailSource
@@ -86,6 +87,13 @@ internal val TV_TOP = 27.dp
 
 /** Six to seven posters to a row on a 960 dp screen, a row being one glance. */
 internal val POSTER_WIDTH = 124.dp
+
+/**
+ * What a poster is decoded for: its height, a half again its width, and the
+ * room it grows into when focused. Decoded for its width, a 2:3 poster was
+ * drawn half again larger than its pixels before the focus grew it further.
+ */
+private val POSTER_ART_EDGE = POSTER_WIDTH * 1.6f
 
 /** Continue watching: a frame of the episode, wide enough to read across a room. */
 internal val WIDE_WIDTH = 248.dp
@@ -185,7 +193,7 @@ internal fun PosterCard(
                     title.displayName,
                     Modifier.fillMaxSize().clearAndSetSemantics {},
                     fallback = title.thumbnailSource,
-                    maxEdge = POSTER_WIDTH,
+                    maxEdge = POSTER_ART_EDGE,
                 )
                 badge?.let { Badge(it, Modifier.align(Alignment.TopStart).padding(6.dp)) }
             }
@@ -223,6 +231,7 @@ internal fun EpisodeCard(
                 .fillMaxWidth()
                 .aspectRatio(16f / 9f)
                 .cardFocus(focused)
+                .returnsFocus(title.key)
                 .onMenuKey(onMenu)
                 .onFocusChanged {
                     focused = it.isFocused
@@ -303,15 +312,19 @@ internal fun CardRow(
             style = MaterialTheme.typography.titleMedium,
             modifier = Modifier.padding(start = TV_SIDE, bottom = 4.dp),
         )
-        ScrollsTo(TV_SIDE) {
-            LazyRow(
-                state = state,
-                modifier = Modifier.focusRestorer(),
-                // Room around the cards for one to grow into when it is focused.
-                contentPadding = PaddingValues(horizontal = TV_SIDE, vertical = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(20.dp),
-                content = content,
-            )
+        // The row's cards give the focus back by their heading as well as
+        // their title: see `returnsFocus`.
+        CompositionLocalProvider(LocalFocusSection provides heading) {
+            ScrollsTo(TV_SIDE) {
+                LazyRow(
+                    state = state,
+                    modifier = Modifier.focusRestorer(),
+                    // Room around the cards for one to grow into when it is focused.
+                    contentPadding = PaddingValues(horizontal = TV_SIDE, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(20.dp),
+                    content = content,
+                )
+            }
         }
     }
 }

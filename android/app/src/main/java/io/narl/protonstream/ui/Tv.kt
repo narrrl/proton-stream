@@ -113,10 +113,22 @@ private val FOCUS_OUTLINE = 3.dp
  * The title whose tile should take the focus back, and how to say it has.
  *
  * Set by the app when a title closes, read by the tile showing that title.
+ * With a [section], only the tile in that row or grid takes it: a title can be
+ * on a shelf and in the grid under it, and Back should land on the one it was
+ * opened from. [onFocused] hears of every tile that takes the focus, which is
+ * how the app knows where a title was opened from.
  */
-class FocusReturn(val key: String?, val done: () -> Unit)
+class FocusReturn(
+    val key: String?,
+    val section: String? = null,
+    val onFocused: (section: String, key: String) -> Unit = { _, _ -> },
+    val done: () -> Unit,
+)
 
 val LocalFocusReturn = compositionLocalOf<FocusReturn?> { null }
+
+/** The row or grid a tile is in, which [FocusReturn.section] names. */
+val LocalFocusSection = compositionLocalOf { "" }
 
 /**
  * Take the focus back if this is the tile [LocalFocusReturn] names.
@@ -126,12 +138,18 @@ val LocalFocusReturn = compositionLocalOf<FocusReturn?> { null }
  */
 fun Modifier.returnsFocus(key: String): Modifier = composed {
     val back = LocalFocusReturn.current
-    if (back?.key != key) return@composed Modifier
+    val section = LocalFocusSection.current
+    val heard = if (back == null) {
+        Modifier
+    } else {
+        Modifier.onFocusChanged { if (it.isFocused) back.onFocused(section, key) }
+    }
+    if (back?.key != key || (back.section != null && back.section != section)) return@composed heard
     val requester = remember { FocusRequester() }
     val byKeys = keyDriven()
     LaunchedEffect(Unit) {
         if (byKeys) requester.tryFocus()
         back.done()
     }
-    Modifier.focusRequester(requester)
+    heard.focusRequester(requester)
 }

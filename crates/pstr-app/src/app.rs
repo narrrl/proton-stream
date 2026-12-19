@@ -450,6 +450,9 @@ pub struct LibraryView {
     pub history: Vec<ui::history::Entry>,
     /// The "Continue watching" shelf, most recent first, as indices.
     pub resumable: Vec<usize>,
+    /// The titles a provider has a backdrop for, as indices: what the
+    /// banner turns through. See `ui::library::pictured`.
+    pub pictured: Vec<usize>,
     /// What each tile says about what arrived — `New`, `3 new` — by key.
     pub badges: HashMap<String, String>,
     /// The keys on My List.
@@ -494,6 +497,7 @@ impl Default for LibraryView {
             shelves: Vec::new(),
             history: Vec::new(),
             resumable: Vec::new(),
+            pictured: Vec::new(),
             badges: HashMap::new(),
             listed: std::collections::HashSet::new(),
             similar: None,
@@ -554,6 +558,7 @@ impl LibraryView {
         let metadata = inputs.metadata;
         if self.stale {
             self.similar = None;
+            self.pictured = ui::library::pictured(library, metadata);
             let all: Vec<&Title> = library.titles.iter().collect();
             self.franchises = pstr_core::franchise::group(&all, metadata)
                 .into_iter()
@@ -624,12 +629,15 @@ impl LibraryView {
                 added: inputs.added,
             },
         );
-        let index_of = |title: &Title| {
-            library
-                .titles
-                .iter()
-                .position(|candidate| std::ptr::eq(candidate, title))
-        };
+        // By address: `titles` borrows from `library.titles`, and a scan of
+        // the library per tile made arranging a large one quadratic.
+        let at: HashMap<*const Title, usize> = library
+            .titles
+            .iter()
+            .enumerate()
+            .map(|(index, title)| (std::ptr::from_ref(title), index))
+            .collect();
+        let index_of = |title: &Title| at.get(&std::ptr::from_ref(title)).copied();
         // Indices into what was arranged, made indices into the library.
         let entries: Vec<(usize, usize)> = tiles
             .iter()

@@ -42,7 +42,9 @@ pub fn show(ui: &mut egui::Ui, art: &mut Art<'_>, shelves: Shelves<'_>, actions:
     let featured = if searching {
         Vec::new()
     } else {
-        featured(library, view, art.metadata, today())
+        // From lists the view keeps per library, not a scan of every title's
+        // metadata per frame: this runs on every repaint of the page.
+        featured_from(library, &view.resumable, &view.pictured, today())
     };
     // The panel leaves the top margin to this page, for the banner to start
     // under the bar.
@@ -274,27 +276,52 @@ const TURN: f32 = 0.6;
 /// the top of the page is one click from carrying on, then titles a provider
 /// has a backdrop for, starting from a different one each day — the same
 /// order every time the page is opened today, rather than a new one per frame.
+#[cfg(test)]
 fn featured<'a>(
     library: &'a Library,
     view: &LibraryView,
     metadata: &std::collections::HashMap<String, pstr_core::metadata::MetadataRecord>,
     day: u64,
 ) -> Vec<&'a Title> {
-    let mut picked: Vec<&Title> = view
-        .resumable
-        .first()
-        .and_then(|&index| library.titles.get(index))
-        .into_iter()
-        .collect();
-    let pictured: Vec<&Title> = library
+    featured_from(library, &view.resumable, &pictured(library, metadata), day)
+}
+
+/// Every title a provider has a backdrop for, as indices into the library:
+/// what the banner can show besides what was watched last. Kept by the view
+/// and rebuilt with it, when the library or its metadata changes.
+pub(crate) fn pictured(
+    library: &Library,
+    metadata: &std::collections::HashMap<String, pstr_core::metadata::MetadataRecord>,
+) -> Vec<usize> {
+    library
         .titles
         .iter()
-        .filter(|title| {
+        .enumerate()
+        .filter(|(_, title)| {
             metadata
                 .get(&title.key)
                 .and_then(|record| record.metadata.as_ref())
                 .is_some_and(|found| found.wide_art().is_some())
         })
+        .map(|(index, _)| index)
+        .collect()
+}
+
+/// [`featured`], from the lists the view keeps.
+fn featured_from<'a>(
+    library: &'a Library,
+    resumable: &[usize],
+    pictured: &[usize],
+    day: u64,
+) -> Vec<&'a Title> {
+    let mut picked: Vec<&Title> = resumable
+        .first()
+        .and_then(|&index| library.titles.get(index))
+        .into_iter()
+        .collect();
+    let pictured: Vec<&Title> = pictured
+        .iter()
+        .filter_map(|&index| library.titles.get(index))
         .collect();
     if pictured.is_empty() {
         return picked;
@@ -762,10 +789,25 @@ fn shelf_row(
 ) {
     let (width, aspect) = tile_shape(tiles);
     let now = crate::engine::unix_now();
+    let size = egui::Vec2::new(width, ui::card_height(width, aspect));
     ui::shelf(ui, ("shelf", label), |ui| {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = theme::CARD_GAP;
             for title in titles {
+                // A shelf runs past the window's edge, and the page past its
+                // foot: a card out of sight, with one card's lookahead, keeps
+                // its place and its focus but asks for no picture and lays
+                // out no text.
+                let near = egui::Rect::from_min_size(ui.next_widget_position(), size)
+                    .expand2(egui::Vec2::new(width + theme::CARD_GAP, 0.0));
+                if !ui.is_rect_visible(near) {
+                    let response = ui::card_slot(ui, art.name(title), width, aspect);
+                    tile_menu(&response, title, false, view, actions);
+                    if response.clicked() {
+                        actions.push(Action::Goto(Page::Title(title.key.clone())));
+                    }
+                    continue;
+                }
                 let picture = match tiles {
                     Tiles::Posters => art.poster(title),
                     Tiles::Stills => art.of(title),

@@ -45,6 +45,23 @@ final class AppModel {
     /// search through `arrangement`, and a title opened from a search stays one
     /// the app can show. Android's `AppUiState.titles`.
     var titles: [TitleRecord] = []
+    /// Moves with every change to `titles`, which `index` is kept against.
+    /// Bumped by hand where `titles` is written: both places are in this file.
+    @ObservationIgnored private var titlesGeneration = 0
+    @ObservationIgnored private var indexCache: (generation: Int, index: LibraryIndex)?
+
+    /// What the library page derives from `titles`, worked out once per change
+    /// of them rather than on every view update — a keystroke, a menu opening
+    /// and a return from playback each re-evaluate the page.
+    var index: LibraryIndex {
+        // Read whatever the cache holds, so a view reading the index is
+        // updated when the titles change.
+        let titles = titles
+        if let cache = indexCache, cache.generation == titlesGeneration { return cache.index }
+        let built = LibraryIndex(titles)
+        indexCache = (titlesGeneration, built)
+        return built
+    }
     /// What the search found besides titles; nil with no search.
     private(set) var searchExtras: SearchExtrasRecord?
     /// The last few searches on this device, newest first.
@@ -72,6 +89,17 @@ final class AppModel {
     var account = AccountUiState()
 
     @ObservationIgnored private var searchTask: Task<Void, Never>?
+    /// Which build of the library `titles` are; see `libraryRevision()`. What
+    /// work derived from the library is keyed by: it moves when a rematch
+    /// changes titles without changing how many there are.
+    private(set) var revision: UInt64?
+    /// The library read begun last, which alone may publish: a slow search
+    /// for "a" finishing after the one for "ab" must not show its results.
+    @ObservationIgnored private var libraryReads = 0
+    /// The offline pruning and storage count running now, and whether
+    /// another is owed after it.
+    @ObservationIgnored private var upkeep: Task<Void, Never>?
+    @ObservationIgnored private var upkeepOwed = false
     @ObservationIgnored private var started = false
     /// Launch and the first `.active` both ask; one crawl answers.
     @ObservationIgnored private var catchingUp = false
@@ -884,6 +912,7 @@ final class AppModel {
     /// reload still follows, and puts back whatever was really stored.
     private func showWatched(_ targets: [EpisodeRecord], _ watched: Bool) {
         let keys = Set(targets.map { "\($0.shareId)/\($0.linkId)" })
+        titlesGeneration += 1
         titles = titles.map { title in
             guard title.playlist.contains(where: { keys.contains("\($0.shareId)/\($0.linkId)") }) else { return title }
             var title = title
@@ -918,31 +947,63 @@ final class AppModel {
         let filter = filter
         let sort = sort
         let grouped = grouped
+        let held = revision
+        libraryReads += 1
+        let request = libraryReads
         do {
             let result = try await run { engine in
-                // Here rather than inside `library()`, which is read-only
-                // and cached: a full reload is the one place that has
-                // already paid for a walk of the offline files.
-                _ = try engine.pruneOfflineFiles()
-                return Reloaded(
+                Reloaded(
                     shares: try engine.shares(),
-                    titles: try engine.library(search: nil),
-                    arrangement: try engine.arrangement(search: query, filter: filter, sort: sort, grouped: grouped),
+                    library: try readLibrary(engine, filter: filter, sort: sort, grouped: grouped, search: query, held: held),
                     offline: try engine.offlineFiles(),
-                    metadataSettings: try engine.metadataSettings(),
-                    storage: try engine.storageUsage()
+                    metadataSettings: try engine.metadataSettings()
                 )
             }
             loading = false
             shares = result.shares
-            titles = result.titles
-            arrangement = result.arrangement
             offline = result.offline
             metadataSettings = result.metadataSettings
-            storage = result.storage
+            if request == libraryReads { publish(result.library) }
         } catch {
             loading = false
             message = errorMessage(error)
+        }
+        // After the library is on screen, not before it: both walk the disk,
+        // and on a large block cache that walk is what held the first screen
+        // back, for totals only Settings shows.
+        refreshStorage()
+    }
+
+    /// Forget offline files that have gone from the disk, and count what the
+    /// downloads and the streaming cache hold. One at a time: asked again
+    /// while one runs, another runs after it. Never touches watch history.
+    /// Android's `AppViewModel.refreshStorage`.
+    func refreshStorage() {
+        if upkeep != nil {
+            upkeepOwed = true
+            return
+        }
+        upkeep = Task {
+            repeat {
+                upkeepOwed = false
+                do {
+                    let counted = try await run { engine in
+                        let pruned = try engine.pruneOfflineFiles()
+                        return Upkeep(
+                            pruned: pruned,
+                            offline: pruned > 0 ? try engine.offlineFiles() : nil,
+                            storage: try engine.storageUsage()
+                        )
+                    }
+                    storage = counted.storage
+                    if let offline = counted.offline { self.offline = offline }
+                    // The records say which episodes are offline.
+                    if counted.pruned > 0 { await reloadLibrary(query) }
+                } catch {
+                    message = errorMessage(error)
+                }
+            } while upkeepOwed
+            upkeep = nil
         }
     }
 
@@ -951,20 +1012,28 @@ final class AppModel {
         let filter = filter
         let sort = sort
         let grouped = grouped
+        let held = revision
+        libraryReads += 1
+        let request = libraryReads
         do {
-            let (titles, arrangement, extras) = try await run { engine in
-                (
-                    try engine.library(search: nil),
-                    try engine.arrangement(search: search, filter: filter, sort: sort, grouped: grouped),
-                    try search.map { try engine.searchExtras(search: $0) }
-                )
+            let read = try await run { engine in
+                try readLibrary(engine, filter: filter, sort: sort, grouped: grouped, search: search, held: held)
             }
-            self.titles = titles
-            self.arrangement = arrangement
-            self.searchExtras = extras
+            if request == libraryReads { publish(read) }
         } catch {
-            message = errorMessage(error)
+            if request == libraryReads { message = errorMessage(error) }
         }
+    }
+
+    /// Show what `readLibrary` read, keeping the titles held when it did not need new ones.
+    private func publish(_ read: LibraryRead) {
+        if let titles = read.titles {
+            titlesGeneration += 1
+            self.titles = titles
+        }
+        revision = read.revision
+        arrangement = read.arrangement
+        searchExtras = read.extras
     }
 }
 
@@ -989,9 +1058,87 @@ final class BackgroundTask {
 
 private struct Reloaded: @unchecked Sendable {
     let shares: [ShareRecord]
-    let titles: [TitleRecord]
-    let arrangement: ArrangementRecord
+    let library: LibraryRead
     let offline: [OfflineRecord]
     let metadataSettings: MetadataSettingsRecord
+}
+
+private struct Upkeep: @unchecked Sendable {
+    let pruned: UInt32
+    let offline: [OfflineRecord]?
     let storage: StorageUsageRecord
+}
+
+/// One consistent answer: an arrangement, the extras of the same search, and
+/// the titles they are keys into — or nil `titles` when the ones already held
+/// are those. Android's `LibraryRead`.
+struct LibraryRead: @unchecked Sendable {
+    let titles: [TitleRecord]?
+    let arrangement: ArrangementRecord
+    let extras: SearchExtrasRecord?
+    var revision: UInt64 { arrangement.revision }
+}
+
+/// Read the library for `search`, fetching the whole title list only when the
+/// library has moved past `held`, the revision of the titles already held. A
+/// crawl or a save landing between the calls makes them disagree; the read is
+/// then made again, so the keys never point into a different library.
+func readLibrary(
+    search: String?,
+    held: UInt64?,
+    arrangement: (String?) throws -> ArrangementRecord,
+    titles: () throws -> [TitleRecord],
+    extras: (String) throws -> SearchExtrasRecord,
+    revision: () throws -> UInt64
+) rethrows -> LibraryRead {
+    var have = held
+    var fetched: [TitleRecord]?
+    var read: LibraryRead?
+    for _ in 0..<3 {
+        let arranged = try arrangement(search)
+        if arranged.revision != have {
+            fetched = try titles()
+            have = arranged.revision
+        }
+        let found = try search.map(extras)
+        read = LibraryRead(titles: fetched, arrangement: arranged, extras: found)
+        let now = try revision()
+        if now == arranged.revision && (found == nil || found?.revision == now) { break }
+    }
+    return read!
+}
+
+/// `readLibrary` over the engine, arranged as the library is shown.
+private func readLibrary(
+    _ engine: AndroidEngine, filter: LibraryFilter, sort: LibrarySort, grouped: Bool, search: String?, held: UInt64?
+) throws -> LibraryRead {
+    try readLibrary(
+        search: search,
+        held: held,
+        arrangement: { try engine.arrangement(search: $0, filter: filter, sort: sort, grouped: grouped) },
+        titles: { try engine.library(search: nil) },
+        extras: { try engine.searchExtras(search: $0) },
+        revision: { try engine.libraryRevision() }
+    )
+}
+
+/// The library by key, its Continue watching row and the titles the banner
+/// can show: what the library page and the title pages look up, built once
+/// per library. See `AppModel.index`.
+struct LibraryIndex {
+    let byKey: [String: TitleRecord]
+    let resumable: [Resumable]
+    /// Titles a provider has a backdrop for, in library order.
+    let pictured: [TitleRecord]
+
+    init(_ titles: [TitleRecord]) {
+        byKey = Dictionary(titles.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
+        resumable = continueRow(titles)
+        pictured = titles.filter { $0.backdropUrl != nil }
+    }
+}
+
+/// `resumable`, under a name the index's own `resumable` does not shadow.
+private func continueRow(_ titles: [TitleRecord]) -> [Resumable] {
+    resumable(titles)
 }

@@ -29,7 +29,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -63,6 +62,8 @@ import androidx.work.WorkManager
 import io.narl.protonstream.TvRequest
 import io.narl.protonstream.playback.LibmpvHost
 import io.narl.protonstream.playback.PlayerScreen
+import io.narl.protonstream.playback.mediaKeyAt
+import io.narl.protonstream.playback.rememberPlaying
 import io.narl.protonstream.ui.AccountActions
 import io.narl.protonstream.ui.ActivityBanner
 import io.narl.protonstream.ui.AppViewModel
@@ -122,7 +123,9 @@ fun TvApp(
     var place by rememberSaveable { mutableStateOf(Place.Home) }
     var selectedTitleKey by rememberSaveable { mutableStateOf<String?>(null) }
     var playingTitleKey by rememberSaveable { mutableStateOf<String?>(null) }
-    var playingIndex by rememberSaveable { mutableIntStateOf(0) }
+    // The episode by its share and link, not its place in the playlist: a
+    // reload can put another episode at that place. See `PlayingEpisode`.
+    var playingMedia by rememberSaveable { mutableStateOf<String?>(null) }
     var heroKey by rememberSaveable { mutableStateOf<String?>(null) }
     var addingShare by remember { mutableStateOf(false) }
     // The remote's Search key: the Search page, listening.
@@ -160,15 +163,31 @@ fun TvApp(
     val homePage = rememberLazyListState()
     val titlePage = remember(selectedTitleKey) { LazyListState() }
 
-    val selectedTitle = state.titles.firstOrNull { it.key == selectedTitleKey }
-    val playing = playingTitleKey?.let { key -> state.titles.firstOrNull { it.key == key } }
+    val selectedTitle = selectedTitleKey?.let(state.byKey::get)
+    val playing = playingTitleKey?.let { key -> state.byKey[key] }
+    // The card the focus was last on, and the one a title or the player was
+    // opened from, which takes the focus back when it closes
+    // (`returnsFocus`): by its row as well as its title, since a title can be
+    // on a shelf and in the grid under it.
+    val focusedCard = remember { arrayOfNulls<CardAnchor>(1) }
+    var openedFrom by remember { mutableStateOf<CardAnchor?>(null) }
+    var playedFrom by remember { mutableStateOf<CardAnchor?>(null) }
+    var returnFocusTo by remember { mutableStateOf<String?>(null) }
+    var returnSection by remember { mutableStateOf<String?>(null) }
+    val returnTo = { anchor: CardAnchor ->
+        returnFocusTo = anchor.key
+        returnSection = anchor.section
+    }
     val play = { title: TitleRecord, index: Int ->
+        playedFrom = if (selectedTitleKey == null) focusedCard[0] else null
         playingTitleKey = title.key
-        playingIndex = index
+        playingMedia = mediaKeyAt(title.seasons.flatMap(SeasonRecord::episodes), index)
     }
     val close = {
         playingTitleKey = null
         model.playerClosed()
+        playedFrom?.let(returnTo)
+        playedFrom = null
     }
 
     LaunchedEffect(shareLink) {
@@ -191,7 +210,7 @@ fun TvApp(
         }
         when (asked) {
             is TvRequest.Play -> {
-                val title = state.titles.firstOrNull { it.key == asked.titleKey }
+                val title = state.byKey[asked.titleKey]
                 val index = title?.seasons?.flatMap(SeasonRecord::episodes)?.indexOfFirst { it.linkId == asked.linkId } ?: -1
                 if (title != null && index >= 0) {
                     play(title, index)
@@ -224,16 +243,29 @@ fun TvApp(
     }
     // Closing a title disposes the card it was opened from, and the focus with
     // it; the card takes it back (`returnsFocus`).
-    var returnFocusTo by remember { mutableStateOf<String?>(null) }
     var lastTitle by remember { mutableStateOf(selectedTitleKey) }
     LaunchedEffect(selectedTitleKey) {
-        if (selectedTitleKey == null) returnFocusTo = lastTitle
+        if (selectedTitleKey == null && lastTitle != null) {
+            openedFrom?.let(returnTo) ?: run { returnFocusTo = lastTitle }
+            openedFrom = null
+        }
         lastTitle = selectedTitleKey
+    }
+    // A card that is no longer in its row — the shelf emptied, a filter hid
+    // it — never answers; then any card of the title takes the focus back.
+    LaunchedEffect(returnFocusTo, returnSection) {
+        if (returnSection != null) {
+            delay(FOCUS_RETURN_GRACE_MS)
+            returnSection = null
+        }
     }
 
     val homeActions = HomeActions(
         onPlay = play,
-        onOpen = { selectedTitleKey = it.key },
+        onOpen = {
+            if (selectedTitleKey == null) openedFrom = focusedCard[0]
+            selectedTitleKey = it.key
+        },
         onSetOnList = model::setOnList,
         onSetTitleWatched = model::setTitleWatched,
         onForgetPosition = model::forgetPosition,
@@ -332,7 +364,16 @@ fun TvApp(
                         }
                     },
                 ) {
-                    CompositionLocalProvider(LocalFocusReturn provides FocusReturn(returnFocusTo) { returnFocusTo = null }) {
+                    CompositionLocalProvider(
+                        LocalFocusReturn provides FocusReturn(
+                            returnFocusTo,
+                            returnSection,
+                            onFocused = { section, key -> focusedCard[0] = CardAnchor(section, key) },
+                        ) {
+                            returnFocusTo = null
+                            returnSection = null
+                        },
+                    ) {
                         Box(
                             Modifier
                                 .fillMaxSize()
@@ -388,15 +429,16 @@ fun TvApp(
         }
     }
 
+    val playlist = remember(playing) { playing?.seasons?.flatMap(SeasonRecord::episodes).orEmpty() }
+    val resolved = rememberPlaying(playlist, playingMedia)
     playing?.let { title ->
-        val episodes = remember(title) { title.seasons.flatMap(SeasonRecord::episodes) }
         PlayerScreen(
             title = title,
-            episodes = episodes,
-            index = playingIndex.coerceIn(0, (episodes.size - 1).coerceAtLeast(0)),
+            episodes = resolved.episodes,
+            index = resolved.index,
             host = playerHost,
             minimized = false,
-            onIndexChange = { playingIndex = it },
+            onIndexChange = { playingMedia = mediaKeyAt(resolved.episodes, it) },
             onSaveProgress = model::saveProgress,
             // No mini player on a television: leaving the video stops it.
             onMinimize = close,
@@ -449,8 +491,8 @@ private fun Page(
                     onMarkEpisodes = model::markEpisodes,
                     onOpenTitle = homeActions.onOpen,
                 ),
-                franchise = selectedTitle.franchise.mapNotNull { key -> state.titles.firstOrNull { it.key == key } },
-                moreLike = similar.mapNotNull { key -> state.titles.firstOrNull { it.key == key } },
+                franchise = selectedTitle.franchise.mapNotNull(state.byKey::get),
+                moreLike = similar.mapNotNull(state.byKey::get),
                 page = titlePage,
             )
         }
@@ -458,7 +500,7 @@ private fun Page(
             val browsed by produceState(emptyList<String>(), browsing, state.titles) {
                 value = model.browse(browsing)
             }
-            TvBrowse(browsing, browsed.mapNotNull { key -> state.titles.firstOrNull { it.key == key } }, homeActions)
+            TvBrowse(browsing, browsed.mapNotNull(state.byKey::get), homeActions)
         }
         else -> when (place) {
             Place.Home -> TvHome(state, homeActions, rows, homePage, heroKey, onHero)
@@ -537,6 +579,7 @@ private fun Page(
                     onWatchNextChanged = model::setWatchNext,
                     onPhoneRemote = onPhoneRemote,
                     phoneRemoteOn = phoneRemoteOn,
+                    onRefreshStorage = model::refreshStorage,
                 )
             }
         }
@@ -545,3 +588,9 @@ private fun Page(
 
 /** Long enough for a page's own focus (a title's Play, a card coming back) to land first. */
 private const val FOCUS_SETTLE_MS = 150L
+
+/** A card by the row or grid it is in and the title it shows. */
+private data class CardAnchor(val section: String, val key: String)
+
+/** How long a card named by its row has to take the focus back before any card of the title may. */
+private const val FOCUS_RETURN_GRACE_MS = 500L

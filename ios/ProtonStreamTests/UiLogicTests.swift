@@ -339,3 +339,94 @@ final class StatusTextTests: XCTestCase {
         XCTAssertEqual(statusText(title(status: nil, airing: true))?.text, "Airing")
     }
 }
+
+final class PlayingEpisodeTests: XCTestCase {
+    private let e1 = episode("e1"), e2 = episode("e2"), e3 = episode("e3")
+
+    private func keys(_ resolved: (episodes: [EpisodeRecord], index: Int)) -> ([String], Int) {
+        (resolved.episodes.map(mediaKey), resolved.index)
+    }
+
+    func testAnEpisodeAddedBeforeThePlayingOneLeavesTheSameEpisodePlaying() {
+        let resolved = resolvePlaying([e1, e2, e3], media: mediaKey(e3), lastKnown: e3)
+        XCTAssertEqual(mediaKey(resolved.episodes[resolved.index]), mediaKey(e3))
+        XCTAssertEqual(resolved.index, 2)
+    }
+
+    func testAReorderedPlaylistFollowsThePlayingEpisode() {
+        let resolved = resolvePlaying([e3, e1, e2], media: mediaKey(e1), lastKnown: e1)
+        XCTAssertEqual(resolved.index, 1)
+    }
+
+    func testAnEpisodeRemovedFromTheLibraryKeepsPlayingAloneRatherThanItsNeighbour() {
+        let resolved = keys(resolvePlaying([e1, e3], media: mediaKey(e2), lastKnown: e2))
+        XCTAssertEqual(resolved.0, [mediaKey(e2)])
+        XCTAssertEqual(resolved.1, 0)
+    }
+
+    func testARemovedEpisodeWithNoRecordOfItHasNothingToPlay() {
+        XCTAssertTrue(resolvePlaying([e1, e3], media: mediaKey(e2), lastKnown: nil).episodes.isEmpty)
+        XCTAssertTrue(resolvePlaying([e1, e3], media: mediaKey(e2), lastKnown: e1).episodes.isEmpty)
+    }
+}
+
+final class LibraryReadTests: XCTestCase {
+    private func arranged(_ revision: UInt64, _ query: String?) -> ArrangementRecord {
+        ArrangementRecord(tiles: [TileRecord(key: "t\(revision)", folded: 0)], shelves: [], revision: revision, query: query ?? "")
+    }
+
+    func testASearchOverTheTitlesAlreadyHeldDoesNotReadThemAgain() {
+        var titleReads = 0
+        let read = readLibrary(
+            search: "frieren", held: 4,
+            arrangement: { self.arranged(4, $0) },
+            titles: { titleReads += 1; return [] },
+            extras: { _ in SearchExtrasRecord(episodes: [], people: [], genres: [], revision: 4) },
+            revision: { 4 }
+        )
+        XCTAssertNil(read.titles)
+        XCTAssertEqual(titleReads, 0)
+        XCTAssertEqual(read.arrangement.query, "frieren")
+    }
+
+    func testACrawlLandingBetweenTheCallsIsReadAgainSoTheKeysMatchTheTitles() {
+        var revision: UInt64 = 5
+        var moved = false
+        let read = readLibrary(
+            search: nil, held: 5,
+            arrangement: { query in
+                let answer = self.arranged(revision, query)
+                if !moved { moved = true; revision = 6 }
+                return answer
+            },
+            titles: { [title("t\(revision)", [episode("e")])] },
+            extras: { _ in SearchExtrasRecord(episodes: [], people: [], genres: [], revision: revision) },
+            revision: { revision }
+        )
+        XCTAssertEqual(read.revision, 6)
+        XCTAssertEqual(read.titles?.map(\.key), ["t6"])
+    }
+}
+
+final class LibraryIndexTests: XCTestCase {
+    func testTheIndexFindsEachTitleByKeyAndKeepsTheFirstOfADuplicate() {
+        var first = title("a", [episode("a1")])
+        first.name = "first"
+        var second = title("a", [episode("a2")])
+        second.name = "second"
+        let index = LibraryIndex([first, second, title("b", [episode("b1")])])
+        XCTAssertEqual(index.byKey["a"]?.name, "first")
+        XCTAssertEqual(index.byKey["b"]?.key, "b")
+        XCTAssertNil(index.byKey["c"])
+    }
+
+    func testTheIndexHoldsTheContinueRowAndTheTitlesWithABackdrop() {
+        var watching = title("watching", [episode("w1", progress: 0.5, lastPlayed: 10)])
+        watching.continueIndex = 0
+        var pictured = title("pictured", [episode("p1")])
+        pictured.backdropUrl = "https://example.invalid/backdrop.jpg"
+        let index = LibraryIndex([watching, pictured, title("plain", [episode("x1")])])
+        XCTAssertEqual(index.resumable.map(\.title.key), ["watching"])
+        XCTAssertEqual(index.pictured.map(\.key), ["pictured"])
+    }
+}

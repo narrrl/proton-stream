@@ -534,7 +534,7 @@ private fun LibraryGrid(
 ) {
     // The arrangement names titles by key; before it has arrived, the titles
     // as they came are the grid.
-    val byKey = remember(state.titles) { state.titles.associateBy { it.key } }
+    val byKey = state.byKey
     val tiles = remember(state.titles, state.arrangement) {
         state.arrangement?.tiles?.mapNotNull { tile -> byKey[tile.key]?.let { Tile(it, tile.folded.toInt()) } }
             ?: state.titles.map { Tile(it, 0) }

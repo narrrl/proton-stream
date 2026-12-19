@@ -25,4 +25,17 @@ class ArtworkTest {
         assertEquals("S2", initials("Steins;Gate - 2"))
         assertEquals("", initials(" - "))
     }
+
+    @Test
+    fun `art is decoded at the next size step up from its slot`() {
+        // A 186 dp poster at 3x density.
+        assertEquals(768, artEdgeBucket(558))
+        assertEquals(384, artEdgeBucket(384))
+        assertEquals(128, artEdgeBucket(1))
+    }
+
+    @Test
+    fun `art bigger than the largest step is decoded at the cap`() {
+        assertEquals(MAX_ART_EDGE, artEdgeBucket(4_000))
+    }
 }

@@ -177,6 +177,8 @@ internal fun TitleScreen(
     val downloads by produceState(emptyList<RetainedDownload>(), work) {
         value = withContext(Dispatchers.IO) { DownloadStateStore(context).records() }
     }
+    // Looked up per episode row: by share and link, not a scan per row.
+    val downloadsByEpisode = remember(downloads) { downloads.associateBy { it.shareId to it.linkId } }
 
     // On a tablet the page keeps a phone's reading width, centred: a Play
     // button and synopsis lines two thousand pixels wide are read by turning
@@ -358,6 +360,8 @@ internal fun TitleScreen(
                                     art.entryName ?: art.label,
                                     Modifier.width(56.dp).aspectRatio(2f / 3f).clip(MaterialTheme.shapes.small),
                                     labelled = false,
+                                    // A 2:3 cover's height.
+                                    maxEdge = 84.dp,
                                 )
                                 Spacer(Modifier.width(12.dp))
                             }
@@ -518,9 +522,7 @@ internal fun TitleScreen(
                             episode = episode,
                             numbering = episode.numbering(shown.number, position),
                             position = position,
-                            download = downloads.firstOrNull {
-                                it.shareId == episode.shareId && it.linkId == episode.linkId
-                            },
+                            download = downloadsByEpisode[episode.shareId to episode.linkId],
                             playerReady = playerReady,
                             onPlay = { onPlay(playlist, playlist.indexOfFirst { it.linkId == episode.linkId }) },
                             onDownload = { DownloadCoordinator.enqueue(context, episode) },
@@ -672,6 +674,8 @@ private fun CastTile(member: CastRecord, onActor: (String) -> Unit) {
             member.character,
             Modifier.size(76.dp).clip(CircleShape),
             labelled = false,
+            // A portrait cropped to the circle's width needs half again its height.
+            maxEdge = 114.dp,
         )
         Text(
             member.character,
@@ -721,6 +725,8 @@ private fun FranchiseTile(title: TitleRecord, here: Boolean, onClick: () -> Unit
                     },
                 ),
             fallback = title.thumbnailSource,
+            // A 96 dp wide 2:3 poster's height.
+            maxEdge = 144.dp,
         )
         Text(
             title.displayName,
@@ -913,6 +919,7 @@ private fun EpisodeRow(
                     Modifier.fillMaxSize(),
                     fallback = episode.thumbnailSource,
                     labelled = false,
+                    maxEdge = 128.dp,
                 )
                 episode.progress?.takeIf { !episode.watched }?.let { progress ->
                     AccentProgress(

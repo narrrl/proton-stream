@@ -103,9 +103,11 @@ struct LibraryView: View {
     }
 
     var body: some View {
-        let resumable = resumable(model.titles)
+        let index = model.index
+        let resumable = index.resumable
         let browsing = model.query.trimmingCharacters(in: .whitespaces).isEmpty
-        let featured = featuredTitles(model.titles, resumable)
+        // No banner over search results, so nothing to pick for one.
+        let featured = browsing ? featuredTitles(index.pictured, resumable) : []
         // With a banner, the bar lies over it, clear, and fills in as the
         // banner scrolls away; without one, the large title folds into the bar
         // as the grid scrolls.
@@ -211,7 +213,7 @@ struct LibraryView: View {
     private func grid(_ resumable: [Resumable], featured: [TitleRecord]) -> some View {
         // The arrangement names titles by key; before it has arrived, the
         // titles as they came are the grid.
-        let byKey = Dictionary(model.titles.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
+        let byKey = model.index.byKey
         let tiles = model.arrangement?.tiles.compactMap { tile in byKey[tile.key].map { Tile(title: $0, folded: Int(tile.folded)) } }
             ?? model.titles.map { Tile(title: $0, folded: 0) }
         let shelves = (model.arrangement?.shelves ?? [])
@@ -606,9 +608,8 @@ private let turn = Animation.easeInOut(duration: 0.6)
 /// The titles the banner turns through: the one watched last first, then
 /// titles the provider has a backdrop for, starting from a different one each
 /// day — the desktop's `featured`.
-private func featuredTitles(_ titles: [TitleRecord], _ resumable: [Resumable]) -> [TitleRecord] {
+private func featuredTitles(_ pictured: [TitleRecord], _ resumable: [Resumable]) -> [TitleRecord] {
     var picked = resumable.first.map { [$0.title] } ?? []
-    let pictured = titles.filter { $0.backdropUrl != nil }
     if pictured.isEmpty { return picked }
     let day = Int(Date().timeIntervalSince1970 + Double(TimeZone.current.secondsFromGMT())) / 86400
     for offset in pictured.indices {

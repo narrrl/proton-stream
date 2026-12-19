@@ -19,6 +19,22 @@ private let warmNextSeconds = 120.0
 /// How an episode is named in watch state and player readings.
 func mediaKey(_ episode: EpisodeRecord) -> String { "\(episode.shareId):\(episode.linkId)" }
 
+/// Where `media` is in `playlist`, found by the episode's identity and never
+/// by the position it had when it started: a reload that adds E2 to a library
+/// holding E1 and E3 moves E3 from index 1 to index 2, and an index kept
+/// across that reload would quietly switch the viewer to E2.
+///
+/// An episode that has left the library keeps playing on its own —
+/// `lastKnown`, as a playlist of one, so there is no neighbour to step to —
+/// rather than being replaced by whatever now sits where it was.
+func resolvePlaying(
+    _ playlist: [EpisodeRecord], media: String, lastKnown: EpisodeRecord?
+) -> (episodes: [EpisodeRecord], index: Int) {
+    if let found = playlist.firstIndex(where: { mediaKey($0) == media }) { return (playlist, found) }
+    if let lastKnown, mediaKey(lastKnown) == media { return ([lastKnown], 0) }
+    return ([], 0)
+}
+
 /// The open episode's stream, from Rust: opened, handed to mpv, given back.
 ///
 /// The native handle belongs to mpv once a load succeeds — `close_fn` in the
@@ -180,13 +196,18 @@ final class PlayerHost {
     }
 
     /// Keep the open title's records current after the library reloads, so the
-    /// episode list shows what was just watched.
+    /// episode list shows what was just watched — with the same episode open,
+    /// wherever the reload moved it, or alone if the reload removed it.
     func update(titles: [TitleRecord]) {
         guard let key = title?.key, let fresh = titles.first(where: { $0.key == key }) else { return }
-        let current = self.key
         title = fresh
-        episodes = fresh.playlist
-        if let current, let moved = episodes.firstIndex(where: { mediaKey($0) == current }) { index = moved }
+        guard let current = self.key else {
+            episodes = fresh.playlist
+            return
+        }
+        let resolved = resolvePlaying(fresh.playlist, media: current, lastKnown: episode)
+        episodes = resolved.episodes
+        index = resolved.index
     }
 
     func advance() {

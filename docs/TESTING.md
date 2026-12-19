@@ -273,9 +273,11 @@ three dispositions, and the third is the one to read:
 | `pending` | specified but not implemented. Never passes, and the summary reports the matrix as incomplete until it is gone |
 | `skip` | needs a share that was not configured |
 
-Today `process-recreation` is `xfail` against B35 — asserting today's behaviour
-would encode the bug rather than catch it. The `picture-in-picture` case went
-with Picture-in-Picture itself, so nothing is `pending`.
+Nothing is `xfail` today. `process-recreation` was, against B35, and was
+promoted when B35 landed; it sends the app home before `am kill` and fails if
+the process that comes back is the one that was killed, since a foreground
+process survives the kill and would restore nothing. The `picture-in-picture`
+case went with Picture-in-Picture itself, so nothing is `pending`.
 
 The five live cases need a share, given as environment variables that reach the
 device as instrumentation arguments and are written nowhere:

@@ -32,6 +32,7 @@ import kotlinx.coroutines.withContext
 import io.narl.protonstream.native.NativeRuntime
 import io.narl.protonstream.settings.SettingsStore
 import io.narl.protonstream.ui.theme.AppearanceState
+import uniffi.pstr_android.AndroidEngine
 import uniffi.pstr_android.ArrangementRecord
 import uniffi.pstr_android.BrowseFacet
 import uniffi.pstr_android.SearchExtrasRecord
@@ -70,6 +71,8 @@ data class AppUiState(
      * an episode it found, stays one the app can show.
      */
     val titles: List<TitleRecord> = emptyList(),
+    /** Which build of the library [titles] are; see `AndroidEngine.libraryRevision`. */
+    val revision: ULong? = null,
     /** What the search found besides titles; null with no search. */
     val searchExtras: SearchExtrasRecord? = null,
     /** The last few searches on this device, newest first. */
@@ -104,7 +107,29 @@ data class AppUiState(
     /** What Undo on [message] puts back, when the message offers one. */
     val undo: List<WatchSnapshot>? = null,
     val account: AccountUiState = AccountUiState(),
-)
+) {
+    /**
+     * [titles] by key, built once per library rather than per lookup: opening
+     * a title, its franchise and a facet's page each looked their keys up by
+     * a scan of the whole library, which a thousand-title facet made half a
+     * million comparisons.
+     */
+    val byKey: Map<String, TitleRecord> get() = TitleIndex.of(titles)
+}
+
+/**
+ * The one index of the library in use. A state is copied for every banner
+ * tick and keystroke with the same [AppUiState.titles], so the index is kept
+ * against that list rather than rebuilt with each copy.
+ */
+private object TitleIndex {
+    @Volatile private var last: Pair<List<TitleRecord>, Map<String, TitleRecord>>? = null
+
+    fun of(titles: List<TitleRecord>): Map<String, TitleRecord> {
+        last?.let { (list, index) -> if (list === titles) return index }
+        return titles.associateBy { it.key }.also { last = titles to it }
+    }
+}
 
 /** The Proton account: where a sign-in stands, and how sync is doing. */
 data class AccountUiState(
@@ -135,6 +160,11 @@ class AppViewModel(context: Context, private val workManager: WorkManager) : Vie
     private val appContext = context.applicationContext
     private val mutableState = MutableStateFlow(AppUiState())
     private val searchQuery = MutableStateFlow("")
+    /** The library read begun last, which alone may publish. */
+    private val libraryReads = LatestRequest()
+    /** The offline pruning and storage count running now, and whether another is owed after it. */
+    private var upkeep: Job? = null
+    private var upkeepOwed = false
     val state: StateFlow<AppUiState> = mutableState.asStateFlow()
     /** Launch and coming back both ask; one crawl answers. */
     private var catchingUp = false
@@ -196,7 +226,9 @@ class AppViewModel(context: Context, private val workManager: WorkManager) : Vie
             }
         }
         viewModelScope.launch {
-            searchQuery.debounce(300).distinctUntilChanged().collect { reloadLibrary(it) }
+            // Not the empty query the flow starts with: the first reload
+            // has read the whole library already.
+            searchQuery.drop(1).debounce(300).distinctUntilChanged().collect { reloadLibrary(it) }
         }
         viewModelScope.launch {
             runCatching { withContext(Dispatchers.IO) { NativeRuntime.engine().recentSearches() } }
@@ -1062,55 +1094,91 @@ class AppViewModel(context: Context, private val workManager: WorkManager) : Vie
 
     /** [reload], for a caller that goes on to read what it loaded. */
     private suspend fun reloadNow() {
+        val request = libraryReads.begin()
+        val current = mutableState.value
         runCatching {
             withContext(Dispatchers.IO) {
                 val engine = NativeRuntime.engine()
-                // Here rather than inside `library()`, which is read-only
-                // and cached: a full reload is the one place that has
-                // already paid for a walk of the offline files.
-                engine.pruneOfflineFiles()
-                val current = mutableState.value
                 val query = current.query.takeIf(String::isNotBlank)
                 Reloaded(
                     engine.shares(),
-                    engine.library(null),
-                    engine.arrangement(query, current.filter, current.sort, current.grouped),
+                    readLibrary(engine.source(current), query, current.revision),
                     engine.offlineFiles(),
                     engine.metadataSettings(),
-                    engine.storageUsage(),
                 )
             }
         }.onSuccess { result ->
                 mutableState.update { it.copy(
                     loading = false,
                     shares = result.shares,
-                    titles = result.titles,
-                    arrangement = result.arrangement,
                     offline = result.offline,
                     metadataSettings = result.metadataSettings,
-                    storage = result.storage,
                 ) }
+                if (libraryReads.isLatest(request)) publish(result.library)
             }
             .onFailure { error ->
                 mutableState.update { it.copy(loading = false, message = error.reason) }
             }
+        // After the library is on screen, not before it: both walk the disk,
+        // and on a large block cache that walk is what held the first screen
+        // back, for totals only Settings shows.
+        refreshStorage()
+    }
+
+    /**
+     * Forget offline files that have gone from the disk, and count what the
+     * downloads and the streaming cache hold.
+     *
+     * One at a time: asked again while one runs, another runs after it rather
+     * than beside it. Never touches watch history — a file removed under the
+     * app loses its offline copy, not where the viewer was in it.
+     */
+    fun refreshStorage() {
+        if (upkeep?.isActive == true) {
+            upkeepOwed = true
+            return
+        }
+        upkeep = viewModelScope.launch {
+            do {
+                upkeepOwed = false
+                runCatching {
+                    withContext(Dispatchers.IO) {
+                        val engine = NativeRuntime.engine()
+                        val pruned = engine.pruneOfflineFiles()
+                        Triple(pruned, engine.offlineFiles().takeIf { pruned > 0u }, engine.storageUsage())
+                    }
+                }.onSuccess { (pruned, offline, storage) ->
+                    mutableState.update { it.copy(storage = storage, offline = offline ?: it.offline) }
+                    // The records say which episodes are offline.
+                    if (pruned > 0u) reloadLibrary(mutableState.value.query)
+                }.onFailure(::reportError)
+            } while (upkeepOwed)
+        }
     }
 
     private suspend fun reloadLibrary(query: String) {
+        val request = libraryReads.begin()
         val current = mutableState.value
         runCatching {
             withContext(Dispatchers.IO) {
-                val engine = NativeRuntime.engine()
-                val search = query.takeIf(String::isNotBlank)
-                Triple(
-                    engine.library(null),
-                    engine.arrangement(search, current.filter, current.sort, current.grouped),
-                    search?.let(engine::searchExtras),
-                )
+                readLibrary(NativeRuntime.engine().source(current), query.takeIf(String::isNotBlank), current.revision)
             }
-        }.onSuccess { (titles, arrangement, extras) ->
-            mutableState.update { it.copy(titles = titles, arrangement = arrangement, searchExtras = extras) }
-        }.onFailure { error -> mutableState.update { it.copy(message = error.reason) } }
+        }.onSuccess { if (libraryReads.isLatest(request)) publish(it) }
+            .onFailure { error ->
+                if (libraryReads.isLatest(request)) mutableState.update { it.copy(message = error.reason) }
+            }
+    }
+
+    /** Show what [readLibrary] read, keeping the titles held when it did not need new ones. */
+    private fun publish(read: LibraryRead) {
+        mutableState.update {
+            it.copy(
+                titles = read.titles ?: it.titles,
+                revision = read.revision,
+                arrangement = read.arrangement,
+                searchExtras = read.extras,
+            )
+        }
     }
 
     private companion object {
@@ -1128,12 +1196,18 @@ class AppViewModel(context: Context, private val workManager: WorkManager) : Vie
 
 private data class Reloaded(
     val shares: List<ShareRecord>,
-    val titles: List<TitleRecord>,
-    val arrangement: ArrangementRecord,
+    val library: LibraryRead,
     val offline: List<OfflineRecord>,
     val metadataSettings: MetadataSettingsRecord,
-    val storage: StorageUsageRecord,
 )
+
+/** The engine as [readLibrary] reads it, arranged the way [state] asks. */
+private fun AndroidEngine.source(state: AppUiState) = object : LibrarySource {
+    override fun arrangement(search: String?) = this@source.arrangement(search, state.filter, state.sort, state.grouped)
+    override fun titles() = this@source.library(null)
+    override fun extras(search: String) = this@source.searchExtras(search)
+    override fun revision() = this@source.libraryRevision()
+}
 
 private fun WorkManager.workInfosByTagFlow(tag: String) = callbackFlow {
     val work = getWorkInfosByTagLiveData(tag)

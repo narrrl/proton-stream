@@ -357,17 +357,26 @@ def _process_recreation(device: Device, options: "Options") -> None:
     # is saved instance state to come back to.
     device.force_stop()
     device.launch()
-    device.wait_for_process()
+    first = device.wait_for_process()
     time.sleep(2.0)
     device.shell(f"am broadcast -a android.intent.action.MAIN -p {PACKAGE}", check=False)
     saved = device.shell(
         f"dumpsys activity {PACKAGE} | grep -c 'mSavedInstanceState'", check=False
     ).strip()
     device.clear_logcat()
+    # `am kill` only takes a process in the background: a foreground one
+    # survives it, and coming back to the same process proves nothing about
+    # restoring saved state.
+    device.shell("input keyevent KEYCODE_HOME", check=False)
+    time.sleep(1.0)
     device.shell(f"am kill {PACKAGE}")
     time.sleep(1.0)
+    if device.pid() == first:
+        raise CaseError(f"process {first} survived am kill, so recreation was not exercised")
     device.launch()
-    device.wait_for_process()
+    second = device.wait_for_process()
+    if second == first:
+        raise CaseError(f"the app came back as the same process {first}, not a recreated one")
     time.sleep(2.0)
     assert_no_crash(device)
     if saved in ("", "0"):

@@ -46,6 +46,10 @@ struct RemoteArtwork: View {
     /// Told the picture's colour once it has arrived — see `pictureMood`.
     var onMood: ((UInt32) -> Void)?
     @State private var load: ArtworkLoad
+    /// Which request `load` answers. SwiftUI keeps this view's state when the
+    /// same tile is handed another picture — a match corrected, metadata
+    /// arriving after a crawl — and without this the old picture stayed.
+    @State private var shownFor: Request?
 
     init(
         _ url: String?,
@@ -61,7 +65,9 @@ struct RemoteArtwork: View {
         self.onMood = onMood
         // A poster already decoded draws in the first frame, so scrolling back
         // over the grid does not flash a skeleton per tile.
-        _load = State(initialValue: ArtworkLoader.shared.cached(url: url, fallback: fallback).map(ArtworkLoad.loaded) ?? .pending)
+        let cached = ArtworkLoader.shared.cached(url: url, fallback: fallback)
+        _load = State(initialValue: cached.map(ArtworkLoad.loaded) ?? .pending)
+        _shownFor = State(initialValue: cached == nil ? nil : Request(url: url, fallback: fallback))
     }
 
     var body: some View {
@@ -80,11 +86,25 @@ struct RemoteArtwork: View {
             .accessibilityElement()
             .accessibilityLabel(description)
             .task(id: Request(url: url, fallback: fallback)) {
-                if case let .loaded(image) = load, ArtworkLoader.shared.cached(url: url, fallback: fallback) != nil {
-                    report(image)
+                let request = Request(url: url, fallback: fallback)
+                let loader = ArtworkLoader.shared
+                // The provider's picture, decoded already: nothing to fetch.
+                // With no provider picture asked for, the same of the fallback.
+                if let ready = url == nil ? loader.cached(url: nil, fallback: fallback) : loader.cachedRemote(url) {
+                    load = .loaded(ready)
+                    shownFor = request
+                    report(ready)
                     return
                 }
-                let loaded = await ArtworkLoader.shared.artwork(url: url, fallback: fallback)
+                // Another request's picture is on screen: put this one's
+                // fallback, if decoded, or the skeleton in its place while the
+                // provider's is fetched — a cached Proton thumbnail must not
+                // stand in for a poster that has just become available.
+                if shownFor != request {
+                    load = loader.cached(url: nil, fallback: fallback).map(ArtworkLoad.loaded) ?? .pending
+                    shownFor = request
+                }
+                let loaded = await loader.artwork(url: url, fallback: fallback)
                 if Task.isCancelled { return }
                 withAnimation(Motion.arrive) { load = loaded.map(ArtworkLoad.loaded) ?? .missing }
                 if let loaded { report(loaded) }
@@ -215,7 +235,11 @@ struct RemoteLogo<Fallback: View>: View {
             }
         }
         .task(id: url) {
-            if logo != nil { return }
+            // A logo kept from another URL, or from before the title lost its
+            // logo, is not this one's: start from what the cache has for this.
+            let cached = ArtworkLoader.shared.cachedLogo(url)
+            if logo !== cached { logo = cached }
+            if cached != nil || url == nil { return }
             let loaded = await ArtworkLoader.shared.logo(url)
             if Task.isCancelled { return }
             withAnimation(Motion.arrive) { logo = loaded }
@@ -391,6 +415,18 @@ final class ArtworkLoader: @unchecked Sendable {
     /// Deliberately not persisted: a re-upload can add one.
     private var missing = Set<String>()
     private let lock = NSLock()
+    /// Loads running now, by what they fetch: a poster asked for by a shelf
+    /// and by the grid in the same frame is downloaded and decoded once.
+    /// Android's `artLoads`.
+    private var inFlight: [String: Task<UIImage?, Never>] = [:]
+    /// Bytes written to the disk cache since it was last pruned; the first
+    /// write after launch prunes.
+    private var unpruned = ArtworkLoader.pruneEveryBytes
+    private var pruning = false
+    /// Listing and sorting the cache after every write made a cold grid's
+    /// burst of posters scale with the cache's size; it may now overshoot its
+    /// bound by this much in between.
+    private static let pruneEveryBytes = 4 * 1024 * 1024
 
     private let session: URLSession = {
         let configuration = URLSessionConfiguration.ephemeral
@@ -409,6 +445,12 @@ final class ArtworkLoader: @unchecked Sendable {
     /// 2x, at a little over half the memory. A poster standing in for a
     /// backdrop is blurred, so it loses nothing there either.
     private static let maxPortraitEdge = 768
+
+    /// The provider's picture alone, if decoded: not the fallback's.
+    func cachedRemote(_ url: String?) -> UIImage? {
+        guard let url else { return nil }
+        return decoded.object(forKey: url as NSString)
+    }
 
     func cached(url: String?, fallback: ThumbnailSource?) -> UIImage? {
         if let url, let image = decoded.object(forKey: url as NSString) { return image }
@@ -436,10 +478,35 @@ final class ArtworkLoader: @unchecked Sendable {
         return trimmed
     }
 
+    /// One load per key at a time: a caller asking for what another is
+    /// already loading waits for that load. The load is not the caller's
+    /// task, so a tile scrolled away does not cancel what another tile waits
+    /// on; what it loads lands in the decoded cache either way.
+    private func coalesced(_ key: String, _ work: @escaping () async -> UIImage?) async -> UIImage? {
+        let task: Task<UIImage?, Never> = lock.withLock {
+            if let running = inFlight[key] { return running }
+            let task = Task { await work() }
+            inFlight[key] = task
+            return task
+        }
+        let image = await task.value
+        lock.withLock {
+            if inFlight[key] == task { inFlight[key] = nil }
+        }
+        return image
+    }
+
     /// Provider artwork, from the disk cache or the network.
     func remote(_ requested: String?) async -> UIImage? {
         guard let requested else { return nil }
         if let image = decoded.object(forKey: requested as NSString) { return image }
+        return await coalesced(requested) { [self] in
+            if let image = decoded.object(forKey: requested as NSString) { return image }
+            return await fetchRemote(requested)
+        }
+    }
+
+    private func fetchRemote(_ requested: String) async -> UIImage? {
         guard let url = URL(string: requested), url.scheme?.lowercased() == "https" else { return nil }
         let directory = Self.directory
         let digest = SHA256.hash(data: Data(requested.utf8)).map { String(format: "%02x", $0) }.joined()
@@ -461,7 +528,7 @@ final class ArtworkLoader: @unchecked Sendable {
             let temporary = directory.appendingPathComponent("\(digest).part")
             if (try? bytes.write(to: temporary)) != nil {
                 try? files.moveItem(at: temporary, to: cachedFile)
-                Self.prune(directory)
+                wrote(bytes.count, to: directory)
             }
         } else {
             try? files.setAttributes([.modificationDate: Date()], ofItemAtPath: cachedFile.path)
@@ -478,6 +545,14 @@ final class ArtworkLoader: @unchecked Sendable {
         let key = source.key
         if let image = decoded.object(forKey: key as NSString) { return image }
         if lock.withLock({ missing.contains(key) }) { return nil }
+        return await coalesced("thumbnail:\(key)") { [self] in
+            if let image = decoded.object(forKey: key as NSString) { return image }
+            return await fetchThumbnail(source)
+        }
+    }
+
+    private func fetchThumbnail(_ source: ThumbnailSource) async -> UIImage? {
+        let key = source.key
         let fetched: Data?
         do {
             fetched = try await NativeRuntime.engine().thumbnail(shareId: source.shareId, volumeId: source.volumeId, linkId: source.linkId)
@@ -538,6 +613,21 @@ final class ArtworkLoader: @unchecked Sendable {
         let directory = caches.appendingPathComponent("metadata-art", isDirectory: true)
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         return directory
+    }
+
+    /// Note `count` bytes written to `directory`, and prune it once enough
+    /// have been — one prune at a time, however many writes finish together.
+    private func wrote(_ count: Int, to directory: URL) {
+        let due: Bool = lock.withLock {
+            unpruned += count
+            guard unpruned >= Self.pruneEveryBytes, !pruning else { return false }
+            unpruned = 0
+            pruning = true
+            return true
+        }
+        guard due else { return }
+        Self.prune(directory)
+        lock.withLock { pruning = false }
     }
 
     /// Hold the cache directory under `maxCacheBytes`, oldest first.

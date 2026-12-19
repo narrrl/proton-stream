@@ -97,6 +97,8 @@ import uniffi.pstr_android.SeasonRecord
 import io.narl.protonstream.playback.LibmpvHost
 import io.narl.protonstream.playback.NativeMpvHost
 import io.narl.protonstream.playback.PlayerScreen
+import io.narl.protonstream.playback.mediaKeyAt
+import io.narl.protonstream.playback.rememberPlaying
 
 /** From this width the library and an open title share the window. */
 private val TWO_PANE_WIDTH = 840.dp
@@ -146,7 +148,9 @@ fun ProtonStreamApp(
     var destination by rememberSaveable { mutableStateOf(Destination.Library) }
     var selectedTitleKey by rememberSaveable { mutableStateOf<String?>(null) }
     var playingTitleKey by rememberSaveable { mutableStateOf<String?>(null) }
-    var playingIndex by rememberSaveable { mutableIntStateOf(0) }
+    // The episode by its share and link, not its place in the playlist: a
+    // reload can put another episode at that place. See `PlayingEpisode`.
+    var playingMedia by rememberSaveable { mutableStateOf<String?>(null) }
     // Playing, but not on screen: the episode keeps going and the mini transport
     // is what says so. Saved, because a rotation must not throw the viewer back
     // into the video they had just left.
@@ -175,13 +179,16 @@ fun ProtonStreamApp(
         browseName = facet.label
     }
 
-    val selectedTitle = state.titles.firstOrNull { it.key == selectedTitleKey }
-    val playing = playingTitleKey
-        ?.let { key -> state.titles.firstOrNull { it.key == key } }
-        ?.let { title ->
-            val episodes = title.seasons.flatMap(SeasonRecord::episodes)
-            PlayRequest(title, episodes, playingIndex.coerceIn(0, (episodes.size - 1).coerceAtLeast(0)))
-        }
+    val selectedTitle = selectedTitleKey?.let(state.byKey::get)
+    val playingTitle = playingTitleKey?.let { key -> state.byKey[key] }
+    val playlist = remember(playingTitle) { playingTitle?.seasons?.flatMap(SeasonRecord::episodes).orEmpty() }
+    val resolved = rememberPlaying(playlist, playingMedia)
+    val playing = playingTitle?.let { PlayRequest(it, resolved.episodes, resolved.index) }
+    val play = { title: TitleRecord, index: Int ->
+        playingTitleKey = title.key
+        playingMedia = mediaKeyAt(title.seasons.flatMap(SeasonRecord::episodes), index)
+        playerMinimized = false
+    }
 
     // A link opened from a browser or shared from another app: show the Add
     // form with it filled in. A playing episode keeps going in the mini
@@ -280,7 +287,7 @@ fun ProtonStreamApp(
                             browsing?.let { facet ->
                                 BrowseScreen(
                                     facet,
-                                    browsed.mapNotNull { key -> state.titles.firstOrNull { it.key == key } },
+                                    browsed.mapNotNull(state.byKey::get),
                                     onBack = {
                                         browseKind = null
                                         browseFrom?.let { selectedTitleKey = it }
@@ -295,9 +302,7 @@ fun ProtonStreamApp(
                                     // A search that led somewhere is one
                                     // worth offering again.
                                     model.rememberSearch()
-                                    playingTitleKey = title.key
-                                    playingIndex = index
-                                    playerMinimized = false
+                                    play(title, index)
                                 },
                                 { model.rememberSearch(); selectedTitleKey = it.key },
                                 model::refresh,
@@ -330,9 +335,7 @@ fun ProtonStreamApp(
                                 selected,
                                 playerHost != null,
                                 { _, index ->
-                                    playingTitleKey = selected.key
-                                    playingIndex = index
-                                    playerMinimized = false
+                                    play(selected, index)
                                 },
                                 { selectedTitleKey = null },
                                 model::reportError,
@@ -340,12 +343,10 @@ fun ProtonStreamApp(
                                 model::setWatched,
                                 body,
                                 onMarkEpisodes = model::markEpisodes,
-                                franchise = selected.franchise.mapNotNull { key ->
-                                    state.titles.firstOrNull { it.key == key }
-                                },
+                                franchise = selected.franchise.mapNotNull(state.byKey::get),
                                 onOpenTitle = { selectedTitleKey = it.key },
                                 onSetOnList = model::setOnList,
-                                moreLike = similar.mapNotNull { key -> state.titles.firstOrNull { it.key == key } },
+                                moreLike = similar.mapNotNull(state.byKey::get),
                                 onBrowse = { facet ->
                                     browse(facet)
                                     browseFrom = selected.key
@@ -417,9 +418,7 @@ fun ProtonStreamApp(
                     Destination.History -> HistoryScreen(
                         state,
                         { title, index ->
-                            playingTitleKey = title.key
-                            playingIndex = index
-                            playerMinimized = false
+                            play(title, index)
                         },
                         { destination = Destination.Library; selectedTitleKey = it.key },
                         model::removeFromHistory,
@@ -433,9 +432,7 @@ fun ProtonStreamApp(
                         model::deletePartial,
                         body,
                         onPlay = { title, index ->
-                            playingTitleKey = title.key
-                            playingIndex = index
-                            playerMinimized = false
+                            play(title, index)
                         },
                         onOpen = { title ->
                             destination = Destination.Library
@@ -450,6 +447,7 @@ fun ProtonStreamApp(
                         model::removeAllOffline,
                         body,
                         onNamesChanged = model::reloadAfterMetadataChange,
+                        onRefreshStorage = model::refreshStorage,
                     )
                 }
             }
@@ -492,7 +490,7 @@ fun ProtonStreamApp(
             index = request.index,
             host = playerHost,
             minimized = playerMinimized,
-            onIndexChange = { playingIndex = it },
+            onIndexChange = { playingMedia = mediaKeyAt(resolved.episodes, it) },
             onSaveProgress = model::saveProgress,
             onMinimize = { playerMinimized = true },
             onClose = {

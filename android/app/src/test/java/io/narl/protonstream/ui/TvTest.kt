@@ -7,6 +7,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
@@ -28,9 +31,11 @@ import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
 import io.narl.protonstream.ui.theme.AppearanceState
 import io.narl.protonstream.ui.theme.ProtonFallback
 import io.narl.protonstream.ui.theme.ProtonStreamTheme
+import io.narl.protonstream.ui.tv.TvBrowse
 import io.narl.protonstream.ui.tv.TvHome
 import io.narl.protonstream.ui.tv.TvSearch
 import io.narl.protonstream.ui.tv.TvTheme
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -39,6 +44,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import uniffi.pstr_android.BrowseFacet
 
 /** The app driven by a remote: what a D-pad and a Menu key can reach. */
 @RunWith(RobolectricTestRunner::class)
@@ -126,6 +132,77 @@ class TvTest {
         field.requestFocus()
         field.assertIsFocused()
         field.performKeyInput { pressKey(Key.DirectionDown) }
+        field.assertIsNotFocused()
+    }
+
+    @Test
+    fun `a television's grid of a thousand titles composes only the rows near the screen`() {
+        val titles = (1..1_000).map { io.narl.protonstream.titleRecord("t$it", io.narl.protonstream.episodeRecord("e$it")) }
+        compose.setContent {
+            ProtonStreamTheme {
+                CompositionLocalProvider(LocalArtworkLoading provides false) {
+                    TvTheme { TvBrowse(BrowseFacet.Genre("Drama"), titles, ScreenshotTest.TV_ACTIONS) }
+                }
+            }
+        }
+        val cards = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.OnLongClick))
+            .fetchSemanticsNodes().size
+        assertTrue("$cards cards composed", cards in 1..100)
+    }
+
+    private fun focusReturnedTo(section: String, page: LazyListState = LazyListState()): Pair<String, String>? {
+        var focused: Pair<String, String>? = null
+        compose.setContent {
+            val modes = LocalInputModeManager.current
+            LaunchedEffect(Unit) { modes.requestInputMode(InputMode.Keyboard) }
+            val back = FocusReturn("akira", section, onFocused = { s, k -> focused = s to k }) {}
+            ProtonStreamTheme {
+                CompositionLocalProvider(LocalArtworkLoading provides false, LocalFocusReturn provides back) {
+                    TvTheme {
+                        TvHome(ScreenshotTest.MATCHED, ScreenshotTest.TV_ACTIONS, { LazyListState() }, page, { null }, {})
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        return focused
+    }
+
+    @Test
+    fun `a title on a shelf and in the grid takes the focus back on the shelf it was opened from`() {
+        assertEquals("From MAPPA" to "akira", focusReturnedTo("From MAPPA"))
+    }
+
+    @Test
+    fun `a title on a shelf and in the grid takes the focus back in the grid it was opened from`() {
+        // Scrolled down to the grid, as the page was kept while the title was open.
+        assertEquals("all" to "akira", focusReturnedTo("all", LazyListState(firstVisibleItemIndex = 99)))
+    }
+
+    @OptIn(ExperimentalComposeUiApi::class)
+    @Test
+    fun `a spoken search moves the focus only once its own results are in`() {
+        // The query is the one just spoken; the results are still the last search's.
+        var state by mutableStateOf(ScreenshotTest.MATCHED.copy(query = "o"))
+        compose.setContent {
+            val modes = LocalInputModeManager.current
+            LaunchedEffect(Unit) { modes.requestInputMode(InputMode.Keyboard) }
+            ProtonStreamTheme {
+                CompositionLocalProvider(LocalArtworkLoading provides false) {
+                    TvTheme { TvSearch(state, {}, ScreenshotTest.TV_ACTIONS, {}, {}, reveal = true) }
+                }
+            }
+        }
+        val field = compose.onNode(hasSetTextAction())
+        field.requestFocus()
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.waitForIdle()
+        field.assertIsFocused()
+        state = state.copy(arrangement = state.arrangement?.copy(query = "o"))
+        compose.waitForIdle()
+        // Past the pause the window takes to get its focus back from the speech input.
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.waitForIdle()
         field.assertIsNotFocused()
     }
 }
