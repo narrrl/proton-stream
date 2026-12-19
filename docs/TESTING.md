@@ -68,6 +68,45 @@ fake, which is what the tests drive.
   (`Eof` means "next episode"; nothing else does), and an observed property
   arriving in an unexpected format is *not* read as a position of zero.
 
+## Against a synthetic library
+
+Layout and scrolling are only tested meaningfully against a large library, and
+a real share is neither reproducible nor something to put in a screenshot.
+`pstr fixture` writes a made-up one into a catalog file of its own
+(`pstr_core::fixture`): as many titles as asked for, a five-season series of
+500 episodes half watched, a film, a name long enough to wrap, four titles
+whose names differ by a word, and some progress to resume. Nothing in it plays;
+there is no share behind it.
+
+```bash
+cargo run -p pstr-cli -- fixture --titles 1000 --into /tmp/fixture/catalog.db
+```
+
+It refuses to write into the configured catalog. To look at it:
+
+- **Desktop (Linux)**: point the app at directories of its own, so your
+  shares are not crawled into it and your library is left alone.
+
+  ```bash
+  mkdir -p /tmp/fixture-home/data/proton-stream
+  cp /tmp/fixture/catalog.db /tmp/fixture-home/data/proton-stream/
+  XDG_DATA_HOME=/tmp/fixture-home/data XDG_CONFIG_HOME=/tmp/fixture-home/config \
+      XDG_CACHE_HOME=/tmp/fixture-home/cache cargo run -p pstr-app
+  ```
+
+- **Android (debug build)**: this **replaces the debug install's catalog**,
+  watch state included, so use an install with nothing in it worth keeping.
+
+  ```bash
+  adb shell am force-stop io.narl.protonstream.debug
+  adb push /tmp/fixture/catalog.db /data/local/tmp/fixture.db
+  adb shell run-as io.narl.protonstream.debug \
+      sh -c 'mkdir -p files/data && cp /data/local/tmp/fixture.db files/data/catalog.db'
+  ```
+
+The titles show with metadata off, which is also how a library with no
+provider configured looks.
+
 ## Against a real share
 
 Needs a Proton Drive public link. Use a share you can afford to have indexed;
