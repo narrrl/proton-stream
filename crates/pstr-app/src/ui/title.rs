@@ -51,6 +51,78 @@ pub fn show(
     }
     ui.add_space(theme::space::S);
 
+    let picked = picked_season(ui, title);
+    let season_art = title.seasons.get(picked).and_then(|season| {
+        art.metadata
+            .get(&title.key)
+            .and_then(|record| record.metadata.as_ref())
+            .and_then(|found| found.details.as_ref())
+            .and_then(|details| details.season(season.number))
+            .cloned()
+    });
+    let similar: Vec<&Title> = similar.iter().filter_map(|key| library.get(key)).collect();
+    let franchise: Vec<&Title> = franchise
+        .map(|keys| keys.iter().filter_map(|key| library.get(key)).collect())
+        .unwrap_or_default();
+
+    // Wide, the page is two columns: what the title is on the left, and the
+    // season and its episodes on the right, each scrolling on its own. One
+    // long page put the episodes under the header and the franchise, and an
+    // episode's buttons a window's width from its name.
+    if ui.available_width() >= SPLIT_WIDTH {
+        // Each column in a rectangle of its own: laid out side by side in a
+        // horizontal layout, the second one was offered the whole width again
+        // and ran past the window.
+        let area = ui.available_rect_before_wrap();
+        let left = (area.width() * 0.35).clamp(INFO_MIN, INFO_MAX);
+        let info = egui::Rect::from_min_size(area.min, egui::vec2(left, area.height()));
+        let list = egui::Rect::from_min_max(
+            egui::pos2(info.right() + theme::space::XXL, area.top()),
+            area.max,
+        );
+        let column = |rect: egui::Rect| {
+            egui::UiBuilder::new()
+                .max_rect(rect)
+                .layout(egui::Layout::top_down(egui::Align::Min))
+        };
+        let mut info_ui = ui.new_child(column(info));
+        egui::ScrollArea::vertical()
+            .id_salt(("title info", key))
+            .auto_shrink([false, false])
+            .show(&mut info_ui, |ui| {
+                header(
+                    ui,
+                    art,
+                    title,
+                    season_art.as_ref(),
+                    &offline,
+                    Look {
+                        on_list,
+                        stacked: true,
+                    },
+                    actions,
+                );
+                franchise_section(ui, art, title, &franchise, actions);
+                cast_section(ui, art, title, actions);
+            });
+        let mut list_ui = ui.new_child(column(list));
+        egui::ScrollArea::vertical()
+            .id_salt(("title page", key))
+            .auto_shrink([false, false])
+            .show(&mut list_ui, |ui| {
+                // An episode's buttons stay within reach of its name on a
+                // wide monitor.
+                // `set_max_width` sets rather than caps: a narrow window
+                // keeps its own width.
+                ui.set_max_width(ui.available_width().min(EPISODE_COLUMN));
+                ui.add_space(theme::space::S);
+                episodes_section(ui, art, title, &offline, true, actions);
+                similar_section(ui, art, title, &similar, actions);
+            });
+        ui.allocate_rect(area, egui::Sense::hover());
+        return;
+    }
+
     // Its own scroll position, per title. Unsalted, every page's area had the
     // one id, so a title opened as far down as the library had been scrolled
     // — blank for a frame when that was past its end — and the library came
@@ -59,146 +131,232 @@ pub fn show(
         .id_salt(("title page", key))
         .auto_shrink([false, false])
         .show(ui, |ui| {
-            // One season at a time, picked from a row of pills, rather than
-            // every season stacked as a collapsing header: a four-season show
-            // was a page of headers to scroll past to reach the one being
-            // watched. The one opened first is the one with the next episode.
-            //
-            // Picked before the header is drawn, because a season that is a
-            // provider entry of its own brings its own cover and synopsis.
-            let picked_id = ui.id().with(("season", &title.key));
-            let default = title
-                .next_up()
-                .and_then(|next| {
-                    title.seasons.iter().position(|season| {
-                        season
-                            .episodes
-                            .iter()
-                            .any(|episode| episode.node.link_id == next.node.link_id)
-                    })
-                })
-                .unwrap_or(0);
-            let mut picked = ui
-                .data(|data| data.get_temp::<usize>(picked_id))
-                .unwrap_or(default)
-                .min(title.seasons.len().saturating_sub(1));
-            let season_art = title.seasons.get(picked).and_then(|season| {
-                art.metadata
-                    .get(&title.key)
-                    .and_then(|record| record.metadata.as_ref())
-                    .and_then(|found| found.details.as_ref())
-                    .and_then(|details| details.season(season.number))
-                    .cloned()
-            });
-
             header(
                 ui,
                 art,
                 title,
                 season_art.as_ref(),
-                on_list,
                 &offline,
+                Look {
+                    on_list,
+                    stacked: false,
+                },
                 actions,
             );
             ui.add_space(theme::space::XL);
-
-            if let Some(keys) = franchise {
-                let members: Vec<&Title> = keys.iter().filter_map(|key| library.get(key)).collect();
-                if members.len() > 1 {
-                    ui::section(ui, "In this franchise");
-                    cover_row(
-                        ui,
-                        art,
-                        ("franchise", &title.key),
-                        Some(title),
-                        &members,
-                        actions,
-                    );
-                    ui.add_space(theme::space::XL);
-                }
-            }
-
-            let Some(season) = title.seasons.get(picked) else {
-                return;
-            };
-            ui.horizontal(|ui| {
-                if title.seasons.len() > 1 {
-                    let labels: Vec<String> =
-                        title.seasons.iter().map(|season| season.label()).collect();
-                    let choices: Vec<(usize, &str)> = labels
-                        .iter()
-                        .enumerate()
-                        .map(|(index, label)| (index, label.as_str()))
-                        .collect();
-                    // A long-running show's row of pills ran off the page;
-                    // past a handful it is a list to pick from instead.
-                    let chosen = if choices.len() > SEASON_PILLS {
-                        egui::ComboBox::from_id_salt(("season-list", &title.key))
-                            .selected_text(labels[picked].as_str())
-                            .height(360.0)
-                            .show_ui(ui, |ui| {
-                                let mut chosen = None;
-                                for &(index, label) in &choices {
-                                    if ui.selectable_label(index == picked, label).clicked() {
-                                        chosen = Some(index);
-                                    }
-                                }
-                                chosen
-                            })
-                            .inner
-                            .flatten()
-                    } else {
-                        ui::widgets::segmented(ui, picked, &choices)
-                    };
-                    if let Some(index) = chosen {
-                        picked = index;
-                        ui.data_mut(|data| data.insert_temp(picked_id, index));
-                    }
-                    ui.add_space(theme::space::L);
-                }
-                ui.label(ui::muted(ui::library::plural(
-                    season.episodes.len(),
-                    "episode",
-                )));
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    season_download(ui, title, season, &offline, actions);
-                    season_watched(ui, title, season, actions);
-                });
-            });
-            ui.add_space(theme::space::L);
-
-            let Some(season) = title.seasons.get(picked) else {
-                return;
-            };
-            for episode in &season.episodes {
-                episode_row(ui, art, title, season, episode, &offline, actions);
-            }
-            ui.add_space(theme::space::L);
-
-            let cast = art
-                .metadata
-                .get(&title.key)
-                .and_then(|record| record.metadata.as_ref())
-                .and_then(|found| found.details.as_ref())
-                .map(|details| details.cast.clone())
-                .unwrap_or_default();
-            if !cast.is_empty() {
-                ui.add_space(theme::space::L);
-                ui::section(ui, "Cast");
-                cast_row(ui, art, &title.key, &cast, actions);
-                ui.add_space(theme::space::L);
-            }
-
+            franchise_section(ui, art, title, &franchise, actions);
+            episodes_section(ui, art, title, &offline, false, actions);
+            cast_section(ui, art, title, actions);
             // Under the episodes rather than over them: it is where to go
             // once this one is done, not what the page is for.
-            let similar: Vec<&Title> = similar.iter().filter_map(|key| library.get(key)).collect();
-            if !similar.is_empty() {
-                ui.add_space(theme::space::L);
-                ui::section(ui, "More like this");
-                cover_row(ui, art, ("similar", &title.key), None, &similar, actions);
-                ui.add_space(theme::space::L);
-            }
+            similar_section(ui, art, title, &similar, actions);
         });
+}
+
+/// One season at a time, picked from a row of pills, rather than every season
+/// stacked as a collapsing header: a four-season show was a page of headers to
+/// scroll past to reach the one being watched. The one opened first is the one
+/// with the next episode.
+///
+/// Kept under an id of the title's own, so it is the same season in either
+/// layout, and read before the header is drawn, because a season that is a
+/// provider entry of its own brings its own cover and synopsis.
+fn picked_season(ui: &egui::Ui, title: &Title) -> usize {
+    let default = title
+        .next_up()
+        .and_then(|next| {
+            title.seasons.iter().position(|season| {
+                season
+                    .episodes
+                    .iter()
+                    .any(|episode| episode.node.link_id == next.node.link_id)
+            })
+        })
+        .unwrap_or(0);
+    ui.data(|data| data.get_temp::<usize>(season_id(title)))
+        .unwrap_or(default)
+        .min(title.seasons.len().saturating_sub(1))
+}
+
+fn season_id(title: &Title) -> egui::Id {
+    egui::Id::new(("season", &title.key))
+}
+
+/// How the header is drawn.
+#[derive(Clone, Copy)]
+struct Look {
+    on_list: bool,
+    /// The picture above the text rather than beside it: the left column of
+    /// a split page.
+    stacked: bool,
+}
+
+/// From this wide the title page is two columns. Below it a 35 % column is
+/// too narrow for the header and a 65 % one for an episode's name and its
+/// buttons together.
+const SPLIT_WIDTH: f32 = 1_150.0;
+/// The bounds of the left column of a split page.
+const INFO_MIN: f32 = 360.0;
+const INFO_MAX: f32 = 560.0;
+/// How wide the season's pills, its episode count and its two buttons need
+/// to share one line.
+const SEASON_BAR_WIDTH: f32 = 900.0;
+/// The widest the episode list runs.
+const EPISODE_COLUMN: f32 = 1_000.0;
+
+/// The other parts of its franchise, this one marked.
+fn franchise_section(
+    ui: &mut egui::Ui,
+    art: &mut Art<'_>,
+    title: &Title,
+    members: &[&Title],
+    actions: &mut Vec<Action>,
+) {
+    if members.len() > 1 {
+        ui::section(ui, "In this franchise");
+        cover_row(
+            ui,
+            art,
+            ("franchise", &title.key),
+            Some(title),
+            members,
+            actions,
+        );
+        ui.add_space(theme::space::XL);
+    }
+}
+
+/// Who is in it, when the provider said.
+fn cast_section(ui: &mut egui::Ui, art: &mut Art<'_>, title: &Title, actions: &mut Vec<Action>) {
+    let cast = art
+        .metadata
+        .get(&title.key)
+        .and_then(|record| record.metadata.as_ref())
+        .and_then(|found| found.details.as_ref())
+        .map(|details| details.cast.clone())
+        .unwrap_or_default();
+    if !cast.is_empty() {
+        ui.add_space(theme::space::L);
+        ui::section(ui, "Cast");
+        cast_row(ui, art, &title.key, &cast, actions);
+        ui.add_space(theme::space::L);
+    }
+}
+
+/// The titles most like it.
+fn similar_section(
+    ui: &mut egui::Ui,
+    art: &mut Art<'_>,
+    title: &Title,
+    similar: &[&Title],
+    actions: &mut Vec<Action>,
+) {
+    if !similar.is_empty() {
+        ui.add_space(theme::space::L);
+        ui::section(ui, "More like this");
+        cover_row(ui, art, ("similar", &title.key), None, similar, actions);
+        ui.add_space(theme::space::L);
+    }
+}
+
+/// The season picker, what can be done to the whole season, and its
+/// episodes.
+fn episodes_section(
+    ui: &mut egui::Ui,
+    art: &mut Art<'_>,
+    title: &Title,
+    offline: &OfflineView<'_>,
+    // Bring the episode that plays next into view: only where the list
+    // scrolls on its own, beside the header rather than under it.
+    anchor_next: bool,
+    actions: &mut Vec<Action>,
+) {
+    let mut picked = picked_season(ui, title);
+    let picked_id = season_id(title);
+    let Some(season) = title.seasons.get(picked) else {
+        return;
+    };
+    let roomy = ui.available_width() >= SEASON_BAR_WIDTH;
+    ui.horizontal(|ui| {
+        if title.seasons.len() > 1 {
+            let labels: Vec<String> = title.seasons.iter().map(|season| season.label()).collect();
+            let choices: Vec<(usize, &str)> = labels
+                .iter()
+                .enumerate()
+                .map(|(index, label)| (index, label.as_str()))
+                .collect();
+            // A long-running show's row of pills ran off the page; past a
+            // handful it is a list to pick from instead.
+            let chosen = if choices.len() > SEASON_PILLS {
+                egui::ComboBox::from_id_salt(("season-list", &title.key))
+                    .selected_text(labels[picked].as_str())
+                    .height(360.0)
+                    .show_ui(ui, |ui| {
+                        let mut chosen = None;
+                        for &(index, label) in &choices {
+                            if ui.selectable_label(index == picked, label).clicked() {
+                                chosen = Some(index);
+                            }
+                        }
+                        chosen
+                    })
+                    .inner
+                    .flatten()
+            } else {
+                ui::widgets::segmented(ui, picked, &choices)
+            };
+            if let Some(index) = chosen {
+                picked = index;
+                ui.data_mut(|data| data.insert_temp(picked_id, index));
+            }
+            ui.add_space(theme::space::L);
+        }
+        ui.label(ui::muted(ui::library::plural(
+            season.episodes.len(),
+            "episode",
+        )));
+        if roomy {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                season_download(ui, title, season, offline, actions);
+                season_watched(ui, title, season, actions);
+            });
+        }
+    });
+    // In a narrow column the season's buttons ran over its pills; they get a
+    // line of their own instead.
+    if !roomy {
+        ui.add_space(theme::space::S);
+        ui.horizontal(|ui| {
+            season_watched(ui, title, season, actions);
+            season_download(ui, title, season, offline, actions);
+        });
+    }
+    ui.add_space(theme::space::L);
+
+    let Some(season) = title.seasons.get(picked) else {
+        return;
+    };
+    // Brought into view the first time the page shows this title: in a
+    // season of a hundred, the one that plays next was eighty rows down.
+    // Remembered per title rather than per visit, so coming back to the page
+    // keeps wherever the list was left.
+    let anchored = egui::Id::new("title page anchored");
+    let anchor = (anchor_next
+        && ui.data(|data| data.get_temp::<String>(anchored)).as_deref()
+            != Some(title.key.as_str()))
+    .then(|| title.next_up().map(|next| next.node.link_id.clone()))
+    .flatten();
+    for episode in &season.episodes {
+        let here = anchor.as_deref() == Some(episode.node.link_id.as_str());
+        let row = episode_row(ui, art, title, season, episode, offline, actions);
+        if here {
+            ui.scroll_to_rect(row, Some(egui::Align::Center));
+        }
+    }
+    if anchor.is_some() {
+        ui.data_mut(|data| data.insert_temp(anchored, title.key.clone()));
+    }
+    ui.add_space(theme::space::L);
 }
 
 /// The characters, each a round portrait over their name and who voices
@@ -452,10 +610,11 @@ fn header(
     art: &mut Art<'_>,
     title: &Title,
     season: Option<&SeasonArt>,
-    on_list: bool,
     offline: &OfflineView<'_>,
+    look: Look,
     actions: &mut Vec<Action>,
 ) {
+    let Look { on_list, stacked } = look;
     // Cloned out of the borrow: `art` is held mutably for the card below, and
     // the description is drawn beside it.
     let record = art.metadata.get(&title.key);
@@ -487,7 +646,7 @@ fn header(
     let shown = art.name(title).to_owned();
 
     ui.add_space(theme::space::S);
-    ui.horizontal_top(|ui| {
+    let draw_picture = |ui: &mut egui::Ui| {
         match &picture {
             // A poster is drawn as a poster. Fitted into the 16:9 tile the grid
             // uses, it was a narrow strip of picture between two bars.
@@ -510,169 +669,165 @@ fn header(
                 );
             }
         }
-
-        ui.add_space(theme::space::XXL);
-        ui.vertical(|ui| {
-            // Text in a column a person can read, with the picture to the
-            // right of it rather than under it.
-            ui.set_max_width(ui.available_width().min(820.0));
-            if ui::logo_heading(ui, art, title, 120.0).is_none() {
-                ui.label(theme::Role::Hero.rich(&shown).color(theme::text()));
-            }
-            // Whichever of the share's name and the provider's is not the one
-            // shown. Worth showing rather than only replacing: a viewer should
-            // be able to tell what the match actually matched, and find the
-            // folder it came from.
-            let other = found
-                .as_ref()
-                .map(|found| {
-                    if shown == found.name {
-                        title.name.clone()
-                    } else {
-                        found.name.clone()
-                    }
-                })
-                .filter(|other| *other != shown);
-            if let Some(other) = other {
-                ui.label(ui::muted(format!(
-                    "also known as {other}{}",
-                    if by_hand { " (chosen by hand)" } else { "" }
-                )));
-            }
-            if let Some(name) = season.and_then(|season| season.name.as_deref()) {
-                let year = season
-                    .and_then(|season| season.year)
-                    .map(|year| format!("  ·  {year}"))
-                    .unwrap_or_default();
-                ui.label(ui::muted(format!("{name}{year}")));
-            }
-            ui.add_space(theme::space::XS);
-            ui.label(ui::facts(&meta_line(title, found.as_ref())));
-            // What the files are, rather than what the title is: set apart
-            // from the line above as small outlined marks, the way a box
-            // prints them.
-            //
-            // After where the title stands, which is the one fact here that
-            // changes week to week.
-            let quality = title.quality().badges();
-            let status = found
-                .as_ref()
-                .and_then(|found| found.details.as_ref())
-                .and_then(|details| status_text(details, now()));
-            if !quality.is_empty() || status.is_some() {
-                ui.add_space(theme::space::XS);
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = theme::space::XS;
-                    if let Some((text, live)) = &status {
-                        ui::widgets::status_chip(ui, text, *live);
-                        ui.add_space(theme::space::XS);
-                    }
-                    for badge in quality {
-                        ui::widgets::spec_badge(ui, badge);
-                    }
-                });
-            }
-            ui.add_space(theme::space::L);
-
-            ui.horizontal(|ui| {
-                if let Some(episode) = title.next_up() {
-                    let resuming = episode.resume_at().is_some();
-                    // Where it resumes, in the button that resumes it. As a
-                    // label of its own it ended up three controls further
-                    // along, after the download buttons, reading as a fact
-                    // about those.
-                    let at = episode
-                        .resume_at()
-                        .map(|at| format!("  ·  {}", ui::format_time(at)))
-                        .unwrap_or_default();
-                    let label = match (resuming, episode.numbering()) {
-                        (true, Some(numbering)) => format!("Resume {numbering}{at}"),
-                        (true, None) => format!("Resume{at}"),
-                        (false, Some(numbering)) if title.kind == TitleKind::Series => {
-                            format!("Play {numbering}")
-                        }
-                        _ => "Play".to_string(),
-                    };
-                    if ui::accent_button(ui, &label).clicked() {
-                        actions.push(Action::Play(PlaybackTarget::new(title, episode)));
-                    }
-                    // Beside the button it is the alternative to.
-                    if resuming
-                        && ui::tonal_button(ui, "Start over")
-                            .on_hover_text("Play from the beginning")
-                            .clicked()
-                    {
-                        actions.push(Action::Play(PlaybackTarget::from_node(
-                            title,
-                            &episode.node,
-                            None,
-                        )));
-                    }
-                    ui::list_button(ui, &title.key, on_list, actions);
-                    let title_keys: Vec<_> = title.episodes().map(key_of).collect();
-                    let all_offline = title_keys.iter().all(|key| offline.files.contains(key));
-                    if all_offline {
-                        if ui::tonal_button(ui, "Delete show")
-                            .on_hover_text("Delete the offline copies; keep the online source")
-                            .clicked()
-                        {
-                            actions.push(Action::DeleteOffline(title_keys, title.name.clone()));
-                        }
-                    } else if ui::tonal_button(ui, "Download show")
-                        .on_hover_text("Download every episode for disconnected playback")
-                        .clicked()
-                    {
-                        actions.push(Action::MakeOffline(
-                            title
-                                .episodes()
-                                .map(|episode| PlaybackTarget::new(title, episode))
-                                .collect(),
-                        ));
-                    }
-                    let active = offline
-                        .downloads
-                        .iter()
-                        .filter(|item| {
-                            item.target.title_key == title.key
-                                && matches!(
-                                    item.state,
-                                    DownloadState::Queued
-                                        | DownloadState::Running
-                                        | DownloadState::Paused
-                                )
-                        })
-                        .count();
-                    if active > 0 {
-                        ui.label(ui::muted(format!("{active} downloading")));
-                    } else if all_offline {
-                        ui.label(ui::muted("Available offline"));
-                    }
+    };
+    let mut draw_text = |ui: &mut egui::Ui| {
+        // Text in a column a person can read, with the picture to the
+        // right of it rather than under it.
+        ui.set_max_width(ui.available_width().min(820.0));
+        if ui::logo_heading(ui, art, title, 120.0).is_none() {
+            ui.label(theme::Role::Hero.rich(&shown).color(theme::text()));
+        }
+        // Whichever of the share's name and the provider's is not the one
+        // shown. Worth showing rather than only replacing: a viewer should
+        // be able to tell what the match actually matched, and find the
+        // folder it came from.
+        let other = found
+            .as_ref()
+            .map(|found| {
+                if shown == found.name {
+                    title.name.clone()
+                } else {
+                    found.name.clone()
                 }
-
-                // The way out of a match the scorer would not make, or made
-                // wrongly. Offered whether or not anything matched: the two
-                // cases it exists for are a title with no poster at all and a
-                // title wearing someone else's.
-                if ui::tonal_button(
-                    ui,
-                    match &found {
-                        Some(_) => "Change match",
-                        None => "Match…",
-                    },
-                )
-                .on_hover_text("Search the metadata provider and pick the entry yourself")
-                .clicked()
-                {
-                    actions.push(Action::OpenMatcher(title.key.clone()));
+            })
+            .filter(|other| *other != shown);
+        if let Some(other) = other {
+            ui.label(ui::muted(format!(
+                "also known as {other}{}",
+                if by_hand { " (chosen by hand)" } else { "" }
+            )));
+        }
+        if let Some(name) = season.and_then(|season| season.name.as_deref()) {
+            let year = season
+                .and_then(|season| season.year)
+                .map(|year| format!("  ·  {year}"))
+                .unwrap_or_default();
+            ui.label(ui::muted(format!("{name}{year}")));
+        }
+        ui.add_space(theme::space::XS);
+        ui.label(ui::facts(&meta_line(title, found.as_ref())));
+        // What the files are, rather than what the title is: set apart
+        // from the line above as small outlined marks, the way a box
+        // prints them.
+        //
+        // After where the title stands, which is the one fact here that
+        // changes week to week.
+        let quality = title.quality().badges();
+        let status = found
+            .as_ref()
+            .and_then(|found| found.details.as_ref())
+            .and_then(|details| status_text(details, now()));
+        if !quality.is_empty() || status.is_some() {
+            ui.add_space(theme::space::XS);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = theme::space::XS;
+                if let Some((text, live)) = &status {
+                    ui::widgets::status_chip(ui, text, *live);
+                    ui.add_space(theme::space::XS);
+                }
+                for badge in quality {
+                    ui::widgets::spec_badge(ui, badge);
                 }
             });
+        }
+        ui.add_space(theme::space::L);
 
-            if let Some(found) = &found {
-                ui.add_space(theme::space::L);
-                description(ui, found, &title.key, actions);
+        ui.horizontal_wrapped(|ui| {
+            if let Some(episode) = title.next_up() {
+                let resuming = episode.resume_at().is_some();
+                // Where it resumes, in the button that resumes it. As a
+                // label of its own it ended up three controls further
+                // along, after the download buttons, reading as a fact
+                // about those.
+                let at = episode
+                    .resume_at()
+                    .map(|at| format!("  ·  {}", ui::format_time(at)))
+                    .unwrap_or_default();
+                let label = match (resuming, episode.numbering()) {
+                    (true, Some(numbering)) => format!("Resume {numbering}{at}"),
+                    (true, None) => format!("Resume{at}"),
+                    (false, Some(numbering)) if title.kind == TitleKind::Series => {
+                        format!("Play {numbering}")
+                    }
+                    _ => "Play".to_string(),
+                };
+                if ui::accent_button(ui, &label).clicked() {
+                    actions.push(Action::Play(PlaybackTarget::new(title, episode)));
+                }
+                // Beside the button it is the alternative to.
+                if resuming
+                    && ui::tonal_button(ui, "Start over")
+                        .on_hover_text("Play from the beginning")
+                        .clicked()
+                {
+                    actions.push(Action::Play(PlaybackTarget::from_node(
+                        title,
+                        &episode.node,
+                        None,
+                    )));
+                }
+                ui::list_button(ui, &title.key, on_list, actions);
+                let title_keys: Vec<_> = title.episodes().map(key_of).collect();
+                let all_offline = title_keys.iter().all(|key| offline.files.contains(key));
+                if all_offline {
+                    if ui::tonal_button(ui, "Delete show")
+                        .on_hover_text("Delete the offline copies; keep the online source")
+                        .clicked()
+                    {
+                        actions.push(Action::DeleteOffline(title_keys, title.name.clone()));
+                    }
+                } else if ui::tonal_button(ui, "Download show")
+                    .on_hover_text("Download every episode for disconnected playback")
+                    .clicked()
+                {
+                    actions.push(Action::MakeOffline(
+                        title
+                            .episodes()
+                            .map(|episode| PlaybackTarget::new(title, episode))
+                            .collect(),
+                    ));
+                }
+                let active = offline
+                    .downloads
+                    .iter()
+                    .filter(|item| {
+                        item.target.title_key == title.key
+                            && matches!(
+                                item.state,
+                                DownloadState::Queued
+                                    | DownloadState::Running
+                                    | DownloadState::Paused
+                            )
+                    })
+                    .count();
+                if active > 0 {
+                    ui.label(ui::muted(format!("{active} downloading")));
+                } else if all_offline {
+                    ui.label(ui::muted("Available offline"));
+                }
             }
+
+            more_menu(ui, title, found.as_ref(), actions);
         });
-    });
+
+        if let Some(found) = &found {
+            ui.add_space(theme::space::L);
+            description(ui, found, &title.key, actions);
+        }
+    };
+    if stacked {
+        ui.vertical(|ui| {
+            draw_picture(ui);
+            ui.add_space(theme::space::L);
+            draw_text(ui);
+        });
+    } else {
+        ui.horizontal_top(|ui| {
+            draw_picture(ui);
+            ui.add_space(theme::space::XXL);
+            ui.vertical(|ui| draw_text(ui));
+        });
+    }
 
     if let Some((texture, index)) = backdrop {
         ui.add_space(theme::space::L);
@@ -886,29 +1041,53 @@ fn description(ui: &mut egui::Ui, found: &TitleMetadata, key: &str, actions: &mu
             }
         }
     }
-    let trailer = details
+}
+
+/// What is done to a title once rather than each time it is opened, in a
+/// labelled menu: the match, and the provider's pages.
+fn more_menu(
+    ui: &mut egui::Ui,
+    title: &Title,
+    found: Option<&TitleMetadata>,
+    actions: &mut Vec<Action>,
+) {
+    let trailer = found
+        .and_then(|found| found.details.as_ref())
         .and_then(|details| details.trailer.as_ref())
         .and_then(|trailer| trailer.url());
-    if found.url.is_some() || trailer.is_some() {
-        ui.add_space(theme::space::M);
-        ui.horizontal(|ui| {
+    ui.menu_button(
+        format!("More  {}", egui_phosphor::regular::CARET_DOWN),
+        |ui| {
+            // The way out of a match the scorer would not make, or made wrongly.
+            // Offered whether or not anything matched: the two cases it exists for
+            // are a title with no poster at all and a title wearing someone else's.
+            if ui
+                .button(if found.is_some() {
+                    "Change match…"
+                } else {
+                    "Match…"
+                })
+                .on_hover_text("Search the metadata provider and pick the entry yourself")
+                .clicked()
+            {
+                actions.push(Action::OpenMatcher(title.key.clone()));
+                ui.close();
+            }
             // In the browser: the app itself never requests the trailer.
             if let Some(trailer) = &trailer {
                 ui.hyperlink_to(
-                    ui::muted(format!("{}  Trailer", egui_phosphor::regular::FILM_STRIP)),
+                    format!("{}  Trailer", egui_phosphor::regular::FILM_STRIP),
                     trailer,
                 )
                 .on_hover_text("Opens in your browser");
-                ui.add_space(theme::space::L);
             }
-            if let Some(url) = &found.url {
-                ui.hyperlink_to(
-                    ui::muted(format!("More on {}", found.provider.label())),
-                    url,
-                );
+            if let Some(found) = found
+                && let Some(url) = &found.url
+            {
+                ui.hyperlink_to(format!("More on {}", found.provider.label()), url);
             }
-        });
-    }
+        },
+    );
 }
 
 /// The grey line under the name: what the library knows, plus what the provider
@@ -1013,7 +1192,7 @@ fn episode_row(
     episode: &Episode,
     offline: &OfflineView<'_>,
     actions: &mut Vec<Action>,
-) {
+) -> egui::Rect {
     let row_id = ui.id().with(("episode", &episode.node.link_id));
     // A long season is hundreds of rows, each a still, a laid-out name and
     // a wrapped synopsis. A row that has been drawn once at this width and
@@ -1034,7 +1213,7 @@ fn episode_row(
                 width,
                 (height - ui.spacing().item_spacing.y).max(0.0),
             ));
-            return;
+            return rect;
         }
     }
     let top = ui.next_widget_position().y;
@@ -1184,6 +1363,7 @@ fn episode_row(
     ui.add_space(theme::space::XXS);
     let height = ui.next_widget_position().y - top;
     ui.data_mut(|data| data.insert_temp(measured, height));
+    response.rect
 }
 
 /// The grey line under an episode's name: when it aired, how long it runs,

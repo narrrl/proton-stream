@@ -105,10 +105,15 @@ top.
 - **Resume S01E03 · 12:04** continues where you stopped. **Start over** plays the episode from
   the beginning.
 - **Download show** keeps every episode on this device. See [Downloads](#downloads).
-- **Match…** opens the matcher, where you choose which AniList, TVmaze or TMDB entry the title
-  is. Each result names the site it came from. Use it when the app guessed wrong or did not guess
-  at all. A match you pick is never replaced.
-- **More on AniList** (or TVmaze, or TMDB) opens the title's page there.
+- **More** holds **Change match…** (or **Match…**), **Trailer** and **More on AniList** (or
+  TVmaze, or TMDB). **Change match…** opens the matcher, where you choose which AniList, TVmaze
+  or TMDB entry the title is. Each result names the site it came from. Use it when the app
+  guessed wrong or did not guess at all. A match you pick is never replaced. **More on AniList**
+  opens the title's page there.
+- In a window about 1,150 points wide or wider, the page is two columns: the picture, the name,
+  the buttons, the description, the franchise and the cast on the left, and the seasons and
+  their episodes on the right. Each column scrolls on its own, and the list opens on the episode
+  that plays next. In a narrower window it is one page, as before.
 - Each season has **Mark season watched** and **Download season**. A show with more than five
   seasons lists them in a drop-down instead of a row of buttons.
 - With posters and descriptions on, a chip under the name says where the show stands: **Airing**
@@ -129,8 +134,8 @@ top.
   library. So do the **Studio** and **Director** chips. Back, or **Esc**, returns to the title.
 - **Cast** lists the main characters and who voices them in Japanese. Click one to see every title
   in your library with that voice actor. Search finds voice actors too.
-- **Trailer** opens the title's trailer in your web browser. The app does not play it or load it
-  itself.
+- **Trailer**, under **More**, opens the title's trailer in your web browser. The app does not
+  play it or load it itself.
 - Titles matched before this version get their cast and trailer by themselves the next time the
   app looks up posters and descriptions.
 - With posters and descriptions on, a show's logo takes the place of its name at the top of the
