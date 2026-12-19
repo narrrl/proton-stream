@@ -360,6 +360,8 @@ internal fun TitleScreen(
                                     art.entryName ?: art.label,
                                     Modifier.width(56.dp).aspectRatio(2f / 3f).clip(MaterialTheme.shapes.small),
                                     labelled = false,
+                                    // A 2:3 cover's height.
+                                    maxEdge = 84.dp,
                                 )
                                 Spacer(Modifier.width(12.dp))
                             }
@@ -672,6 +674,8 @@ private fun CastTile(member: CastRecord, onActor: (String) -> Unit) {
             member.character,
             Modifier.size(76.dp).clip(CircleShape),
             labelled = false,
+            // A portrait cropped to the circle's width needs half again its height.
+            maxEdge = 114.dp,
         )
         Text(
             member.character,
@@ -721,6 +725,8 @@ private fun FranchiseTile(title: TitleRecord, here: Boolean, onClick: () -> Unit
                     },
                 ),
             fallback = title.thumbnailSource,
+            // A 96 dp wide 2:3 poster's height.
+            maxEdge = 144.dp,
         )
         Text(
             title.displayName,
@@ -913,6 +919,7 @@ private fun EpisodeRow(
                     Modifier.fillMaxSize(),
                     fallback = episode.thumbnailSource,
                     labelled = false,
+                    maxEdge = 128.dp,
                 )
                 episode.progress?.takeIf { !episode.watched }?.let { progress ->
                     AccentProgress(

@@ -88,6 +88,13 @@ internal val TV_TOP = 27.dp
 /** Six to seven posters to a row on a 960 dp screen, a row being one glance. */
 internal val POSTER_WIDTH = 124.dp
 
+/**
+ * What a poster is decoded for: its height, a half again its width, and the
+ * room it grows into when focused. Decoded for its width, a 2:3 poster was
+ * drawn half again larger than its pixels before the focus grew it further.
+ */
+private val POSTER_ART_EDGE = POSTER_WIDTH * 1.6f
+
 /** Continue watching: a frame of the episode, wide enough to read across a room. */
 internal val WIDE_WIDTH = 248.dp
 
@@ -186,7 +193,7 @@ internal fun PosterCard(
                     title.displayName,
                     Modifier.fillMaxSize().clearAndSetSemantics {},
                     fallback = title.thumbnailSource,
-                    maxEdge = POSTER_WIDTH,
+                    maxEdge = POSTER_ART_EDGE,
                 )
                 badge?.let { Badge(it, Modifier.align(Alignment.TopStart).padding(6.dp)) }
             }

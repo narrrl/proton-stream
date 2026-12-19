@@ -111,9 +111,12 @@ internal fun RemoteArtwork(
     val enabled = LocalArtworkLoading.current
     // Decoded at the size it is drawn: a grid tile is a few hundred pixels,
     // and decoding its poster at 1024 holds four times the memory for nothing.
-    val edge = with(LocalDensity.current) { maxEdge?.roundToPx() }?.coerceIn(1, MAX_ART_EDGE) ?: MAX_ART_EDGE
-    var image by remember(url, fallback) { mutableStateOf(alreadyDecoded(url, fallback, edge)) }
-    LaunchedEffect(url, fallback, enabled) {
+    // Rounded up to a few steps, so a slot a pixel wider shares the decode.
+    val edge = artEdgeBucket(with(LocalDensity.current) { maxEdge?.roundToPx() } ?: MAX_ART_EDGE)
+    // Keyed by the size as well as the source: a slot that grows asks again
+    // rather than keeping the smaller decode stretched.
+    var image by remember(url, fallback, edge) { mutableStateOf(alreadyDecoded(url, fallback, edge)) }
+    LaunchedEffect(url, fallback, enabled, edge) {
         if (!enabled) {
             image = ArtworkLoad.Missing
             return@LaunchedEffect
@@ -500,6 +503,15 @@ private fun decodeSampled(bytes: ByteArray, edge: Int): Bitmap? {
     )
 }
 
+/**
+ * The decode size for a slot needing [pixels] on its longest edge: the next
+ * of a few steps up, capped at [MAX_ART_EDGE].
+ */
+internal fun artEdgeBucket(pixels: Int): Int =
+    ART_EDGE_BUCKETS.firstOrNull { it >= pixels } ?: MAX_ART_EDGE
+
+private val ART_EDGE_BUCKETS = intArrayOf(128, 192, 256, 384, 512, 768, MAX_ART_EDGE)
+
 /** The decoded cache's key for one image at one size. */
 private fun sized(key: String, edge: Int) = "$key#$edge"
 
@@ -548,7 +560,7 @@ private const val MAX_ART_BYTES = 12 * 1024 * 1024
 private const val MAX_ART_CACHE_BYTES = 48L * 1024 * 1024
 
 /** Longest edge worth decoding: a poster on a phone, or a notification icon. */
-private const val MAX_ART_EDGE = 1_024
+internal const val MAX_ART_EDGE = 1_024
 
 /** Reads at most [MAX_ART_BYTES] plus one byte without requiring API 33's readNBytes. */
 private fun readBounded(input: InputStream): ByteArray {
