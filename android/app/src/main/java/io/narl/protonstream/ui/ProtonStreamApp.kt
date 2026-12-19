@@ -72,6 +72,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -164,6 +165,11 @@ fun ProtonStreamApp(
     // The title it was opened from, which is where back goes, as on the
     // desktop.
     var browseFrom by rememberSaveable { mutableStateOf<String?>(null) }
+    // The library's own saved state, kept while navigation disposes it: on a
+    // phone a title's page replaces the library, and the grid's scroll
+    // position went with it, so Back opened the library at its top. One entry
+    // for the library, one per page of a genre or a person.
+    val panes = rememberSaveableStateHolder()
     val browsing = when (browseKind) {
         "genre" -> BrowseFacet.Genre(browseName)
         "studio" -> BrowseFacet.Studio(browseName)
@@ -284,6 +290,7 @@ fun ProtonStreamApp(
                             value = browsing?.let { model.browse(it) }.orEmpty()
                         }
                         val libraryPane = @Composable {
+                            panes.SaveableStateProvider(if (browsing != null) "browse:$browseKind:$browseName" else "library") {
                             browsing?.let { facet ->
                                 BrowseScreen(
                                     facet,
@@ -326,6 +333,7 @@ fun ProtonStreamApp(
                                 },
                                 onForgetSearches = model::forgetSearches,
                                 )
+                            }
                         }
                         val titlePane = @Composable { selected: TitleRecord ->
                                 val similar by produceState(emptyList<String>(), selected.key, state.titles) {

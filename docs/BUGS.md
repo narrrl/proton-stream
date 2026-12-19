@@ -521,6 +521,28 @@ on the laptop is still to be confirmed.
 
 ## Fixed
 
+### B82 — Back from a title on a phone opened the library at its top
+
+**Symptom.** Found in the experience audit of 2.9.0. On a phone, scroll the
+library some way down, open a title, and go back: the library is at its top
+again, and the title just left is somewhere far below.
+
+**Cause.** On a phone a title's page replaces the library in an
+`AnimatedContent`, which disposes the content it leaves. The grid's
+`rememberLazyGridState` is saveable, but nothing above the transition held
+its saved state, so it went with the library. A tablet's two panes keep the
+library composed and were not affected.
+
+**Fix.** `ProtonStreamApp` keeps a `SaveableStateHolder` above the
+navigation, and the library pane is drawn inside it under a key of its own:
+one for the library and one for each genre or person page. The same holder
+keeps the place when switching to History and back.
+
+**Verified.** `LibraryScrollTest` scrolls 200 titles to the 120th, replaces
+the library with a page and brings it back, and finds the same tiles on
+screen; it fails without the holder. iOS keeps the library under a title in
+its navigation stack and was not affected.
+
 ### B81 — a library reload could switch the player to a neighbouring episode
 
 **Symptom.** Found in the experience audit of 2.9.0, not on a device. With E1
