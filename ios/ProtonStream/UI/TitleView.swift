@@ -30,6 +30,8 @@ struct TitleView: View {
     @State private var showMatch = false
     @State private var downloading: DownloadRequest?
     @State private var overviewOpen = false
+    /// What the title is, in a sheet: the page itself leads with the episodes.
+    @State private var showAbout = false
     @State private var seasonIndex: Int
     // Back by an edge swipe: the page shrinks towards the library as the
     // gesture is dragged, and springs back if it is let go of — Android's
@@ -78,11 +80,8 @@ struct TitleView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 8) {
                     backdrop(height: backdropHeight + geometry.safeAreaInsets.top, barFrom: backdropHeight - 2 * titleBarHeight)
-                    heading(playlist: playlist, nextUp: nextUp, upNext: upNext, season: season)
+                    heading(playlist: playlist, nextUp: nextUp, upNext: upNext)
                         .padding(.horizontal, side + 16)
-                    if franchise.count > 1 {
-                        coverRow("In this franchise", franchise, side: side)
-                    }
                     seasonChips(season: season, side: side)
                     if let season {
                         ForEach(Array(season.episodes.enumerated()), id: \.element.linkId) { position, episode in
@@ -100,9 +99,6 @@ struct TitleView: View {
                             )
                             .padding(.horizontal, side)
                         }
-                    }
-                    if !title.cast.isEmpty {
-                        castRow(side: side)
                     }
                     // Under the episodes rather than over them: where to go
                     // once this one is done, not what the page is for.
@@ -140,7 +136,11 @@ struct TitleView: View {
         .sheet(isPresented: $showMatch) {
             ChangeMatchSheet(title: title) { showMatch = false }
         }
+        .sheet(isPresented: $showAbout) {
+            aboutSheet(season: title.seasons.indices.contains(seasonIndex) ? title.seasons[seasonIndex] : nil)
+        }
         .onChange(of: title.key) {
+            showAbout = false
             overviewOpen = false
             mood = nil
             let nextUp = nextUpIndex(playlist, continueIndex: title.continueIndex)
@@ -214,7 +214,7 @@ struct TitleView: View {
         .animation(.easeOut(duration: 0.15), value: solid > 0.5)
     }
 
-    @ViewBuilder private func heading(playlist: [EpisodeRecord], nextUp: Int, upNext: EpisodeRecord?, season: SeasonRecord?) -> some View {
+    @ViewBuilder private func heading(playlist: [EpisodeRecord], nextUp: Int, upNext: EpisodeRecord?) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             // A light page keeps the name: a clear logo is lettering made for
             // dark art, white as often as not.
@@ -226,132 +226,199 @@ struct TitleView: View {
                 }
                 .padding(.bottom, 4)
             }
-            // The other names it goes by: the share's when the shown one is the
-            // provider's, and the original-language one.
-            let names: [String?] = [
-                title.name != title.displayName ? title.name : nil,
-                title.originalName.flatMap { $0 != title.displayName && $0 != title.canonicalName ? $0 : nil },
-            ]
-            let aliases = names.compactMap { $0 }.joined(separator: "  ·  ")
-            if !aliases.isEmpty {
-                Text(aliases).textStyle(.bodyMedium).foregroundStyle(scheme.onSurfaceVariant)
-            }
-            Text(copperStar(factLine, scheme.highlight))
-                .textStyle(.bodySmall).foregroundStyle(scheme.onSurfaceVariant).padding(.top, 6)
-            // Where the title stands, then what the files are rather than
-            // what the title is.
-            let status = statusText(title)
-            if !title.quality.isEmpty || status != nil {
-                HStack(spacing: 4) {
-                    if let status { StatusChip(text: status.text, live: status.live).padding(.trailing, 4) }
-                    ForEach(title.quality, id: \.self) { SpecBadge(text: $0) }
+            // One line of what it is, and where it stands beside it.
+            HStack(spacing: 8) {
+                Text(copperStar(factLine, scheme.highlight))
+                    .textStyle(.bodySmall).foregroundStyle(scheme.onSurfaceVariant)
+                if let status = statusText(title) {
+                    StatusChip(text: status.text, live: status.live)
                 }
-                .padding(.top, 8)
             }
+            .padding(.top, 6)
             // The one thing the page is for, full width and naming what it will
-            // play: "Resume" alone left the viewer guessing which episode.
+            // play and how much of it is left.
             Button { onPlay(playlist, nextUp) } label: {
                 Label(playLabel(playlist: playlist, upNext: upNext), systemImage: "play.fill")
+                    .multilineTextAlignment(.center)
             }
             .buttonStyle(.accentWide)
             .disabled(playlist.isEmpty)
             .padding(.top, 16)
+            // Three actions and a menu: the rest are done once to a title,
+            // not each time it is opened.
             HStack(spacing: 0) {
                 TitleAction(icon: title.onList ? "checkmark" : "plus", label: "My List") {
                     model.setOnList(title, !title.onList)
                 }
                 .accessibilityValue(title.onList ? "On My List" : "Not on My List")
-                // Only where it would do something different: an unstarted show
-                // already starts at the beginning.
-                if upNext?.resumeAt != nil || title.watchedCount > 0 {
-                    TitleAction(icon: "arrow.counterclockwise", label: "Start over") { onPlay(playlist, 0) }
-                }
                 TitleAction(icon: "arrow.down.circle", label: "Download") { downloading = download(playlist, title.displayName) }
-                TitleAction(icon: "pencil", label: "Match") { showMatch = true }
-                // The provider's own page for this title: where a viewer goes to
-                // check that the thing the app matched is what they have.
-                if let link = title.externalUrl.flatMap(URL.init(string:)) {
-                    TitleAction(icon: "arrow.up.right.square", label: title.metadataProvider?.displayName ?? "Provider") {
-                        openURL(link)
+                TitleAction(icon: "info.circle", label: "About") { showAbout = true }
+                Menu {
+                    // Only where it would do something different: an
+                    // unstarted show already starts at the beginning.
+                    if upNext?.resumeAt != nil || title.watchedCount > 0 {
+                        Button { onPlay(playlist, 0) } label: { Label("Start over", systemImage: "arrow.counterclockwise") }
                     }
-                }
-            }
-            .padding(.top, 12)
-            // The picked season, where the provider files it as an entry of its
-            // own: its cover and name, and its synopsis in place of season one's.
-            if let season, season.posterUrl != nil || season.entryName != nil {
-                HStack(spacing: 12) {
-                    if let poster = season.posterUrl {
-                        RemoteArtwork(poster, season.entryName ?? season.label, labelled: false)
-                            .frame(width: 56)
-                            .aspectRatio(2 / 3, contentMode: .fit)
-                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                    Button { showMatch = true } label: { Label("Change match", systemImage: "pencil") }
+                    // In the browser: the app itself never requests it.
+                    if let trailer = title.trailerUrl.flatMap(URL.init(string:)) {
+                        Button { openURL(trailer) } label: { Label("Trailer", systemImage: "film") }
                     }
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(season.entryName ?? season.label).textStyle(.titleSmall).foregroundStyle(scheme.onSurface)
-                        Text([season.label, season.year.map { String($0) }].compactMap { $0 }.joined(separator: "  ·  "))
-                            .textStyle(.bodySmall).foregroundStyle(scheme.onSurfaceVariant)
+                    // The provider's own page: where a viewer checks that the
+                    // match is what they have.
+                    if let link = title.externalUrl.flatMap(URL.init(string:)) {
+                        Button { openURL(link) } label: {
+                            Label("Open on \(title.metadataProvider?.displayName ?? "the provider")", systemImage: "arrow.up.right.square")
+                        }
                     }
-                }
-                .padding(.top, 16)
-            }
-            if let overview = season?.overview ?? title.overview {
-                // Three lines, then a tap for the rest.
-                Text(overview.trimmingCharacters(in: .whitespacesAndNewlines))
-                    .textStyle(.bodyLarge)
+                } label: {
+                    VStack(spacing: 4) {
+                        Image(systemName: "ellipsis").font(.system(size: 22)).frame(height: 26)
+                        Text("More").textStyle(.labelMedium).lineLimit(1)
+                    }
                     .foregroundStyle(scheme.onSurface)
-                    .lineLimit(overviewOpen ? nil : 3)
-                    .padding(.top, 12)
-                    .onTapGesture { overviewOpen.toggle() }
-            }
-            // In the browser: the app itself never requests it.
-            if let trailer = title.trailerUrl.flatMap(URL.init(string:)) {
-                Button { openURL(trailer) } label: {
-                    Label("Trailer", systemImage: "film")
+                    .padding(.vertical, 8)
+                    .frame(maxWidth: .infinity)
+                    .contentShape(Rectangle())
                 }
-                .buttonStyle(.quiet)
-                .padding(.top, 4)
+                .accessibilityLabel("More for \(title.displayName)")
             }
-            // Genres as chips, then the provider's tags quieter after them: a
-            // tag is its community describing it, not what it is filed as.
-            if !title.genres.isEmpty {
-                FlowLayout(spacing: 6) {
-                    ForEach(title.genres, id: \.self) { genre in
-                        GenreChip(text: genre) { onBrowse(.genre(name: genre)) }
-                    }
-                }
-                .padding(.top, 12)
-            }
-            // Who made it, as chips that open everything else by them: the
-            // desktop's credits row.
-            let studios = Array(title.studios.prefix(2))
-            let director = Array(title.directors.prefix(1))
-            if !studios.isEmpty || !director.isEmpty {
-                FlowLayout(spacing: 6) {
-                    if !studios.isEmpty {
-                        Text("Studio").textStyle(.labelMedium).foregroundStyle(scheme.onSurfaceVariant)
-                        ForEach(studios, id: \.self) { name in
-                            GenreChip(text: name) { onBrowse(.studio(name: name)) }
-                        }
-                    }
-                    if !director.isEmpty {
-                        Text("Director").textStyle(.labelMedium).foregroundStyle(scheme.onSurfaceVariant)
-                        ForEach(director, id: \.self) { name in
-                            GenreChip(text: name) { onBrowse(.person(name: name)) }
-                        }
-                    }
-                }
-                .padding(.top, 8)
-            }
-            if !title.tags.isEmpty {
-                Text(title.tags.prefix(4).joined(separator: "  ·  "))
-                    .textStyle(.labelMedium).foregroundStyle(scheme.onSurfaceVariant).padding(.top, 8)
-            }
-            // Said plainly, because it changes what a re-match will do.
-            if title.manualMatch {
-                Text("Matched by hand").textStyle(.labelMedium).foregroundStyle(scheme.onSurfaceVariant).padding(.top, 8)
+            .padding(.top, 8)
+            // Two lines of what it is about, for someone who has not started
+            // it; the whole of it is under About.
+            if title.watchedCount == 0, let overview = title.overview {
+                Text(overview.trimmingCharacters(in: .whitespacesAndNewlines))
+                    .textStyle(.bodyMedium)
+                    .foregroundStyle(scheme.onSurface)
+                    .lineLimit(2)
+                    .padding(.top, 8)
+                    .onTapGesture { showAbout = true }
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityHint("Shows what the title is about")
             }
         }
+    }
+
+    /// Browsing from the About sheet leaves it: the page browsed to is not
+    /// under it.
+    private func browse(_ facet: BrowseFacet) {
+        showAbout = false
+        onBrowse(facet)
+    }
+
+    /// What the title is, for someone deciding whether to watch it: its
+    /// other names, the picked season's entry, the synopsis, what it is filed
+    /// under, who made it and who is in it, and the rest of its franchise.
+    private func aboutSheet(season: SeasonRecord?) -> some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        // The other names it goes by: the share's when the shown one is the
+                        // provider's, and the original-language one.
+                        let names: [String?] = [
+                            title.name != title.displayName ? title.name : nil,
+                            title.originalName.flatMap { $0 != title.displayName && $0 != title.canonicalName ? $0 : nil },
+                        ]
+                        let aliases = names.compactMap { $0 }.joined(separator: "  ·  ")
+                        if !aliases.isEmpty {
+                            Text(aliases).textStyle(.bodyMedium).foregroundStyle(scheme.onSurfaceVariant)
+                        }
+                        // What the files are rather than what the title is.
+                        if !title.quality.isEmpty {
+                            HStack(spacing: 4) {
+                                ForEach(title.quality, id: \.self) { SpecBadge(text: $0) }
+                            }
+                            .padding(.top, 8)
+                        }
+                        // The picked season, where the provider files it as an entry of its
+                        // own: its cover and name, and its synopsis in place of season one's.
+                        if let season, season.posterUrl != nil || season.entryName != nil {
+                            HStack(spacing: 12) {
+                                if let poster = season.posterUrl {
+                                    RemoteArtwork(poster, season.entryName ?? season.label, labelled: false)
+                                        .frame(width: 56)
+                                        .aspectRatio(2 / 3, contentMode: .fit)
+                                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                                }
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(season.entryName ?? season.label).textStyle(.titleSmall).foregroundStyle(scheme.onSurface)
+                                    Text([season.label, season.year.map { String($0) }].compactMap { $0 }.joined(separator: "  ·  "))
+                                        .textStyle(.bodySmall).foregroundStyle(scheme.onSurfaceVariant)
+                                }
+                            }
+                            .padding(.top, 16)
+                        }
+                        if let overview = season?.overview ?? title.overview {
+                            // Eight lines, then a tap for the rest.
+                            Text(overview.trimmingCharacters(in: .whitespacesAndNewlines))
+                                .textStyle(.bodyLarge)
+                                .foregroundStyle(scheme.onSurface)
+                                .lineLimit(overviewOpen ? nil : 8)
+                                .padding(.top, 12)
+                                .onTapGesture { overviewOpen.toggle() }
+                        }
+                        // Genres as chips, then the provider's tags quieter after them: a
+                        // tag is its community describing it, not what it is filed as.
+                        if !title.genres.isEmpty {
+                            FlowLayout(spacing: 6) {
+                                ForEach(title.genres, id: \.self) { genre in
+                                    GenreChip(text: genre) { browse(.genre(name: genre)) }
+                                }
+                            }
+                            .padding(.top, 12)
+                        }
+                        // Who made it, as chips that open everything else by them: the
+                        // desktop's credits row.
+                        let studios = Array(title.studios.prefix(2))
+                        let director = Array(title.directors.prefix(1))
+                        if !studios.isEmpty || !director.isEmpty {
+                            FlowLayout(spacing: 6) {
+                                if !studios.isEmpty {
+                                    Text("Studio").textStyle(.labelMedium).foregroundStyle(scheme.onSurfaceVariant)
+                                    ForEach(studios, id: \.self) { name in
+                                        GenreChip(text: name) { browse(.studio(name: name)) }
+                                    }
+                                }
+                                if !director.isEmpty {
+                                    Text("Director").textStyle(.labelMedium).foregroundStyle(scheme.onSurfaceVariant)
+                                    ForEach(director, id: \.self) { name in
+                                        GenreChip(text: name) { browse(.person(name: name)) }
+                                    }
+                                }
+                            }
+                            .padding(.top, 8)
+                        }
+                        if !title.tags.isEmpty {
+                            Text(title.tags.prefix(4).joined(separator: "  ·  "))
+                                .textStyle(.labelMedium).foregroundStyle(scheme.onSurfaceVariant).padding(.top, 8)
+                        }
+                        // Said plainly, because it changes what a re-match will do.
+                        if title.manualMatch {
+                            Text("Matched by hand").textStyle(.labelMedium).foregroundStyle(scheme.onSurfaceVariant).padding(.top, 8)
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    if !title.cast.isEmpty {
+                        castRow(side: 0)
+                    }
+                    if franchise.count > 1 {
+                        coverRow("In this franchise", franchise, side: 0)
+                            .padding(.top, 16)
+                    }
+                }
+                .padding(.vertical, 16)
+            }
+            .background(scheme.background)
+            .navigationTitle(title.displayName)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { showAbout = false }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
     }
 
     private var factLine: String {
@@ -366,7 +433,9 @@ struct TitleView: View {
 
     private func playLabel(playlist: [EpisodeRecord], upNext: EpisodeRecord?) -> String {
         guard let upNext else { return "Play" }
-        if upNext.resumeAt != nil { return "Resume \(upNext.label)" }
+        if upNext.resumeAt != nil {
+            return ["Resume \(upNext.label)", upNext.timeLeft].compactMap { $0 }.joined(separator: " · ")
+        }
         // Watched through, it starts the show again: nothing to continue.
         if title.watchedCount > 0, !upNext.watched { return "Continue with \(upNext.label)" }
         if playlist.count == 1 { return "Play" }
@@ -395,7 +464,7 @@ struct TitleView: View {
                         }
                         .frame(width: 88)
                         .contentShape(Rectangle())
-                        .onTapGesture { if let actor = member.actor { onBrowse(.person(name: actor)) } }
+                        .onTapGesture { if let actor = member.actor { browse(.person(name: actor)) } }
                         .accessibilityElement(children: .combine)
                         .accessibilityHint(member.actor.map { "Browse \($0)" } ?? "")
                     }
@@ -613,12 +682,21 @@ private struct EpisodeRow: View {
     let onWatchedUpTo: () -> Void
     @Environment(\.scheme) private var scheme
     @State private var holding = false
+    /// The air date, the file's size and the synopsis, on request: a season
+    /// of rows that each carry them is scanned past rather than read.
+    @State private var open = false
 
     private var subline: String {
         // How long it runs says more than how big it is; the size is what
         // there is when no provider said.
         let length: String? = episode.runtime.map(formatRuntime) ?? episode.size.map { formatBytes($0) }
-        let parts: [String?] = [numbering, length, episode.airDate]
+        let parts: [String?] = [length, episode.watched ? nil : episode.timeLeft]
+        return parts.compactMap { $0 }.joined(separator: " · ")
+    }
+
+    private var details: String {
+        let size: String? = episode.runtime != nil ? episode.size.map { formatBytes($0) } : nil
+        let parts: [String?] = [numbering, episode.airDate, size]
         return parts.compactMap { $0 }.joined(separator: " · ")
     }
 
@@ -658,12 +736,6 @@ private struct EpisodeRow: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 12)
-                // Watched is a judgement the viewer is allowed to overrule.
-                IconButton(
-                    episode.watched ? "checkmark.circle.fill" : "checkmark.circle",
-                    episode.watched ? "Mark unwatched" : "Mark watched",
-                    tint: episode.watched ? scheme.primary : scheme.outline
-                ) { onSetWatched(!episode.watched) }
                 // One slot, always the same width, whatever state the download
                 // is in.
                 Group {
@@ -681,9 +753,15 @@ private struct EpisodeRow: View {
                     }
                 }
                 .frame(width: 48, height: 48)
+                // Marking and details: the same choices a long press offers,
+                // for whoever does not know the gesture.
+                IconButton("ellipsis", "More for \(episode.label)") { holding = true }
             }
-            if let overview = episode.providerOverview {
-                Text(overview).textStyle(.bodySmall).foregroundStyle(scheme.onSurfaceVariant).lineLimit(2).padding(.top, 6)
+            if open {
+                Text(details).textStyle(.bodySmall).foregroundStyle(scheme.onSurfaceVariant).padding(.top, 6)
+                if let overview = episode.providerOverview {
+                    Text(overview).textStyle(.bodySmall).foregroundStyle(scheme.onSurfaceVariant).padding(.top, 4)
+                }
             }
             if let active = download, active.total > 0, !episode.offline {
                 AccentProgress(progress: Double(active.downloaded) / Double(active.total), solid: scheme.tertiary)
@@ -696,8 +774,12 @@ private struct EpisodeRow: View {
         .contentShape(Rectangle())
         .tapAndHold(onPlay) { holding = true }
         .confirmationDialog(episode.heading(position), isPresented: $holding) {
+            // Watched is a judgement the viewer is allowed to overrule.
+            Button(episode.watched ? "Mark unwatched" : "Mark watched") { onSetWatched(!episode.watched) }
             Button("Mark watched up to here", action: onWatchedUpTo)
+            Button(open ? "Hide details" : "Show details") { open.toggle() }
         }
+        .accessibilityAction(named: episode.watched ? "Mark unwatched" : "Mark watched") { onSetWatched(!episode.watched) }
         .accessibilityAction(named: "Mark watched up to here", onWatchedUpTo)
     }
 }
