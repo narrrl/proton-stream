@@ -48,6 +48,12 @@ fn main() -> anyhow::Result<()> {
     let runtime = std::sync::Arc::new(
         tokio::runtime::Builder::new_multi_thread()
             .enable_all()
+            // A crawl's future nests the SDK's, and a debug build lays each
+            // out unoptimised, several times its release size: polled on
+            // tokio's default 2 MiB worker stack, `crawl_stale` overflowed
+            // it and aborted the process. A larger stack costs address
+            // space, not memory, until it is used.
+            .thread_stack_size(WORKER_STACK)
             .build()
             .context("build the tokio runtime")?,
     );
@@ -98,3 +104,6 @@ fn main() -> anyhow::Result<()> {
     // `eframe::Error` is not `Send + Sync`, which `anyhow` wants of a source.
     .map_err(|error| anyhow::anyhow!("run the window: {error}"))
 }
+
+/// Each tokio worker thread's stack: 8 MiB, the size of the main thread's.
+const WORKER_STACK: usize = 8 * 1024 * 1024;
