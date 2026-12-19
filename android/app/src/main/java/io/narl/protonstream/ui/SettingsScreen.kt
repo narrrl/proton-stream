@@ -400,9 +400,16 @@ internal fun SettingsScreen(
         }
     }
     if (television) {
+        val entries = remember { SettingsPage.entries.associateWith { FocusRequester() } }
+        // Back closes the deepest surface: from inside a page it returns to
+        // that page's entry, and only from the list does it leave Settings.
+        var inPage by remember { mutableStateOf(false) }
+        BackHandler(enabled = inPage) {
+            runCatching { entries.getValue(page ?: SettingsPage.Playback).requestFocus() }
+        }
         Row(Modifier.fillMaxSize().padding(padding)) {
-            SettingsRail(page ?: SettingsPage.Playback, pick)
-            Box(Modifier.weight(1f).fillMaxHeight()) { pages() }
+            SettingsRail(page ?: SettingsPage.Playback, entries, pick)
+            Box(Modifier.weight(1f).fillMaxHeight().onFocusChanged { inPage = it.hasFocus }) { pages() }
         }
     } else {
         pages()
@@ -480,13 +487,13 @@ private fun SettingsSubPage(
  * A television's list of settings pages, beside the open one. Moving onto an
  * entry opens its page; Right moves into it.
  *
- * Left from anywhere on the page comes back to the open page's own entry.
+ * Left from anywhere on the page, or Back, comes back to the open page's own
+ * entry.
  * Without that, the focus search took the entry level with wherever the
  * focus was — Left from the accent row landed on Metadata, and opened it.
  */
 @Composable
-private fun SettingsRail(open: SettingsPage, pick: (SettingsPage) -> Unit) {
-    val entries = remember { SettingsPage.entries.associateWith { FocusRequester() } }
+private fun SettingsRail(open: SettingsPage, entries: Map<SettingsPage, FocusRequester>, pick: (SettingsPage) -> Unit) {
     Column(
         Modifier
             .width(300.dp)

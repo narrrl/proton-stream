@@ -53,6 +53,10 @@ account and player under a UI built on `androidx.tv:tv-material`.
   the focus: OK on a history row's still or a saved episode plays it, and
   opening the title, removing or deleting are buttons along the row, never
   only a long press.
+- Settings on a TV lists its pages down the left (`SettingsRail`) beside the
+  open one: moving onto an entry opens its page, Right moves into it, and
+  Left or Back from anywhere on the page returns to its entry. Back from the
+  list leaves Settings.
 - A focused poster (`PosterCard`) shows its name in full, running across
   when it is wider than the card, and under it the year and how many episodes,
   which tell apart titles of nearly the same name. The line under every other
