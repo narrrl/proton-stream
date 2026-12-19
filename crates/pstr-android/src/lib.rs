@@ -5851,6 +5851,49 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(root);
     }
+
+    #[test]
+    fn pruning_a_vanished_offline_file_keeps_where_the_viewer_was_in_it() {
+        let root = std::env::temp_dir().join(format!(
+            "pstr-android-prune-{}-{}",
+            std::process::id(),
+            super::now()
+        ));
+        let engine = AndroidEngine::new(
+            AndroidPaths {
+                config: root.join("config").to_string_lossy().into_owned(),
+                data: root.join("data").to_string_lossy().into_owned(),
+                cache: root.join("cache").to_string_lossy().into_owned(),
+            },
+            Box::<MemorySecrets>::default(),
+        )
+        .expect("engine");
+        engine
+            .catalog
+            .lock()
+            .set_offline_file(
+                "s",
+                "a",
+                &pstr_core::catalog::OfflineFile {
+                    revision_id: "r".into(),
+                    block_sizes: vec![4],
+                },
+            )
+            .expect("offline");
+        engine
+            .save_watch_state("s".into(), "a".into(), 30.0, Some(1_400.0), false)
+            .expect("progress");
+
+        // No bytes were ever written, as if the file was deleted under the app.
+        assert_eq!(engine.prune_offline_files().expect("prune"), 1);
+        let catalog = engine.catalog.lock();
+        assert!(catalog.offline_file("s", "a").expect("read").is_none());
+        let kept = catalog.watch_state("s", "a").expect("read").expect("kept");
+        assert_eq!(kept.position_secs, 30.0);
+        drop(catalog);
+
+        let _ = std::fs::remove_dir_all(root);
+    }
 }
 
 uniffi::setup_scaffolding!();

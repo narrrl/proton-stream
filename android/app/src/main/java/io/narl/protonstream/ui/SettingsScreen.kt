@@ -119,9 +119,14 @@ internal fun SettingsScreen(
     /** A television's: open the phone remote's code. Null hides the row. */
     onPhoneRemote: (() -> Unit)? = null,
     phoneRemoteOn: Boolean = false,
+    /** Count what the downloads and the cache hold, for the storage lines. */
+    onRefreshStorage: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val settings = remember { SettingsStore(context) }
+    // Counted on opening rather than with every reload of the library: it
+    // walks the cache directories, and only this page shows the totals.
+    LaunchedEffect(Unit) { onRefreshStorage() }
     var wifiOnly by remember { mutableStateOf(settings.wifiOnly) }
     var backgroundAudio by remember { mutableStateOf(settings.backgroundAudio) }
     var newEpisodes by remember { mutableStateOf(settings.newEpisodeNotifications) }

@@ -579,6 +579,7 @@ private fun Page(
                     onWatchNextChanged = model::setWatchNext,
                     onPhoneRemote = onPhoneRemote,
                     phoneRemoteOn = phoneRemoteOn,
+                    onRefreshStorage = model::refreshStorage,
                 )
             }
         }

@@ -162,6 +162,9 @@ class AppViewModel(context: Context, private val workManager: WorkManager) : Vie
     private val searchQuery = MutableStateFlow("")
     /** The library read begun last, which alone may publish. */
     private val libraryReads = LatestRequest()
+    /** The offline pruning and storage count running now, and whether another is owed after it. */
+    private var upkeep: Job? = null
+    private var upkeepOwed = false
     val state: StateFlow<AppUiState> = mutableState.asStateFlow()
     /** Launch and coming back both ask; one crawl answers. */
     private var catchingUp = false
@@ -1096,17 +1099,12 @@ class AppViewModel(context: Context, private val workManager: WorkManager) : Vie
         runCatching {
             withContext(Dispatchers.IO) {
                 val engine = NativeRuntime.engine()
-                // Here rather than inside `library()`, which is read-only
-                // and cached: a full reload is the one place that has
-                // already paid for a walk of the offline files.
-                engine.pruneOfflineFiles()
                 val query = current.query.takeIf(String::isNotBlank)
                 Reloaded(
                     engine.shares(),
                     readLibrary(engine.source(current), query, current.revision),
                     engine.offlineFiles(),
                     engine.metadataSettings(),
-                    engine.storageUsage(),
                 )
             }
         }.onSuccess { result ->
@@ -1115,13 +1113,47 @@ class AppViewModel(context: Context, private val workManager: WorkManager) : Vie
                     shares = result.shares,
                     offline = result.offline,
                     metadataSettings = result.metadataSettings,
-                    storage = result.storage,
                 ) }
                 if (libraryReads.isLatest(request)) publish(result.library)
             }
             .onFailure { error ->
                 mutableState.update { it.copy(loading = false, message = error.reason) }
             }
+        // After the library is on screen, not before it: both walk the disk,
+        // and on a large block cache that walk is what held the first screen
+        // back, for totals only Settings shows.
+        refreshStorage()
+    }
+
+    /**
+     * Forget offline files that have gone from the disk, and count what the
+     * downloads and the streaming cache hold.
+     *
+     * One at a time: asked again while one runs, another runs after it rather
+     * than beside it. Never touches watch history — a file removed under the
+     * app loses its offline copy, not where the viewer was in it.
+     */
+    fun refreshStorage() {
+        if (upkeep?.isActive == true) {
+            upkeepOwed = true
+            return
+        }
+        upkeep = viewModelScope.launch {
+            do {
+                upkeepOwed = false
+                runCatching {
+                    withContext(Dispatchers.IO) {
+                        val engine = NativeRuntime.engine()
+                        val pruned = engine.pruneOfflineFiles()
+                        Triple(pruned, engine.offlineFiles().takeIf { pruned > 0u }, engine.storageUsage())
+                    }
+                }.onSuccess { (pruned, offline, storage) ->
+                    mutableState.update { it.copy(storage = storage, offline = offline ?: it.offline) }
+                    // The records say which episodes are offline.
+                    if (pruned > 0u) reloadLibrary(mutableState.value.query)
+                }.onFailure(::reportError)
+            } while (upkeepOwed)
+        }
     }
 
     private suspend fun reloadLibrary(query: String) {
@@ -1167,7 +1199,6 @@ private data class Reloaded(
     val library: LibraryRead,
     val offline: List<OfflineRecord>,
     val metadataSettings: MetadataSettingsRecord,
-    val storage: StorageUsageRecord,
 )
 
 /** The engine as [readLibrary] reads it, arranged the way [state] asks. */

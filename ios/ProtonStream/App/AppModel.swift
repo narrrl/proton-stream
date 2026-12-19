@@ -77,6 +77,10 @@ final class AppModel {
     /// The library read begun last, which alone may publish: a slow search
     /// for "a" finishing after the one for "ab" must not show its results.
     @ObservationIgnored private var libraryReads = 0
+    /// The offline pruning and storage count running now, and whether
+    /// another is owed after it.
+    @ObservationIgnored private var upkeep: Task<Void, Never>?
+    @ObservationIgnored private var upkeepOwed = false
     @ObservationIgnored private var started = false
     /// Launch and the first `.active` both ask; one crawl answers.
     @ObservationIgnored private var catchingUp = false
@@ -928,27 +932,58 @@ final class AppModel {
         let request = libraryReads
         do {
             let result = try await run { engine in
-                // Here rather than inside `library()`, which is read-only
-                // and cached: a full reload is the one place that has
-                // already paid for a walk of the offline files.
-                _ = try engine.pruneOfflineFiles()
-                return Reloaded(
+                Reloaded(
                     shares: try engine.shares(),
                     library: try readLibrary(engine, filter: filter, sort: sort, grouped: grouped, search: query, held: held),
                     offline: try engine.offlineFiles(),
-                    metadataSettings: try engine.metadataSettings(),
-                    storage: try engine.storageUsage()
+                    metadataSettings: try engine.metadataSettings()
                 )
             }
             loading = false
             shares = result.shares
             offline = result.offline
             metadataSettings = result.metadataSettings
-            storage = result.storage
             if request == libraryReads { publish(result.library) }
         } catch {
             loading = false
             message = errorMessage(error)
+        }
+        // After the library is on screen, not before it: both walk the disk,
+        // and on a large block cache that walk is what held the first screen
+        // back, for totals only Settings shows.
+        refreshStorage()
+    }
+
+    /// Forget offline files that have gone from the disk, and count what the
+    /// downloads and the streaming cache hold. One at a time: asked again
+    /// while one runs, another runs after it. Never touches watch history.
+    /// Android's `AppViewModel.refreshStorage`.
+    func refreshStorage() {
+        if upkeep != nil {
+            upkeepOwed = true
+            return
+        }
+        upkeep = Task {
+            repeat {
+                upkeepOwed = false
+                do {
+                    let counted = try await run { engine in
+                        let pruned = try engine.pruneOfflineFiles()
+                        return Upkeep(
+                            pruned: pruned,
+                            offline: pruned > 0 ? try engine.offlineFiles() : nil,
+                            storage: try engine.storageUsage()
+                        )
+                    }
+                    storage = counted.storage
+                    if let offline = counted.offline { self.offline = offline }
+                    // The records say which episodes are offline.
+                    if counted.pruned > 0 { await reloadLibrary(query) }
+                } catch {
+                    message = errorMessage(error)
+                }
+            } while upkeepOwed
+            upkeep = nil
         }
     }
 
@@ -1003,6 +1038,11 @@ private struct Reloaded: @unchecked Sendable {
     let library: LibraryRead
     let offline: [OfflineRecord]
     let metadataSettings: MetadataSettingsRecord
+}
+
+private struct Upkeep: @unchecked Sendable {
+    let pruned: UInt32
+    let offline: [OfflineRecord]?
     let storage: StorageUsageRecord
 }
 

@@ -447,6 +447,7 @@ fun ProtonStreamApp(
                         model::removeAllOffline,
                         body,
                         onNamesChanged = model::reloadAfterMetadataChange,
+                        onRefreshStorage = model::refreshStorage,
                     )
                 }
             }

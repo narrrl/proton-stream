@@ -68,6 +68,9 @@ struct SettingsView: View {
         // Read again whenever the list is shown, not once: sync can rewrite
         // them while the page is open, and a page holding the old copy would
         // write it back over the new one on the next switch.
+        // Counted on opening rather than with every reload of the library:
+        // it walks the cache directories, and only this page shows the totals.
+        .task { model.refreshStorage() }
         .task(id: page) {
             do {
                 prefs = try await model.run { try $0.playbackPrefs() }
