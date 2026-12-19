@@ -328,6 +328,10 @@ pub enum Action {
     SetShelf(Filter, Sort),
     /// Fold each franchise into one tile, or show every title.
     SetGrouped(bool),
+    /// Show the library's Home or All titles.
+    SetLibraryMode(LibraryMode),
+    /// Every title again: no filter, the default order, franchises folded.
+    ResetShelf,
     /// Put a title on My List, or take it off.
     SetOnList {
         key: String,
@@ -435,6 +439,8 @@ pub struct LibraryView {
     /// One tile per franchise rather than one per title. See
     /// `pstr_core::franchise`.
     pub grouped: bool,
+    /// Home or All titles.
+    pub mode: LibraryMode,
     /// What `matches` was built with.
     built_with: Option<(Filter, Sort, bool, TitleNames)>,
     /// Indices into [`Library::titles`].
@@ -495,6 +501,7 @@ impl LibraryView {
             filter: prefs.filter,
             sort: prefs.sort,
             grouped: prefs.grouped,
+            mode: prefs.library_mode,
             ..Self::default()
         }
     }
@@ -509,6 +516,7 @@ impl Default for LibraryView {
             // On: a share holding a series and its three films is four tiles
             // of the same picture otherwise.
             grouped: true,
+            mode: LibraryMode::default(),
             built_with: None,
             matches: Vec::new(),
             folded: HashMap::new(),
@@ -527,6 +535,7 @@ impl Default for LibraryView {
     }
 }
 
+pub use crate::desktop_prefs::LibraryMode;
 pub use pstr_core::browse::{Filter, Sort};
 
 /// What the library view is built from, besides the library itself.
@@ -963,9 +972,14 @@ impl App {
     /// sorts by recently added does so every time, not once.
     fn remember_arrangement(&self) {
         let mut prefs = self.engine.desktop_prefs();
-        let arranged = (self.view.filter, self.view.sort, self.view.grouped);
-        if (prefs.filter, prefs.sort, prefs.grouped) != arranged {
-            (prefs.filter, prefs.sort, prefs.grouped) = arranged;
+        let arranged = (
+            self.view.filter,
+            self.view.sort,
+            self.view.grouped,
+            self.view.mode,
+        );
+        if (prefs.filter, prefs.sort, prefs.grouped, prefs.library_mode) != arranged {
+            (prefs.filter, prefs.sort, prefs.grouped, prefs.library_mode) = arranged;
             self.engine.set_desktop_prefs(prefs);
         }
     }
@@ -1963,6 +1977,18 @@ impl App {
                 self.view.grouped = grouped;
                 self.remember_arrangement();
             }
+            Action::SetLibraryMode(mode) => {
+                self.view.mode = mode;
+                self.page = Page::Library;
+                self.remember_arrangement();
+            }
+            Action::ResetShelf => {
+                let fresh = LibraryView::default();
+                self.view.filter = fresh.filter;
+                self.view.sort = fresh.sort;
+                self.view.grouped = fresh.grouped;
+                self.remember_arrangement();
+            }
             Action::SetOnList { key, on } => {
                 self.my_list = self.engine.set_on_list(&key, on);
                 self.view.stale = true;
@@ -2498,6 +2524,18 @@ impl App {
                     ui.add_space(theme::space::M);
                     if ui::search_field(ui, search, focus_search, &self.engine.recent_searches()) {
                         self.engine.remember_search(None);
+                    }
+                    // Beside the search, which reaches past both: what it
+                    // finds shows under the bar whichever is picked.
+                    if self.page == Page::Library && ui::library::has_home(&self.view) {
+                        ui.add_space(theme::space::XL);
+                        let views = [
+                            (LibraryMode::Home, "Home"),
+                            (LibraryMode::All, "All titles"),
+                        ];
+                        if let Some(mode) = ui::widgets::segmented(ui, self.view.mode, &views) {
+                            actions.push(Action::SetLibraryMode(mode));
+                        }
                     }
                 }
             });

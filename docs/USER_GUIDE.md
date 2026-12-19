@@ -17,6 +17,14 @@ The app has five pages, in the bar at the top: **Library**, **History**, **Share
 The library shows every title from every share in one place. Two shares that hold the same show
 show it once.
 
+On a computer the library has two views, picked with **Home** and **All titles** next to the
+search box. **Home** has the banner, Continue watching and the shelves, and ends with a button to
+every title. **All titles** opens straight on the grid, with the count, filters, sort order and
+grouping in a line that stays at the top while you scroll. **Reset** in that line shows every
+title again in the default order. The library opens on the view you used last. A search lists
+what it finds under the bar in either view. Before you have anything to resume and before any
+shelf appears, the library shows every title and offers no switch.
+
 - **The banner** across the top shows the title you watched last first, with **Resume**, how far
   into it you are, **More info** and **My List**. It then turns through up to four more titles that have a wide
   picture, a different set each day, moving on every eight seconds. It holds still while the
@@ -39,7 +47,8 @@ show it once.
   posters and descriptions are on. The app shows at most four, and only for a director, studio or
   genre with at least three titles. On a shelf, a show that is still airing says when its next
   episode is out, for example **Ep 8 · in 2 d**.
-- **All titles** is the full grid. Choose a filter and a sort order above it.
+- **All titles** is the full grid. Choose a filter and a sort order above it. On a phone, tablet
+  or TV it follows the shelves on the same page.
 
 Rows that run past the window fade out at the edge. Point at a row to show the arrows at its
 ends, which move it along by a page.

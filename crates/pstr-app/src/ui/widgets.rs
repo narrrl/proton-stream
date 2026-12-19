@@ -267,7 +267,15 @@ pub fn segmented<T: Copy + PartialEq>(
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
             ui.horizontal(|ui| {
-                for (value, label) in choices {
+                // A right-to-left row lays them out last first: added the
+                // other way round there, they still read in their order.
+                let backwards = ui.layout().prefer_right_to_left();
+                let ordered: Box<dyn Iterator<Item = &(T, &str)>> = if backwards {
+                    Box::new(choices.iter().rev())
+                } else {
+                    Box::new(choices.iter())
+                };
+                for (value, label) in ordered {
                     let selected = *value == current;
                     let text = theme::Role::Label.rich(*label).color(if selected {
                         theme::on_accent()
