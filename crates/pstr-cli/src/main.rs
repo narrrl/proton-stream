@@ -1358,15 +1358,30 @@ async fn login(accounts: &AccountStore, username: &str) -> Result<()> {
     let mut step = match accounts.sign_in(username, &password, None).await {
         Ok(step) => step,
         Err(pstr_core::Error::HumanVerification(challenge)) => {
-            // Solving a CAPTCHA needs a browser engine that can hand the
-            // token back, which a terminal does not have. The desktop app has
-            // one, and keeps its session in the same keyring entry.
-            anyhow::bail!(
-                "Proton wants a CAPTCHA before it accepts this sign-in. Sign in once in the \
-                 desktop app on this computer, which shows it and shares its session with \
-                 pstr, or try again later. ({})",
-                challenge.verification_url()
+            // A terminal cannot host the page that hands the answer back, so
+            // the viewer solves it in their browser, as with Proton Mail
+            // Bridge, and the retry carries the challenge token.
+            println!(
+                "Proton wants you to confirm you are human. Open this page in your browser and \
+                 solve the puzzle:\n\n  {}\n",
+                pstr_core::account::browser_verification_url(&challenge)
             );
+            eprint!("Press Enter when you are done. ");
+            std::io::stdin()
+                .read_line(&mut String::new())
+                .context("read the confirmation")?;
+            let credential = pstr_core::account::browser_verified(&challenge);
+            match accounts
+                .sign_in(username, &password, Some(credential))
+                .await
+            {
+                Ok(step) => step,
+                Err(pstr_core::Error::HumanVerification(_)) => anyhow::bail!(
+                    "Proton has not seen the puzzle solved. Run pstr login again, or sign in \
+                     in the desktop app, which shares its session with pstr."
+                ),
+                Err(error) => return Err(error).context("sign in"),
+            }
         }
         Err(error) => return Err(error).context("sign in"),
     };

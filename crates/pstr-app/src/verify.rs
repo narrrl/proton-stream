@@ -66,33 +66,62 @@ pub fn run_if_requested() -> Option<i32> {
     })
 }
 
-/// Present `url` in the verification window and wait for the credential it
-/// yields: the token and the method the viewer used.
-///
-/// `None` when the viewer closed the window, or it could not be shown.
+/// How the verification window ended.
+#[derive(Debug)]
+pub enum Outcome {
+    /// The page was solved: the token and the method the viewer used.
+    Answer(HumanVerificationCredential),
+    /// The viewer closed the window.
+    Cancelled,
+    /// The window could not be shown, or died: WebKitGTK missing or refused
+    /// its sandbox, no WebView2 runtime. The page can still be solved in the
+    /// viewer's own browser.
+    Failed,
+}
+
+/// Present `url` in the verification window and wait for how it ends.
 /// Blocking: call it off the UI thread and outside the async runtime.
-pub fn solve(url: &str) -> Option<HumanVerificationCredential> {
-    let exe = std::env::current_exe()
+pub fn solve(url: &str) -> Outcome {
+    let Ok(exe) = std::env::current_exe()
         .inspect_err(|error| tracing::warn!("locate this executable: {error}"))
-        .ok()?;
-    let mut child = std::process::Command::new(exe)
+    else {
+        return Outcome::Failed;
+    };
+    let Ok(mut child) = std::process::Command::new(exe)
         .arg(ARG)
         .arg(url)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
         .spawn()
         .inspect_err(|error| tracing::warn!("open the verification window: {error}"))
-        .ok()?;
+    else {
+        return Outcome::Failed;
+    };
     let mut out = String::new();
     if let Some(mut stdout) = child.stdout.take() {
         let _ = stdout.read_to_string(&mut out);
     }
-    let status = child.wait().ok()?;
-    if !status.success() {
-        tracing::warn!("the verification window exited with {status}");
-        return None;
+    let status = match child.wait() {
+        Ok(status) => status,
+        Err(error) => {
+            tracing::warn!("wait for the verification window: {error}");
+            return Outcome::Failed;
+        }
+    };
+    outcome(status.success(), &out)
+}
+
+/// What the child's exit and output mean. A clean exit with nothing printed
+/// is a closed window; any other exit is a window that never worked.
+fn outcome(success: bool, out: &str) -> Outcome {
+    if !success {
+        tracing::warn!("the verification window failed");
+        return Outcome::Failed;
     }
-    pstr_core::account::verification_answer(out.trim())
+    match pstr_core::account::verification_answer(out.trim()) {
+        Some(answer) => Outcome::Answer(answer),
+        None => Outcome::Cancelled,
+    }
 }
 
 fn window(url: &str) -> anyhow::Result<()> {
@@ -195,6 +224,18 @@ mod tests {
         assert!(!is_proton_page(
             "https://evil.example/?next=https://proton.me"
         ));
+    }
+
+    #[test]
+    fn a_window_that_fails_offers_the_browser_and_a_closed_one_cancels() {
+        let message =
+            r#"{"type":"HUMAN_VERIFICATION_SUCCESS","payload":{"token":"tok","type":"captcha"}}"#;
+        assert!(
+            matches!(outcome(true, &format!("{message}\n")), Outcome::Answer(a) if a.token == "tok")
+        );
+        assert!(matches!(outcome(true, ""), Outcome::Cancelled));
+        assert!(matches!(outcome(false, ""), Outcome::Failed));
+        assert!(matches!(outcome(false, message), Outcome::Failed));
     }
 
     #[test]

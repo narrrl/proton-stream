@@ -142,7 +142,13 @@ an edge case.
 - A CAPTCHA in front of a sign-in is shown in a webview, because the page
   reports success by posting a message to its host. On the desktop that is a
   child process of the app (`pstr-app::verify`, wry): WebKitGTK on Linux,
-  WebView2 on Windows. It may only navigate to `https://*.proton.me`.
+  WebView2 on Windows. It may only navigate to `https://*.proton.me`. The
+  page reports success through `window.AndroidInterface` if it finds one,
+  else `window.chrome.webview` with an object, else `window.parent`; wry only
+  reads WebView2 messages that are text, so under WebView2 the window offers
+  `AndroidInterface`. The retry uses the method the page reports. When the
+  window cannot start, the desktop app and `pstr login` open the full page in
+  the browser and retry with the challenge token, as Proton Mail Bridge does.
 - Signature verification is absent on the visitor path by design — an anonymous
   visitor cannot read `core/v4/keys/all` to resolve a signer. Decryption still
   proves the bytes were encrypted to the node key. Nodes come back with nothing

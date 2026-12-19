@@ -521,6 +521,39 @@ on the laptop is still to be confirmed.
 
 ## Fixed
 
+### B84 — Proton's CAPTCHA never finished the sign-in on Windows
+
+**Symptom.** [#88](https://github.com/narrrl/proton-stream/issues/88): the
+CAPTCHA during sign-in "does not work and will not generate code". The puzzle
+could be solved, but the sign-in never went on.
+
+**Cause.** Three things, found by reading the live verification page's
+script. The page picks how it reports success by what it finds:
+`window.AndroidInterface.dispatch(json)`, then
+`window.chrome.webview.postMessage(object)` under WebView2, then
+`window.parent.postMessage(json)`. The desktop window only listened for the
+last. On Windows the page took the WebView2 path and posted an object, which
+wry reads with `TryGetWebMessageAsString`; that fails on an object, so the
+answer was dropped without a word. Separately, every retry said its answer was
+a CAPTCHA, though the page reports the method the viewer used in
+`payload.type`, so an email or SMS code would be refused. And when the window
+could not start at all (no WebKitGTK, a sandbox it cannot set up, no WebView2
+runtime) the sign-in simply failed, and `pstr login` never offered a way on.
+
+**Fix.** Under WebView2 the window's script offers `AndroidInterface`, which the
+page prefers and hands JSON text, and forwards it to the app. The retry carries
+the method from `payload.type` (`pstr-core::account::verification_answer`) on
+the desktop, Android and iOS; the mobile bridge hands the whole completion
+message back as an opaque answer, so Kotlin and Swift are unchanged. A window
+that fails offers the page in the viewer's browser and continues the sign-in
+when they say they are done, as Proton Mail Bridge does, retrying with the
+challenge token typed with every offered method; `pstr login` does the same.
+
+**Verified.** pstr-core, pstr-app and pstr-android tests pin the method read
+from the page, the fallback to `captcha`, the browser URL and credential, and
+how the window's exit maps to an answer, a cancel or a failure. Not yet run
+against a real CAPTCHA on Windows.
+
 ### B83 — a theme chosen in the Axion build reset every appearance setting in the Proton build
 
 **Symptom.** The Proton build logged `appearance.json is not valid config:

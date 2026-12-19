@@ -760,6 +760,43 @@ pub fn verification_answer(raw: &str) -> Option<HumanVerificationCredential> {
     Some(HumanVerificationCredential { token, method })
 }
 
+/// Proton's verification page for the viewer's own browser, for when this app
+/// cannot show it in a window of its own.
+///
+/// The full page, not the embedded one: a browser tab has no host to post the
+/// answer to, so the page tells the viewer they are done instead. Proton Mail
+/// Bridge opens the same URL.
+pub fn browser_verification_url(challenge: &HumanVerification) -> String {
+    let token: String = challenge
+        .token
+        .bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                (b as char).to_string()
+            }
+            _ => format!("%{b:02X}"),
+        })
+        .collect();
+    format!(
+        "https://verify.proton.me/?methods={}&token={token}",
+        challenge.methods.join(","),
+    )
+}
+
+/// The credential to retry with once the viewer has solved the challenge in
+/// their browser.
+///
+/// The browser keeps the page's own answer, so the retry carries the challenge
+/// token: solving the page marks it verified on Proton's side. The method is
+/// every offered one, as Proton Mail Bridge sends it, since the viewer may have
+/// used any of them.
+pub fn browser_verified(challenge: &HumanVerification) -> HumanVerificationCredential {
+    HumanVerificationCredential {
+        token: challenge.token.clone(),
+        method: challenge.methods.join(","),
+    }
+}
+
 /// `payload.type` of a page message, accepting the same double encoding as
 /// [`HumanVerification::token_from_message`]. Only a plain method name: it
 /// goes into a request header.
@@ -983,6 +1020,23 @@ mod tests {
             );
         }
         assert!(verification_answer(r#"{"type":"RESIZE"}"#).is_none());
+    }
+
+    #[test]
+    fn a_challenge_solved_in_the_browser_retries_with_its_own_token_and_every_method() {
+        let challenge = HumanVerification {
+            token: "a+b/c=".to_owned(),
+            methods: vec!["captcha".to_owned(), "email".to_owned()],
+        };
+        assert_eq!(
+            browser_verification_url(&challenge),
+            "https://verify.proton.me/?methods=captcha,email&token=a%2Bb%2Fc%3D"
+        );
+        let credential = browser_verified(&challenge);
+        assert_eq!(
+            (credential.token.as_str(), credential.method.as_str()),
+            ("a+b/c=", "captcha,email")
+        );
     }
 
     #[test]

@@ -50,7 +50,8 @@ password or key as an argument; it asks for them.
 | `pstr browse [VOLUME:LINK]` | List your Drive's top-level places, or one folder |
 | `pstr sync` | Sync watch history now |
 
-`pstr login` cannot show a CAPTCHA. If Proton asks for one, sign in once in the app instead.
+If Proton asks to confirm you are human, `pstr login` prints a link. Open it in your browser,
+solve the puzzle, then press Enter.
 
 ### Library
 
