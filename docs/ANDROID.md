@@ -49,6 +49,10 @@ account and player under a UI built on `androidx.tv:tv-material`.
 - History, Downloads, Shares and Settings are the phone's pages inside the
   overscan margins (48dp × 27dp). They work with a D-pad and are visited
   rarely enough not to need their own yet.
+- A focused poster (`PosterCard`) shows its name in full, running across
+  when it is wider than the card, and under it the year and how many episodes,
+  which tell apart titles of nearly the same name. The line under every other
+  poster is kept empty, so moving the focus never shifts a row.
 - Menu, or holding OK, opens what a long press opens on a phone (`TvMenu`).
 - `TvTheme` hands the app's palette and accent to tv-material, so a focused
   card is outlined in the accent.

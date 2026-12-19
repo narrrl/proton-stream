@@ -5,11 +5,12 @@ use std::collections::HashSet;
 use pstr_core::appearance::Tiles;
 use pstr_core::library::{Library, Title, TitleKind};
 
-use crate::app::{Action, Filter, LibraryMode, LibraryView, Page, Sort};
+use crate::app::{Action, Density, Filter, LibraryMode, LibraryView, Page, Sort};
 use crate::playback::PlaybackTarget;
 use crate::theme;
 use crate::ui::Art;
-use crate::ui::{self, Card};
+use crate::ui::widgets::Named;
+use crate::ui::{self, ArtShape, Card};
 
 /// What the page lists, and what it was asked for.
 pub struct Shelves<'a> {
@@ -113,7 +114,10 @@ pub fn show(ui: &mut egui::Ui, art: &mut Art<'_>, shelves: Shelves<'_>, actions:
                 return;
             }
 
-            grid(ui, art, &matches, view, tiles, true, actions);
+            match view.density {
+                Density::Grid => grid(ui, art, &matches, view, tiles, true, actions),
+                Density::List => list(ui, art, &matches, view, actions),
+            }
         });
 }
 
@@ -881,7 +885,12 @@ fn dots(
 /// The filter pills, the order and the grouping, at the right of the grid's
 /// heading.
 fn shelf_controls(ui: &mut egui::Ui, view: &LibraryView, actions: &mut Vec<Action>) {
-    // Right to left: the order first, so it ends up last.
+    // Right to left: the layout first, so it ends up last.
+    let layouts = [(Density::Grid, "Grid"), (Density::List, "List")];
+    if let Some(density) = ui::widgets::segmented(ui, view.density, &layouts) {
+        actions.push(Action::SetDensity(density));
+    }
+    ui.add_space(theme::space::S);
     let sort = egui::ComboBox::from_id_salt("library-sort")
         .selected_text(view.sort.label())
         .width(150.0)
@@ -1140,6 +1149,157 @@ fn grid(
             }
         });
         ui.add_space(theme::CARD_GAP);
+    }
+}
+
+/// A list row's height, and its cover's.
+const LIST_ROW: f32 = 64.0;
+const LIST_COVER: egui::Vec2 = egui::vec2(36.0, 54.0);
+/// The width at the row's right end for its badge and progress.
+const LIST_TRAILING: f32 = 180.0;
+
+/// All titles as a list: one row per title, its small cover, its name, its
+/// size and how far through it is. Many more titles to a screen than the
+/// grid, for finding one by name rather than by its picture.
+fn list(
+    ui: &mut egui::Ui,
+    art: &mut Art<'_>,
+    titles: &[&Title],
+    view: &LibraryView,
+    actions: &mut Vec<Action>,
+) {
+    ui.spacing_mut().item_spacing.y = theme::space::XXS;
+    for (index, title) in titles.iter().enumerate() {
+        let (rect, response) = ui.allocate_exact_size(
+            egui::vec2(ui.available_width(), LIST_ROW),
+            egui::Sense::click(),
+        );
+        let folded = view
+            .matches
+            .get(index)
+            .and_then(|at| view.folded.get(at))
+            .copied();
+        let line = match folded {
+            Some(more) => format!("{}  ·  +{more} more", subtitle(title)),
+            None => subtitle(title),
+        };
+        let response = response.named(format!("{}, {line}", art.name(title)));
+        if response.gained_focus() {
+            response.scroll_to_me(None);
+        }
+        tile_menu(&response, title, false, view, actions);
+        if response.clicked() {
+            actions.push(Action::Goto(Page::Title(title.key.clone())));
+        }
+        // A row out of view is only its height: no artwork or text for it.
+        if !ui.is_rect_visible(rect) {
+            continue;
+        }
+        list_row(ui, art, title, rect, &response, line, view);
+    }
+}
+
+/// One row of [`list`], drawn into `rect`.
+fn list_row(
+    ui: &egui::Ui,
+    art: &mut Art<'_>,
+    title: &Title,
+    rect: egui::Rect,
+    response: &egui::Response,
+    line: String,
+    view: &LibraryView,
+) {
+    let painter = ui.painter();
+    let radius = egui::CornerRadius::same(theme::radius::MD);
+    if response.hovered() || response.has_focus() {
+        painter.rect_filled(rect, radius, theme::card_hover());
+    }
+    if response.has_focus() {
+        theme::focus_ring(painter, rect, radius);
+    }
+
+    let cover = egui::Rect::from_min_size(
+        egui::pos2(rect.left() + 8.0, rect.center().y - LIST_COVER.y / 2.0),
+        LIST_COVER,
+    );
+    let corner = egui::CornerRadius::same(theme::radius::SM);
+    painter.rect_filled(cover, corner, theme::card());
+    match art.poster(title) {
+        Some((texture, ArtShape::Portrait | ArtShape::Landscape)) => {
+            painter.add(
+                egui::epaint::RectShape::filled(cover, corner, egui::Color32::WHITE).with_texture(
+                    texture.id(),
+                    ui::cover_uv(texture.size_vec2(), cover.size()),
+                ),
+            );
+        }
+        // The grid's placeholder sets the whole name, which at this size is
+        // a column of single letters: the initial alone reads.
+        None => {
+            let initial = art.name(title).chars().next().unwrap_or(' ').to_string();
+            painter.text(
+                cover.center(),
+                egui::Align2::CENTER_CENTER,
+                initial,
+                theme::Role::Subhead.font(),
+                theme::muted(),
+            );
+        }
+    }
+
+    let left = cover.right() + theme::space::M;
+    let text_width = (rect.right() - LIST_TRAILING - left).max(40.0);
+    let single = |text: String, role: theme::Role, color: egui::Color32| {
+        let mut job = egui::text::LayoutJob::simple_singleline(text, role.font(), color);
+        job.wrap = egui::text::TextWrapping::truncate_at_width(text_width);
+        painter.layout_job(job)
+    };
+    let name = single(art.name(title).to_owned(), theme::Role::Body, theme::text());
+    let size = single(line, theme::Role::Caption, theme::muted());
+    let top = rect.center().y - (name.size().y + size.size().y + 2.0) / 2.0;
+    painter.galley(egui::pos2(left, top), name.clone(), theme::text());
+    painter.galley(
+        egui::pos2(left, top + name.size().y + 2.0),
+        size,
+        theme::muted(),
+    );
+
+    // At the right end: how far through, then what arrived.
+    let mut right = rect.right() - theme::space::M;
+    if let Some(progress) = title.resume().and_then(|e| e.progress()) {
+        let track = egui::Rect::from_min_size(
+            egui::pos2(right - 96.0, rect.center().y - 2.0),
+            egui::vec2(96.0, 4.0),
+        );
+        painter.rect_filled(track, 2.0, theme::card_hover());
+        let filled = egui::Rect::from_min_size(
+            track.min,
+            egui::vec2(track.width() * progress.clamp(0.0, 1.0) as f32, 4.0),
+        );
+        painter.rect_filled(filled, 2.0, theme::accent());
+        right = track.left() - theme::space::M;
+    }
+    if let Some(badge) = view.badges.get(&title.key) {
+        let palette = theme::palette();
+        let ink = if palette.light {
+            egui::Color32::WHITE
+        } else {
+            palette.background
+        };
+        let galley = painter.layout_no_wrap(badge.clone(), theme::Role::Micro.font(), ink);
+        let background = egui::Rect::from_min_size(
+            egui::pos2(
+                right - galley.size().x - 12.0,
+                rect.center().y - galley.size().y / 2.0 - 2.0,
+            ),
+            galley.size() + egui::vec2(12.0, 4.0),
+        );
+        painter.rect_filled(
+            background,
+            egui::CornerRadius::same(theme::radius::BADGE),
+            palette.highlight,
+        );
+        painter.galley(background.min + egui::vec2(6.0, 2.0), galley, ink);
     }
 }
 

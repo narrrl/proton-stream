@@ -195,6 +195,10 @@ impl Tiles {
 // An older or hand-edited file is missing fields rather than invalid.
 #[serde(default)]
 pub struct Appearance {
+    /// A flavour this build does not have — Axion's, written by the Axion
+    /// build, read by the Proton one — is its default flavour, and the rest
+    /// of the file still counts.
+    #[serde(deserialize_with = "known_or_default")]
     pub flavor: Flavor,
     pub accent: Accent,
     /// Whether an accent fill carries a little depth — the accent running into
@@ -210,6 +214,28 @@ pub struct Appearance {
     pub tiles: Tiles,
     /// Which name a title goes by.
     pub names: crate::metadata::TitleNames,
+}
+
+/// `T`, or its default where the value is not one `T` knows.
+fn known_or_default<'de, D, T>(deserializer: D) -> std::result::Result<T, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::Deserialize<'de> + Default,
+{
+    #[derive(serde::Deserialize)]
+    #[serde(untagged)]
+    enum Read<T> {
+        Known(T),
+        Other(serde::de::IgnoredAny),
+    }
+    let read: Read<T> = serde::Deserialize::deserialize(deserializer)?;
+    Ok(match read {
+        Read::Known(value) => value,
+        Read::Other(_) => {
+            tracing::warn!("appearance: a flavour this build does not have; using its default");
+            T::default()
+        }
+    })
 }
 
 fn appearance_file(dirs: &AppDirs) -> std::path::PathBuf {
@@ -1237,5 +1263,24 @@ mod tests {
         assert_eq!(mix(from, to, 1.0), to);
         assert!(luminance(mix(from, to, 0.5)) > luminance(from));
         assert!(luminance(mix(from, to, 0.5)) < luminance(to));
+    }
+
+    #[test]
+    fn a_flavour_from_another_build_falls_back_without_losing_the_rest_of_the_file() {
+        let read: Appearance = serde_json::from_str(
+            r#"{"accent":"peach","flavor":"axion","gradients":true,"names":"romaji","tiles":"stills"}"#,
+        )
+        .unwrap();
+        #[cfg(not(feature = "axion"))]
+        assert_eq!(read.flavor, Flavor::default());
+        assert_eq!(read.accent, Accent::Peach);
+        assert!(read.gradients);
+        assert_eq!(read.tiles, Tiles::Stills);
+    }
+
+    #[test]
+    fn a_known_flavour_still_reads_as_itself() {
+        let read: Appearance = serde_json::from_str(r#"{"flavor":"mocha"}"#).unwrap();
+        assert_eq!(read.flavor, Flavor::Mocha);
     }
 }

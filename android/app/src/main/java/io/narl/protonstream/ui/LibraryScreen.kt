@@ -2,6 +2,11 @@ package io.narl.protonstream.ui
 
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.foundation.border
+import androidx.compose.runtime.collectAsState
+import io.narl.protonstream.playback.rememberTouchExploration
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import android.animation.ValueAnimator
 import io.narl.protonstream.ui.theme.TileShape
 import io.narl.protonstream.ui.theme.verticalScrim
 import io.narl.protonstream.ui.theme.LocalBrand
@@ -921,7 +926,8 @@ private val BAR_REVEAL = 280.dp
 /**
  * The banner at the top of the library: one title at a time, edge to edge
  * under the status bar, turning to the next every [HOLD_MS] unless a finger is
- * on it. Each title's veil is tinted with its own picture's colour.
+ * on it, animations are off, TalkBack is on or the app is not in front. Each
+ * title's veil is tinted with its own picture's colour.
  */
 @Composable
 private fun FeaturedBanner(
@@ -938,7 +944,14 @@ private fun FeaturedBanner(
     // Held while a remote is on one of its buttons, as while a finger is on
     // it: a turn would take the focused button away with its page.
     var focused by remember { mutableStateOf(false) }
-    if (titles.size > 1 && !dragged && !focused) {
+    // Still, too, for someone who has turned animations off or listens with
+    // TalkBack, where a page turning under the reader moves what is read
+    // out; and while the app is not in front, where nobody sees it turn.
+    val exploring = rememberTouchExploration()
+    val animating = remember { ValueAnimator.areAnimatorsEnabled() }
+    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
+    val inFront = lifecycle.isAtLeast(Lifecycle.State.RESUMED)
+    if (titles.size > 1 && !dragged && !focused && !exploring && animating && inFront) {
         // Keyed on the settled page, not the current one: the current page
         // flips half way through a turn, and restarting this effect there
         // cancelled the turn and left the banner stuck between two titles.

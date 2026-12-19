@@ -330,6 +330,8 @@ pub enum Action {
     SetGrouped(bool),
     /// Show the library's Home or All titles.
     SetLibraryMode(LibraryMode),
+    /// All titles as a grid or as a list.
+    SetDensity(Density),
     /// Every title again: no filter, the default order, franchises folded.
     ResetShelf,
     /// Put a title on My List, or take it off.
@@ -441,6 +443,8 @@ pub struct LibraryView {
     pub grouped: bool,
     /// Home or All titles.
     pub mode: LibraryMode,
+    /// All titles as a grid or as a list.
+    pub density: Density,
     /// What `matches` was built with.
     built_with: Option<(Filter, Sort, bool, TitleNames)>,
     /// Indices into [`Library::titles`].
@@ -502,6 +506,7 @@ impl LibraryView {
             sort: prefs.sort,
             grouped: prefs.grouped,
             mode: prefs.library_mode,
+            density: prefs.density,
             ..Self::default()
         }
     }
@@ -517,6 +522,7 @@ impl Default for LibraryView {
             // of the same picture otherwise.
             grouped: true,
             mode: LibraryMode::default(),
+            density: Density::default(),
             built_with: None,
             matches: Vec::new(),
             folded: HashMap::new(),
@@ -535,7 +541,7 @@ impl Default for LibraryView {
     }
 }
 
-pub use crate::desktop_prefs::LibraryMode;
+pub use crate::desktop_prefs::{Density, LibraryMode};
 pub use pstr_core::browse::{Filter, Sort};
 
 /// What the library view is built from, besides the library itself.
@@ -977,9 +983,23 @@ impl App {
             self.view.sort,
             self.view.grouped,
             self.view.mode,
+            self.view.density,
         );
-        if (prefs.filter, prefs.sort, prefs.grouped, prefs.library_mode) != arranged {
-            (prefs.filter, prefs.sort, prefs.grouped, prefs.library_mode) = arranged;
+        let stored = (
+            prefs.filter,
+            prefs.sort,
+            prefs.grouped,
+            prefs.library_mode,
+            prefs.density,
+        );
+        if stored != arranged {
+            (
+                prefs.filter,
+                prefs.sort,
+                prefs.grouped,
+                prefs.library_mode,
+                prefs.density,
+            ) = arranged;
             self.engine.set_desktop_prefs(prefs);
         }
     }
@@ -1980,6 +2000,10 @@ impl App {
             Action::SetLibraryMode(mode) => {
                 self.view.mode = mode;
                 self.page = Page::Library;
+                self.remember_arrangement();
+            }
+            Action::SetDensity(density) => {
+                self.view.density = density;
                 self.remember_arrangement();
             }
             Action::ResetShelf => {

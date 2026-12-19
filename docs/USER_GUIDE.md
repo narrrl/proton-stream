@@ -21,14 +21,20 @@ On a computer the library has two views, picked with **Home** and **All titles**
 search box. **Home** has the banner, Continue watching and the shelves, and ends with a button to
 every title. **All titles** opens straight on the grid, with the count, filters, sort order and
 grouping in a line that stays at the top while you scroll. **Reset** in that line shows every
-title again in the default order. The library opens on the view you used last. A search lists
+title again in the default order. **Grid** and **List** at the end of the line switch between
+covers and a list with one line per title: a small cover, the name, how many episodes and how far
+you are. The list shows many more titles at once, for finding one by name. The library opens on
+the view you used last. A search lists
 what it finds under the bar in either view. Before you have anything to resume and before any
 shelf appears, the library shows every title and offers no switch.
 
 - **The banner** across the top shows the title you watched last first, with **Resume**, how far
   into it you are, **More info** and **My List**. It then turns through up to four more titles that have a wide
   picture, a different set each day, moving on every eight seconds. It holds still while the
-  pointer is over it; on a phone, swipe it or tap a dot under it to move on yourself. Its shading
+  pointer is over it; on a phone, swipe it or tap a dot under it to move on yourself. On a
+  phone or tablet it does not turn by itself while animations are off (**Reduce Motion** on an
+  iPhone or iPad, **Remove animations** on Android), while VoiceOver or TalkBack is on, or while
+  the app is in the background. Its shading
   takes on the colours of the picture behind it, and so does the top of a title's page.
   When you have something to resume, the banner is only as tall as leaves room for a whole
   **Continue watching** row under it, so on a phone that row sits above the bottom bar without a
@@ -51,6 +57,9 @@ shelf appears, the library shows every title and offers no switch.
 - **All titles** is the full grid. Choose a filter and a sort order above it. On a phone, tablet
   or TV it follows the shelves on the same page. On a phone, once the filters have scrolled
   away, the bar at the top names the one you picked; tap it to show every title again.
+
+On a TV, the poster with the focus shows its whole name, and under it the year and the number of
+episodes, so two titles with nearly the same name can be told apart.
 
 Rows that run past the window fade out at the edge. Point at a row to show the arrows at its
 ends, which move it along by a page.

@@ -30,6 +30,8 @@ pub struct DesktopPrefs {
     pub grouped: bool,
     /// Which of the library's two views it opens on.
     pub library_mode: LibraryMode,
+    /// All titles as a grid of covers or as a list.
+    pub density: Density,
     /// The library's offer of posters and synopses was turned down.
     pub metadata_offer_dismissed: bool,
     /// How large text and controls are drawn, in percent. Per computer, not
@@ -48,6 +50,7 @@ impl Default for DesktopPrefs {
             // of the same picture otherwise.
             grouped: true,
             library_mode: LibraryMode::default(),
+            density: Density::default(),
             metadata_offer_dismissed: false,
             text_size: 100,
         }
@@ -74,6 +77,18 @@ pub enum LibraryMode {
     Home,
     /// The whole catalog under a line of its filters, sort and grouping.
     All,
+}
+
+/// How All titles lays out its titles.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Density {
+    /// Covers in rows, as many across as fit.
+    #[default]
+    Grid,
+    /// One line per title: a small cover, the name, its size and how far
+    /// through it is. Many more titles to a screen, for finding one by name.
+    List,
 }
 
 /// The prefs and where they live.
@@ -140,6 +155,14 @@ mod tests {
             ..DesktopPrefs::default()
         };
         assert_eq!(wild.zoom(), 2.0);
+    }
+
+    #[test]
+    fn a_file_from_before_the_list_opens_all_titles_as_a_grid() {
+        let prefs: DesktopPrefs = serde_json::from_str(r#"{ "library_mode": "all" }"#).unwrap();
+        assert_eq!(prefs.density, Density::Grid);
+        let listed: DesktopPrefs = serde_json::from_str(r#"{ "density": "list" }"#).unwrap();
+        assert_eq!(listed.density, Density::List);
     }
 
     #[test]

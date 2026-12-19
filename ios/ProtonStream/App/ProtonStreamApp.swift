@@ -279,6 +279,7 @@ struct RootView: View {
                     .opacity(selected == nil ? 1 : 0)
                     .allowsHitTesting(selected == nil)
                     .accessibilityHidden(selected != nil)
+                    .environment(\.libraryCovered, selected != nil)
                 if let selected {
                     titlePane(selected, twoPane: false)
                         .transition(.asymmetric(insertion: .move(edge: .trailing), removal: .opacity.combined(with: .scale(scale: 0.9))))
