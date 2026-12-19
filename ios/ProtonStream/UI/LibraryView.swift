@@ -622,18 +622,27 @@ private func featuredTitles(_ pictured: [TitleRecord], _ resumable: [Resumable])
 
 /// The banner at the top of the library: one title at a time, edge to edge
 /// under the status bar, turning to the next every `holdSeconds` — a swipe
-/// starts the count again. Each title's veil is tinted with its own picture's
-/// colour.
+/// starts the count again. It holds still under Reduce Motion and VoiceOver,
+/// while the app is not in front, and while a page covers it. Each title's
+/// veil is tinted with its own picture's colour.
 private struct FeaturedBanner: View {
     let titles: [TitleRecord]
     let resumable: [Resumable]
     let onPlay: (TitleRecord, Int) -> Void
     let onOpen: (TitleRecord) -> Void
     @Environment(\.scheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.scenePhase) private var phase
     @State private var shown = ""
+    @State private var onScreen = false
 
     var body: some View {
         let current = titles.contains { $0.key == shown } ? shown : titles.first?.key ?? ""
+        // A page turning under VoiceOver moves what is read out, and one
+        // turning where nobody sees it is work for nothing. As on Android
+        // (`FeaturedBanner`).
+        let turning = titles.count > 1 && !reduceMotion && !voiceOver && phase == .active && onScreen
         TabView(selection: Binding(get: { current }, set: { shown = $0 })) {
             ForEach(titles, id: \.key) { title in
                 FeaturedPage(
@@ -667,8 +676,10 @@ private struct FeaturedBanner: View {
                 .padding(.bottom, 10)
             }
         }
-        .task(id: current) {
-            guard titles.count > 1 else { return }
+        .onAppear { onScreen = true }
+        .onDisappear { onScreen = false }
+        .task(id: turning ? current : nil) {
+            guard turning else { return }
             try? await Task.sleep(for: .seconds(holdSeconds))
             if Task.isCancelled { return }
             let index = titles.firstIndex { $0.key == current } ?? 0

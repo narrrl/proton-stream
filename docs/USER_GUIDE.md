@@ -28,7 +28,10 @@ shelf appears, the library shows every title and offers no switch.
 - **The banner** across the top shows the title you watched last first, with **Resume**, how far
   into it you are, **More info** and **My List**. It then turns through up to four more titles that have a wide
   picture, a different set each day, moving on every eight seconds. It holds still while the
-  pointer is over it; on a phone, swipe it or tap a dot under it to move on yourself. Its shading
+  pointer is over it; on a phone, swipe it or tap a dot under it to move on yourself. On a
+  phone or tablet it does not turn by itself while animations are off (**Reduce Motion** on an
+  iPhone or iPad, **Remove animations** on Android), while VoiceOver or TalkBack is on, or while
+  the app is in the background. Its shading
   takes on the colours of the picture behind it, and so does the top of a title's page.
   When you have something to resume, the banner is only as tall as leaves room for a whole
   **Continue watching** row under it, so on a phone that row sits above the bottom bar without a

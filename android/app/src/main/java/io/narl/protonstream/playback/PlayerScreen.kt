@@ -1234,7 +1234,7 @@ private fun Activity.lockLandscape(): Boolean {
 
 /** Whether TalkBack, or anything else that explores by touch, is on. */
 @Composable
-private fun rememberTouchExploration(): Boolean {
+internal fun rememberTouchExploration(): Boolean {
     val context = LocalContext.current
     val manager = remember(context) { context.getSystemService(AccessibilityManager::class.java) }
     var exploring by remember { mutableStateOf(manager?.isTouchExplorationEnabled == true) }
