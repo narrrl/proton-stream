@@ -264,7 +264,7 @@ struct RootView: View {
         }
         if twoPane {
             HStack(spacing: 0) {
-                library.frame(width: width * 0.45)
+                library.frame(width: width * 0.45).environment(\.selectedTitle, selected?.key)
                 Rectangle().fill(scheme.outlineVariant).frame(width: 1).ignoresSafeArea()
                 Group {
                     if let selected { titlePane(selected, twoPane: true) } else { EmptyState("Choose a title", "Its seasons and episodes open here.") }

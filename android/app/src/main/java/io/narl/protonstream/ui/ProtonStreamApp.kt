@@ -366,7 +366,11 @@ fun ProtonStreamApp(
                         }
                         if (twoPane) {
                             Row(Modifier.fillMaxSize()) {
-                                Box(Modifier.weight(0.45f)) { libraryPane() }
+                                Box(Modifier.weight(0.45f)) {
+                                    CompositionLocalProvider(LocalSelectedTitle provides selectedTitle?.key) {
+                                        libraryPane()
+                                    }
+                                }
                                 VerticalDivider()
                                 Box(Modifier.weight(0.55f)) {
                                     selectedTitle?.let { titlePane(it) } ?: Box(Modifier.padding(body)) {
