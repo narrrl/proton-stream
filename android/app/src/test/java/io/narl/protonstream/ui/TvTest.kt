@@ -32,9 +32,11 @@ import io.narl.protonstream.ui.theme.AppearanceState
 import io.narl.protonstream.ui.theme.ProtonFallback
 import io.narl.protonstream.ui.theme.ProtonStreamTheme
 import io.narl.protonstream.ui.tv.TvBrowse
+import io.narl.protonstream.ui.tv.TitleActions
 import io.narl.protonstream.ui.tv.TvHome
 import io.narl.protonstream.ui.tv.TvSearch
 import io.narl.protonstream.ui.tv.TvTheme
+import io.narl.protonstream.ui.tv.TvTitle
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -45,6 +47,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import uniffi.pstr_android.BrowseFacet
+import uniffi.pstr_android.SeasonRecord
 
 /** The app driven by a remote: what a D-pad and a Menu key can reach. */
 @RunWith(RobolectricTestRunner::class)
@@ -133,6 +136,45 @@ class TvTest {
         field.assertIsFocused()
         field.performKeyInput { pressKey(Key.DirectionDown) }
         field.assertIsNotFocused()
+    }
+
+    @OptIn(ExperimentalComposeUiApi::class)
+    @Test
+    fun `down from play on a title's page goes to the episode play would play`() {
+        // Forty episodes, thirty of them seen, the thirty-first half way: the
+        // row it lands on is far below the first one in the season.
+        val long = ScreenshotTest.title(
+            "long",
+            "Long",
+            listOf(
+                SeasonRecord(1u, "Season 1", (1u..2u).map { ScreenshotTest.episode(1u, it, watched = true) }),
+                SeasonRecord(
+                    2u,
+                    "Season 2",
+                    (1u..40u).map {
+                        ScreenshotTest.episode(2u, it, watched = it < 31u, progress = if (it == 31u) 0.5 else null)
+                    },
+                ),
+            ),
+        )
+        compose.setContent {
+            val modes = LocalInputModeManager.current
+            LaunchedEffect(Unit) { modes.requestInputMode(InputMode.Keyboard) }
+            ProtonStreamTheme {
+                CompositionLocalProvider(LocalArtworkLoading provides false) {
+                    TvTheme { TvTitle(long, true, TitleActions({}, { _, _ -> }, { _, _ -> }, { _, _, _ -> }, {})) }
+                }
+            }
+        }
+        val play = compose.onNode(hasText("Resume S02E31", substring = true))
+        play.requestFocus()
+        play.assertIsFocused()
+        play.performKeyInput { pressKey(Key.DirectionDown) }
+        compose.waitForIdle()
+        compose.onNode(hasText("S02E31", substring = true) and SemanticsMatcher.expectValue(
+            androidx.compose.ui.semantics.SemanticsProperties.Focused,
+            true,
+        )).assertExists()
     }
 
     @Test
