@@ -8,10 +8,13 @@
 //!
 //! The webview runs in a child process — this same executable, started with
 //! [`ARG`] — because its windowing library and eframe's cannot both own the
-//! event loop of one process. The child prints the solved token on stdout and
-//! exits; closing its window exits with nothing printed, which is a cancel.
+//! event loop of one process. The child prints the page's completion message
+//! on stdout and exits; closing its window exits with nothing printed, which
+//! is a cancel.
 
 use std::io::{Read as _, Write as _};
+
+use pstr_core::proton_sdk::api::HumanVerificationCredential;
 
 /// The argument that starts this executable as the verification window,
 /// followed by the page's URL.
@@ -63,11 +66,12 @@ pub fn run_if_requested() -> Option<i32> {
     })
 }
 
-/// Present `url` in the verification window and wait for the token it yields.
+/// Present `url` in the verification window and wait for the credential it
+/// yields: the token and the method the viewer used.
 ///
 /// `None` when the viewer closed the window, or it could not be shown.
 /// Blocking: call it off the UI thread and outside the async runtime.
-pub fn solve(url: &str) -> Option<String> {
+pub fn solve(url: &str) -> Option<HumanVerificationCredential> {
     let exe = std::env::current_exe()
         .inspect_err(|error| tracing::warn!("locate this executable: {error}"))
         .ok()?;
@@ -88,10 +92,7 @@ pub fn solve(url: &str) -> Option<String> {
         tracing::warn!("the verification window exited with {status}");
         return None;
     }
-    out.lines()
-        .map(str::trim)
-        .rfind(|line| !line.is_empty())
-        .map(str::to_owned)
+    pstr_core::account::verification_answer(out.trim())
 }
 
 fn window(url: &str) -> anyhow::Result<()> {
@@ -112,9 +113,12 @@ fn window(url: &str) -> anyhow::Result<()> {
         .with_initialization_script(BRIDGE)
         .with_ipc_handler(move |request| {
             // Every message the page posts lands here, most of them its own
-            // chatter; only a completion carries a token.
-            if let Some(token) = pstr_core::account::verification_token(request.body()) {
-                let _ = proxy.send_event(token);
+            // chatter; only a completion carries a token. The whole message
+            // goes to the app, which reads the method from it too.
+            let message = request.body().trim();
+            if pstr_core::account::verification_token(message).is_some() && !message.contains('\n')
+            {
+                let _ = proxy.send_event(message.to_owned());
             }
         })
         // The bridge above is reachable by whatever the page shows, so the
@@ -138,10 +142,10 @@ fn window(url: &str) -> anyhow::Result<()> {
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
         match event {
-            Event::UserEvent(token) if !answered => {
+            Event::UserEvent(message) if !answered => {
                 answered = true;
                 let mut stdout = std::io::stdout().lock();
-                let _ = writeln!(stdout, "{token}");
+                let _ = writeln!(stdout, "{message}");
                 let _ = stdout.flush();
                 *control_flow = ControlFlow::Exit;
             }

@@ -293,11 +293,22 @@ fn drive_entry_record(entry: DriveEntry) -> DriveEntryRecord {
     }
 }
 
-/// The CAPTCHA token in a message the verification page posted, or `None` for
-/// one of its other messages. See [`SignInOutcome::HumanVerification`].
+/// The answer in a message the verification page posted, or `None` for one of
+/// its other messages. See [`SignInOutcome::HumanVerification`].
+///
+/// The answer is opaque to the caller: pass it to `sign_in` unchanged. It is
+/// the completion message itself, because the retry needs the method the
+/// viewer used (`captcha`, `email`, `sms`) as well as the token.
 #[uniffi::export]
 pub fn verification_token(message: String) -> Option<String> {
-    pstr_core::account::verification_token(&message)
+    pstr_core::account::verification_token(&message).map(|_| message)
+}
+
+/// The credential for an answer from [`verification_token`]. A bare token, as
+/// older callers passed, is a CAPTCHA token.
+fn verification_credential(answer: String) -> HumanVerificationCredential {
+    pstr_core::account::verification_answer(&answer)
+        .unwrap_or_else(|| HumanVerificationCredential::captcha(answer))
 }
 
 #[derive(Debug, Clone, uniffi::Enum)]
@@ -1805,8 +1816,9 @@ impl AndroidEngine {
         self.account.lock().is_some()
     }
 
-    /// Start signing in. `verification_token` is the CAPTCHA answer, after a
-    /// first attempt came back [`SignInOutcome::HumanVerification`].
+    /// Start signing in. `verification_token` is the answer from
+    /// [`verification_token`], after a first attempt came back
+    /// [`SignInOutcome::HumanVerification`].
     pub async fn sign_in(
         self: Arc<Self>,
         username: String,
@@ -1815,7 +1827,7 @@ impl AndroidEngine {
     ) -> Result<SignInOutcome, BridgeError> {
         let runtime = Arc::clone(&self.runtime);
         spawned(&runtime, async move {
-            let verification = verification_token.map(HumanVerificationCredential::captcha);
+            let verification = verification_token.map(verification_credential);
             match self
                 .accounts
                 .sign_in(&username, &password, verification)
@@ -4958,6 +4970,28 @@ mod tests {
     use pstr_core::library::TitleKind;
     use pstr_core::metadata::{ProviderId, TitleMetadata};
     use pstr_stream::{MemoryBlocks, VideoStream};
+
+    #[test]
+    fn a_verification_answer_signs_in_again_with_the_method_the_viewer_used() {
+        let message =
+            r#"{"type":"HUMAN_VERIFICATION_SUCCESS","payload":{"token":"tok","type":"email"}}"#;
+        let answer = super::verification_token(message.to_owned()).expect("a completion");
+        let credential = super::verification_credential(answer);
+        assert_eq!(
+            (credential.token.as_str(), credential.method.as_str()),
+            ("tok", "email")
+        );
+        assert!(super::verification_token(r#"{"type":"RESIZE"}"#.to_owned()).is_none());
+    }
+
+    #[test]
+    fn a_bare_token_signs_in_again_as_a_captcha() {
+        let credential = super::verification_credential("tok".to_owned());
+        assert_eq!(
+            (credential.token.as_str(), credential.method.as_str()),
+            ("tok", "captcha")
+        );
+    }
 
     use super::{
         AccentChoice, AndroidEngine, AndroidPaths, AndroidSecretStore, AndroidStream,

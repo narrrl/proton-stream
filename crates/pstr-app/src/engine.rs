@@ -36,7 +36,6 @@ use pstr_core::mylist::MyList;
 use pstr_core::prefs::PlaybackPrefs;
 use pstr_core::profile::ProfileChanges;
 use pstr_core::proton_drive_rs::ThumbnailType;
-use pstr_core::proton_sdk::api::HumanVerificationCredential;
 use pstr_core::proton_sdk::ids::{LinkId, NodeUid, VolumeId};
 use pstr_core::shares::AccountFolder;
 use pstr_core::sync::{SyncReport, WatchSync};
@@ -1046,18 +1045,19 @@ impl Engine {
                     Ok(step) => return engine.sign_in_step(step),
                     Err(pstr_core::Error::HumanVerification(challenge)) => {
                         let url = challenge.verification_url();
-                        let token = tokio::task::spawn_blocking(move || crate::verify::solve(&url))
-                            .await
-                            .ok()
-                            .flatten();
-                        let Some(token) = token else {
+                        let answer =
+                            tokio::task::spawn_blocking(move || crate::verify::solve(&url))
+                                .await
+                                .ok()
+                                .flatten();
+                        let Some(answer) = answer else {
                             return engine.emit(Event::SignInFailed(
                                 "Proton wants you to confirm you are human before it accepts \
                                  this sign-in. Sign in again to solve the puzzle."
                                     .to_owned(),
                             ));
                         };
-                        verification = Some(HumanVerificationCredential::captcha(token));
+                        verification = Some(answer);
                     }
                     Err(error) => return engine.emit(Event::SignInFailed(error.to_string())),
                 }

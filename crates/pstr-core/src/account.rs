@@ -746,6 +746,37 @@ pub fn verification_token(raw: &str) -> Option<String> {
     HumanVerification::token_from_message(raw)
 }
 
+/// The credential to retry a sign-in with, out of a completion message posted
+/// by Proton's verification page, or `None` for anything else.
+///
+/// The page offers every method the challenge allows and reports the one the
+/// viewer used in `payload.type` (`captcha`, `email`, `sms`). Proton checks
+/// the answer against that method, so a code sent by email and retried as a
+/// CAPTCHA is refused. A completion without a usable type is a CAPTCHA, which
+/// is what the page reported before it named one.
+pub fn verification_answer(raw: &str) -> Option<HumanVerificationCredential> {
+    let token = HumanVerification::token_from_message(raw)?;
+    let method = completion_method(raw).unwrap_or_else(|| "captcha".to_owned());
+    Some(HumanVerificationCredential { token, method })
+}
+
+/// `payload.type` of a page message, accepting the same double encoding as
+/// [`HumanVerification::token_from_message`]. Only a plain method name: it
+/// goes into a request header.
+fn completion_method(raw: &str) -> Option<String> {
+    let mut value: serde_json::Value = serde_json::from_str(raw).ok()?;
+    if let Some(inner) = value.as_str()
+        && let Ok(parsed) = serde_json::from_str(inner)
+    {
+        value = parsed;
+    }
+    let method = value.get("payload")?.get("type")?.as_str()?;
+    let plain = !method.is_empty()
+        && method.len() <= 32
+        && method.bytes().all(|b| b.is_ascii_lowercase() || b == b'-');
+    plain.then(|| method.to_owned())
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;
@@ -919,6 +950,39 @@ mod tests {
         assert_eq!(verification_token(raw).as_deref(), Some("tok-1"));
         let twice = r#""{\"type\":\"HUMAN_VERIFICATION_SUCCESS\",\"payload\":{\"token\":\"tok-1\",\"type\":\"captcha\"}}""#;
         assert_eq!(verification_token(twice).as_deref(), Some("tok-1"));
+    }
+
+    #[test]
+    fn a_verification_answer_keeps_the_method_the_page_reported() {
+        let email =
+            r#"{"type":"HUMAN_VERIFICATION_SUCCESS","payload":{"token":"tok-2","type":"email"}}"#;
+        let answer = verification_answer(email).expect("a completion");
+        assert_eq!(
+            (answer.token.as_str(), answer.method.as_str()),
+            ("tok-2", "email")
+        );
+        let twice = r#""{\"type\":\"HUMAN_VERIFICATION_SUCCESS\",\"payload\":{\"token\":\"tok-3\",\"type\":\"sms\"}}""#;
+        assert_eq!(
+            verification_answer(twice).expect("a completion").method,
+            "sms"
+        );
+    }
+
+    #[test]
+    fn a_verification_answer_without_a_plain_method_is_a_captcha() {
+        for raw in [
+            r#"{"type":"HUMAN_VERIFICATION_SUCCESS","payload":{"token":"tok-4"}}"#,
+            r#"{"type":"HUMAN_VERIFICATION_SUCCESS","payload":{"token":"tok-4","type":""}}"#,
+            r#"{"type":"HUMAN_VERIFICATION_SUCCESS","payload":{"token":"tok-4","type":"x\r\ny"}}"#,
+        ] {
+            let answer = verification_answer(raw).expect("a completion");
+            assert_eq!(
+                (answer.token.as_str(), answer.method.as_str()),
+                ("tok-4", "captcha"),
+                "{raw}"
+            );
+        }
+        assert!(verification_answer(r#"{"type":"RESIZE"}"#).is_none());
     }
 
     #[test]
