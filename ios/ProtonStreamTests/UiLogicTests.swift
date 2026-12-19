@@ -429,4 +429,24 @@ final class LibraryIndexTests: XCTestCase {
         XCTAssertEqual(index.resumable.map(\.title.key), ["watching"])
         XCTAssertEqual(index.pictured.map(\.key), ["pictured"])
     }
+
+    func testEveryStoredStatusReadsAsOneStateAndASavedEpisodeAsAvailable() {
+        func download(_ status: String) -> RetainedDownload {
+            RetainedDownload(shareId: "s", volumeId: "v", linkId: "l", label: "E1", status: status)
+        }
+        XCTAssertEqual(offlineState(offline: false, download: nil), .absent)
+        XCTAssertEqual(offlineState(offline: false, download: download(RetainedDownload.statusQueued)), .queued)
+        XCTAssertEqual(offlineState(offline: false, download: download(RetainedDownload.statusRunning)), .running)
+        XCTAssertEqual(offlineState(offline: false, download: download(RetainedDownload.statusPaused)), .paused)
+        XCTAssertEqual(offlineState(offline: false, download: download(RetainedDownload.statusFailed)), .failed)
+        XCTAssertEqual(offlineState(offline: false, download: download(RetainedDownload.statusCancelled)), .absent)
+        XCTAssertEqual(offlineState(offline: true, download: download(RetainedDownload.statusFailed)), .available)
+    }
+
+    func testAFailedDownloadWithoutAnErrorStillSaysWhatHappened() {
+        var failed = RetainedDownload(shareId: "s", volumeId: "v", linkId: "l", label: "E1", status: RetainedDownload.statusFailed)
+        XCTAssertEqual(failureReason(failed), "The download stopped before it finished.")
+        failed.error = "Not enough space"
+        XCTAssertEqual(failureReason(failed), "Not enough space")
+    }
 }

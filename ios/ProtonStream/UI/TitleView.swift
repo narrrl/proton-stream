@@ -701,7 +701,7 @@ private struct EpisodeRow: View {
     }
 
     var body: some View {
-        let running = download?.status == RetainedDownload.statusRunning || download?.status == RetainedDownload.statusQueued
+        let offline = offlineState(offline: episode.offline, download: download)
         let heading = episode.heading(position)
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 0) {
@@ -737,22 +737,8 @@ private struct EpisodeRow: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 12)
                 // One slot, always the same width, whatever state the download
-                // is in.
-                Group {
-                    if episode.offline {
-                        Image(systemName: "checkmark.icloud")
-                            .font(.system(size: 20))
-                            .foregroundStyle(scheme.tertiary)
-                            .accessibilityLabel("Saved offline")
-                    } else if running, let download {
-                        IconButton("pause.fill", "Pause download") { DownloadCoordinator.shared.pause(download) }
-                    } else if let download {
-                        IconButton("arrow.down.circle", "Resume download") { DownloadCoordinator.shared.resume(download) }
-                    } else {
-                        IconButton("arrow.down.circle", "Download") { DownloadCoordinator.shared.enqueue(episode) }
-                    }
-                }
-                .frame(width: 48, height: 48)
+                // is in, drawn as the Downloads page draws it.
+                DownloadSlot(state: offline, download: download) { DownloadCoordinator.shared.enqueue(episode) }
                 // Marking and details: the same choices a long press offers,
                 // for whoever does not know the gesture.
                 IconButton("ellipsis", "More for \(episode.label)") { holding = true }
@@ -763,10 +749,19 @@ private struct EpisodeRow: View {
                     Text(overview).textStyle(.bodySmall).foregroundStyle(scheme.onSurfaceVariant).padding(.top, 4)
                 }
             }
-            if let active = download, active.total > 0, !episode.offline {
-                AccentProgress(progress: Double(active.downloaded) / Double(active.total), solid: scheme.tertiary)
-                    .padding(.top, 8)
-                Text(downloadStatusLine(active, waitingFor: DownloadCoordinator.shared.queueReason)).textStyle(.bodySmall).foregroundStyle(scheme.onSurfaceVariant)
+            // Every state between asking and having says so in words too,
+            // not only once bytes arrive. As on Android.
+            if let active = download, offline != .absent, offline != .available {
+                if active.total > 0, offline != .failed {
+                    AccentProgress(progress: Double(active.downloaded) / Double(active.total), solid: scheme.tertiary)
+                        .padding(.top, 8)
+                }
+                Text(offline == .failed
+                    ? "Download failed: \(failureReason(active))"
+                    : downloadStatusLine(active, waitingFor: DownloadCoordinator.shared.queueReason))
+                    .textStyle(.bodySmall)
+                    .foregroundStyle(offline == .failed ? scheme.error : scheme.onSurfaceVariant)
+                    .padding(.top, 4)
             }
         }
         .padding(.horizontal, 16)
