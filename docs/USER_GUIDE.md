@@ -295,6 +295,11 @@ one from a title's page: a whole show, a season or a single episode.
 The **Downloads** page lists them with **Pause**, **Resume**, **Cancel**, **Retry**, **Play** and
 **Delete**. Three run at a time. Downloads do not count against the streaming cache.
 
+On a phone or tablet, each episode's row on the title page shows its download the same way the
+**Downloads** page does: a ring of its progress with a pause button while it runs or waits, a
+resume button once paused, a tick once saved, and a line saying how far it has got. A failed
+download shows a warning instead; tap it to see why it stopped and to try again.
+
 ## Shares
 
 The **Shares** page lists every share, with what it holds and when it was last read.

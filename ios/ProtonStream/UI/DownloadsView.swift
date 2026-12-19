@@ -167,7 +167,7 @@ private struct PartialRow: View {
             if active {
                 IconButton("pause.fill", "Pause download") { model.pauseDownload(download) }
             } else {
-                IconButton("play.fill", "Resume download") { model.resumeDownload(download) }
+                IconButton("play.fill", download.status == RetainedDownload.statusFailed ? "Retry download" : "Resume download") { model.resumeDownload(download) }
             }
             // What has arrived so far is discarded; nothing finished is.
             IconButton("xmark", "Cancel and delete what has arrived") { model.deletePartial(download) }

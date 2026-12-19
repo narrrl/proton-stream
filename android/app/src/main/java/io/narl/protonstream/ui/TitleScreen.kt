@@ -58,7 +58,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.RemoveDone
-import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.runtime.Composable
@@ -107,7 +106,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Replay
-import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.luminance
@@ -1065,8 +1063,7 @@ private fun EpisodeRow(
     // The air date, the file's size and the synopsis, on request: a season
     // of rows that each carry them is scanned past rather than read.
     var open by rememberSaveable(episode.linkId) { mutableStateOf(false) }
-    val running = download?.status == RetainedDownload.STATUS_RUNNING ||
-        download?.status == RetainedDownload.STATUS_QUEUED
+    val offline = offlineState(episode.offline, download)
     val heading = episode.heading(position)
     Column(
         Modifier
@@ -1185,26 +1182,8 @@ private fun EpisodeRow(
                 )
             }
             // One slot, always the same width, whatever state the download
-            // is in — including "there is nothing to say", where an empty
-            // box keeps the rows above and below it aligned.
-            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                when {
-                    episode.offline -> Icon(
-                        Icons.Default.DownloadDone,
-                        contentDescription = "Saved offline",
-                        tint = MaterialTheme.colorScheme.tertiary,
-                    )
-                    running -> IconButton(onClick = { onPause(download!!) }) {
-                        Icon(Icons.Default.Pause, contentDescription = "Pause download")
-                    }
-                    download != null -> IconButton(onClick = { onResume(download) }) {
-                        Icon(Icons.Default.Download, contentDescription = "Resume download")
-                    }
-                    else -> IconButton(onClick = onDownload) {
-                        Icon(Icons.Default.Download, contentDescription = "Download")
-                    }
-                }
-            }
+            // is in, drawn as the Downloads page draws it.
+            DownloadSlot(offline, download, onDownload, onPause, onResume)
             // Marking and details: the same menu a long press opens, for
             // whoever does not know the gesture.
             IconButton(onClick = { menu = true }) {
@@ -1231,16 +1210,30 @@ private fun EpisodeRow(
                 )
             }
         }
-        download?.takeIf { it.total > 0L && !episode.offline }?.let { active ->
-            AccentProgress(
-                progress = { (active.downloaded.toFloat() / active.total).coerceIn(0f, 1f) },
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                fill = solid(MaterialTheme.colorScheme.tertiary),
-            )
+        // Every state between asking and having says so in words too, not
+        // only once bytes arrive: a queued download with nothing yet was a
+        // row that looked as if nothing had happened.
+        download?.takeIf { offline != OfflineState.None && offline != OfflineState.Available }?.let { active ->
+            if (active.total > 0L && offline != OfflineState.Failed) {
+                AccentProgress(
+                    progress = { (active.downloaded.toFloat() / active.total).coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                    fill = solid(MaterialTheme.colorScheme.tertiary),
+                )
+            }
             Text(
-                downloadStatusLine(active, rememberQueueReason(active)),
+                if (offline == OfflineState.Failed) {
+                    "Download failed: ${failureReason(active)}"
+                } else {
+                    downloadStatusLine(active, rememberQueueReason(active))
+                },
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (offline == OfflineState.Failed) {
+                    MaterialTheme.colorScheme.error
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                modifier = Modifier.padding(top = 4.dp),
             )
         }
     }

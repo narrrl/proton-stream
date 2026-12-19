@@ -250,7 +250,14 @@ private fun PartialRow(
                     }
                 } else {
                     IconButton(onClick = { onResume(download) }, modifier = Modifier.focusHighlight(CircleShape)) {
-                        Icon(Icons.Default.PlayArrow, contentDescription = "Resume download")
+                        Icon(
+                            Icons.Default.PlayArrow,
+                            contentDescription = if (download.status == RetainedDownload.STATUS_FAILED) {
+                                "Retry download"
+                            } else {
+                                "Resume download"
+                            },
+                        )
                     }
                 }
                 // What has arrived so far is discarded; nothing finished is.
