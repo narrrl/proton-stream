@@ -45,6 +45,23 @@ final class AppModel {
     /// search through `arrangement`, and a title opened from a search stays one
     /// the app can show. Android's `AppUiState.titles`.
     var titles: [TitleRecord] = []
+    /// Moves with every change to `titles`, which `index` is kept against.
+    /// Bumped by hand where `titles` is written: both places are in this file.
+    @ObservationIgnored private var titlesGeneration = 0
+    @ObservationIgnored private var indexCache: (generation: Int, index: LibraryIndex)?
+
+    /// What the library page derives from `titles`, worked out once per change
+    /// of them rather than on every view update — a keystroke, a menu opening
+    /// and a return from playback each re-evaluate the page.
+    var index: LibraryIndex {
+        // Read whatever the cache holds, so a view reading the index is
+        // updated when the titles change.
+        let titles = titles
+        if let cache = indexCache, cache.generation == titlesGeneration { return cache.index }
+        let built = LibraryIndex(titles)
+        indexCache = (titlesGeneration, built)
+        return built
+    }
     /// What the search found besides titles; nil with no search.
     private(set) var searchExtras: SearchExtrasRecord?
     /// The last few searches on this device, newest first.
@@ -895,6 +912,7 @@ final class AppModel {
     /// reload still follows, and puts back whatever was really stored.
     private func showWatched(_ targets: [EpisodeRecord], _ watched: Bool) {
         let keys = Set(targets.map { "\($0.shareId)/\($0.linkId)" })
+        titlesGeneration += 1
         titles = titles.map { title in
             guard title.playlist.contains(where: { keys.contains("\($0.shareId)/\($0.linkId)") }) else { return title }
             var title = title
@@ -1009,7 +1027,10 @@ final class AppModel {
 
     /// Show what `readLibrary` read, keeping the titles held when it did not need new ones.
     private func publish(_ read: LibraryRead) {
-        if let titles = read.titles { self.titles = titles }
+        if let titles = read.titles {
+            titlesGeneration += 1
+            self.titles = titles
+        }
         revision = read.revision
         arrangement = read.arrangement
         searchExtras = read.extras
@@ -1099,4 +1120,25 @@ private func readLibrary(
         extras: { try engine.searchExtras(search: $0) },
         revision: { try engine.libraryRevision() }
     )
+}
+
+/// The library by key, its Continue watching row and the titles the banner
+/// can show: what the library page and the title pages look up, built once
+/// per library. See `AppModel.index`.
+struct LibraryIndex {
+    let byKey: [String: TitleRecord]
+    let resumable: [Resumable]
+    /// Titles a provider has a backdrop for, in library order.
+    let pictured: [TitleRecord]
+
+    init(_ titles: [TitleRecord]) {
+        byKey = Dictionary(titles.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
+        resumable = continueRow(titles)
+        pictured = titles.filter { $0.backdropUrl != nil }
+    }
+}
+
+/// `resumable`, under a name the index's own `resumable` does not shadow.
+private func continueRow(_ titles: [TitleRecord]) -> [Resumable] {
+    resumable(titles)
 }

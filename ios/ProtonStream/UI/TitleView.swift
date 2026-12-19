@@ -11,6 +11,9 @@ private let titleBarHeight: CGFloat = 56
 
 struct TitleView: View {
     let title: TitleRecord
+    /// Display order across seasons: what previous/next and autoplay walk.
+    /// Flattened once per title rather than on every redraw of the page.
+    private let playlist: [EpisodeRecord]
     let onPlay: ([EpisodeRecord], Int) -> Void
     let onBack: () -> Void
     /// Every title of its franchise, in release order, this one included.
@@ -55,14 +58,13 @@ struct TitleView: View {
         self.onBrowse = onBrowse
         // One season on screen at a time, opened on the one Play would land in.
         let playlist = title.playlist
+        self.playlist = playlist
         let nextUp = nextUpIndex(playlist, continueIndex: title.continueIndex)
         let upNext = playlist.indices.contains(nextUp) ? playlist[nextUp] : nil
         _seasonIndex = State(initialValue: max(title.seasons.firstIndex { $0.episodes.contains { $0.linkId == upNext?.linkId } } ?? 0, 0))
     }
 
     var body: some View {
-        // Display order across seasons: what previous/next and autoplay walk.
-        let playlist = title.playlist
         let nextUp = nextUpIndex(playlist, continueIndex: title.continueIndex)
         let upNext = playlist.indices.contains(nextUp) ? playlist[nextUp] : nil
         let season = title.seasons.indices.contains(seasonIndex) ? title.seasons[seasonIndex] : nil
@@ -141,8 +143,8 @@ struct TitleView: View {
         .onChange(of: title.key) {
             overviewOpen = false
             mood = nil
-            let playlist = title.playlist
-            let upNext = playlist.indices.contains(nextUpIndex(playlist, continueIndex: title.continueIndex)) ? playlist[nextUpIndex(playlist, continueIndex: title.continueIndex)] : nil
+            let nextUp = nextUpIndex(playlist, continueIndex: title.continueIndex)
+            let upNext = playlist.indices.contains(nextUp) ? playlist[nextUp] : nil
             seasonIndex = title.seasons.firstIndex { $0.episodes.contains { $0.linkId == upNext?.linkId } } ?? 0
         }
     }

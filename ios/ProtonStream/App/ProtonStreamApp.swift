@@ -216,14 +216,14 @@ struct RootView: View {
     /// stays in view while a title is open, so moving between titles is one
     /// tap rather than back and in again.
     @ViewBuilder private func libraryPage(width: CGFloat) -> some View {
-        let selected = selectedTitleKey.flatMap { key in model.titles.first { $0.key == key } }
+        let selected = selectedTitleKey.flatMap { model.index.byKey[$0] }
         let twoPane = width >= twoPaneWidth
         let open = { (title: TitleRecord) in withAnimation(.easeOut(duration: 0.25)) { selectedTitleKey = title.key } }
         let library = Group {
             if let browsing {
                 BrowseView(
                     facet: browsing,
-                    titles: browsed.compactMap { key in model.titles.first { $0.key == key } },
+                    titles: browsed.compactMap { model.index.byKey[$0] },
                     onBack: {
                         self.browsing = nil
                         if let browseFrom { selectedTitleKey = browseFrom }
@@ -293,9 +293,9 @@ struct RootView: View {
             title: selected,
             onPlay: { _, index in host.play(selected, at: index) },
             onBack: { withAnimation(.easeOut(duration: 0.25)) { selectedTitleKey = nil } },
-            franchise: selected.franchise.compactMap { key in model.titles.first { $0.key == key } },
+            franchise: selected.franchise.compactMap { model.index.byKey[$0] },
             onOpenTitle: { selectedTitleKey = $0.key },
-            moreLike: similar.compactMap { key in model.titles.first { $0.key == key } },
+            moreLike: similar.compactMap { model.index.byKey[$0] },
             onBrowse: { facet in
                 browsing = facet
                 browseFrom = selected.key

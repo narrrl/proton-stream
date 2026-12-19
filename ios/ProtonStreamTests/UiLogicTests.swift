@@ -407,3 +407,26 @@ final class LibraryReadTests: XCTestCase {
         XCTAssertEqual(read.titles?.map(\.key), ["t6"])
     }
 }
+
+final class LibraryIndexTests: XCTestCase {
+    func testTheIndexFindsEachTitleByKeyAndKeepsTheFirstOfADuplicate() {
+        var first = title("a", [episode("a1")])
+        first.name = "first"
+        var second = title("a", [episode("a2")])
+        second.name = "second"
+        let index = LibraryIndex([first, second, title("b", [episode("b1")])])
+        XCTAssertEqual(index.byKey["a"]?.name, "first")
+        XCTAssertEqual(index.byKey["b"]?.key, "b")
+        XCTAssertNil(index.byKey["c"])
+    }
+
+    func testTheIndexHoldsTheContinueRowAndTheTitlesWithABackdrop() {
+        var watching = title("watching", [episode("w1", progress: 0.5, lastPlayed: 10)])
+        watching.continueIndex = 0
+        var pictured = title("pictured", [episode("p1")])
+        pictured.backdropUrl = "https://example.invalid/backdrop.jpg"
+        let index = LibraryIndex([watching, pictured, title("plain", [episode("x1")])])
+        XCTAssertEqual(index.resumable.map(\.title.key), ["watching"])
+        XCTAssertEqual(index.pictured.map(\.key), ["pictured"])
+    }
+}
