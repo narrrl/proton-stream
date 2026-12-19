@@ -59,6 +59,10 @@ import java.io.File
 import java.io.InputStream
 import java.security.MessageDigest
 import java.util.Collections
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.CoroutineScope
 
 /**
  * One file to pull Proton's own thumbnail from when no provider poster exists.
@@ -399,7 +403,13 @@ internal fun initials(name: String): String {
  * shows costs no second download.
  */
 internal suspend fun loadArtwork(context: Context, url: String?, edge: Int = MAX_ART_EDGE): Bitmap? = url?.let { requested ->
-    decoded.get(sized(requested, edge)) ?: withContext(Dispatchers.IO) {
+    decoded.get(sized(requested, edge)) ?: artLoads.load(sized(requested, edge)) {
+        decoded.get(sized(requested, edge)) ?: fetchArtwork(context, requested, edge)
+    }
+}
+
+private suspend fun fetchArtwork(context: Context, requested: String, edge: Int): Bitmap? =
+    withContext(Dispatchers.IO) {
         runCatching {
             val uri = URI(requested)
             require(uri.scheme.equals("https", ignoreCase = true)) { "Artwork must use HTTPS" }
@@ -417,14 +427,13 @@ internal suspend fun loadArtwork(context: Context, url: String?, edge: Int = MAX
                 val temporary = directory.resolve("$digest.part")
                 temporary.writeBytes(bytes)
                 check(temporary.renameTo(cached)) { "Unable to cache artwork" }
-                prune(directory)
+                wrote(directory, bytes.size.toLong())
             } else {
                 cached.setLastModified(System.currentTimeMillis())
             }
             bitmap
         }.getOrNull()?.also { decoded.put(sized(requested, edge), it) }
     }
-}
 
 /**
  * Proton's own thumbnail for one file, decoded.
@@ -441,6 +450,11 @@ internal suspend fun loadThumbnail(source: ThumbnailSource?, edge: Int = MAX_ART
     val key = file.key
     decoded.get(sized(key, edge))?.let { return it }
     if (key in missing) return null
+    return artLoads.load("thumbnail:" + sized(key, edge)) { decoded.get(sized(key, edge)) ?: fetchThumbnail(file, edge) }
+}
+
+private suspend fun fetchThumbnail(file: ThumbnailSource, edge: Int): Bitmap? {
+    val key = file.key
     val fetched = withContext(Dispatchers.IO) {
         runCatching { NativeRuntime.engine().thumbnail(file.shareId, file.volumeId, file.linkId) }
     }
@@ -514,6 +528,39 @@ private val ART_EDGE_BUCKETS = intArrayOf(128, 192, 256, 384, 512, 768, MAX_ART_
 
 /** The decoded cache's key for one image at one size. */
 private fun sized(key: String, edge: Int) = "$key#$edge"
+
+/**
+ * Loads running now, by what they decode: a poster asked for by a shelf and
+ * by the grid in the same frame is downloaded and decoded once.
+ */
+private val artLoads = Coalescer<Bitmap?>(CoroutineScope(SupervisorJob() + Dispatchers.IO))
+
+/** Bytes written to the cache since it was last pruned. */
+private val unpruned = AtomicLong(PRUNE_EVERY_BYTES)
+
+/** Whether a prune is running, so a burst of writes starts one, not one each. */
+private val pruning = AtomicBoolean(false)
+
+/**
+ * Note [bytes] written to [directory], and prune it once enough have been.
+ *
+ * Listing and sorting the directory after every write made a cold grid's
+ * burst of posters scale with the cache's size times the burst's. The cache
+ * may overshoot its bound by [PRUNE_EVERY_BYTES] in between, and the first
+ * write after launch prunes, so it does not start over.
+ */
+private fun wrote(directory: File, bytes: Long) {
+    if (unpruned.addAndGet(bytes) < PRUNE_EVERY_BYTES) return
+    if (!pruning.compareAndSet(false, true)) return
+    try {
+        unpruned.set(0)
+        prune(directory)
+    } finally {
+        pruning.set(false)
+    }
+}
+
+private const val PRUNE_EVERY_BYTES = 4L * 1024 * 1024
 
 /**
  * Hold the cache directory under [MAX_ART_CACHE_BYTES], oldest first.

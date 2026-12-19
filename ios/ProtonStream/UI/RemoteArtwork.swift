@@ -415,6 +415,18 @@ final class ArtworkLoader: @unchecked Sendable {
     /// Deliberately not persisted: a re-upload can add one.
     private var missing = Set<String>()
     private let lock = NSLock()
+    /// Loads running now, by what they fetch: a poster asked for by a shelf
+    /// and by the grid in the same frame is downloaded and decoded once.
+    /// Android's `artLoads`.
+    private var inFlight: [String: Task<UIImage?, Never>] = [:]
+    /// Bytes written to the disk cache since it was last pruned; the first
+    /// write after launch prunes.
+    private var unpruned = ArtworkLoader.pruneEveryBytes
+    private var pruning = false
+    /// Listing and sorting the cache after every write made a cold grid's
+    /// burst of posters scale with the cache's size; it may now overshoot its
+    /// bound by this much in between.
+    private static let pruneEveryBytes = 4 * 1024 * 1024
 
     private let session: URLSession = {
         let configuration = URLSessionConfiguration.ephemeral
@@ -466,10 +478,35 @@ final class ArtworkLoader: @unchecked Sendable {
         return trimmed
     }
 
+    /// One load per key at a time: a caller asking for what another is
+    /// already loading waits for that load. The load is not the caller's
+    /// task, so a tile scrolled away does not cancel what another tile waits
+    /// on; what it loads lands in the decoded cache either way.
+    private func coalesced(_ key: String, _ work: @escaping () async -> UIImage?) async -> UIImage? {
+        let task: Task<UIImage?, Never> = lock.withLock {
+            if let running = inFlight[key] { return running }
+            let task = Task { await work() }
+            inFlight[key] = task
+            return task
+        }
+        let image = await task.value
+        lock.withLock {
+            if inFlight[key] == task { inFlight[key] = nil }
+        }
+        return image
+    }
+
     /// Provider artwork, from the disk cache or the network.
     func remote(_ requested: String?) async -> UIImage? {
         guard let requested else { return nil }
         if let image = decoded.object(forKey: requested as NSString) { return image }
+        return await coalesced(requested) { [self] in
+            if let image = decoded.object(forKey: requested as NSString) { return image }
+            return await fetchRemote(requested)
+        }
+    }
+
+    private func fetchRemote(_ requested: String) async -> UIImage? {
         guard let url = URL(string: requested), url.scheme?.lowercased() == "https" else { return nil }
         let directory = Self.directory
         let digest = SHA256.hash(data: Data(requested.utf8)).map { String(format: "%02x", $0) }.joined()
@@ -491,7 +528,7 @@ final class ArtworkLoader: @unchecked Sendable {
             let temporary = directory.appendingPathComponent("\(digest).part")
             if (try? bytes.write(to: temporary)) != nil {
                 try? files.moveItem(at: temporary, to: cachedFile)
-                Self.prune(directory)
+                wrote(bytes.count, to: directory)
             }
         } else {
             try? files.setAttributes([.modificationDate: Date()], ofItemAtPath: cachedFile.path)
@@ -508,6 +545,14 @@ final class ArtworkLoader: @unchecked Sendable {
         let key = source.key
         if let image = decoded.object(forKey: key as NSString) { return image }
         if lock.withLock({ missing.contains(key) }) { return nil }
+        return await coalesced("thumbnail:\(key)") { [self] in
+            if let image = decoded.object(forKey: key as NSString) { return image }
+            return await fetchThumbnail(source)
+        }
+    }
+
+    private func fetchThumbnail(_ source: ThumbnailSource) async -> UIImage? {
+        let key = source.key
         let fetched: Data?
         do {
             fetched = try await NativeRuntime.engine().thumbnail(shareId: source.shareId, volumeId: source.volumeId, linkId: source.linkId)
@@ -568,6 +613,21 @@ final class ArtworkLoader: @unchecked Sendable {
         let directory = caches.appendingPathComponent("metadata-art", isDirectory: true)
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         return directory
+    }
+
+    /// Note `count` bytes written to `directory`, and prune it once enough
+    /// have been — one prune at a time, however many writes finish together.
+    private func wrote(_ count: Int, to directory: URL) {
+        let due: Bool = lock.withLock {
+            unpruned += count
+            guard unpruned >= Self.pruneEveryBytes, !pruning else { return false }
+            unpruned = 0
+            pruning = true
+            return true
+        }
+        guard due else { return }
+        Self.prune(directory)
+        lock.withLock { pruning = false }
     }
 
     /// Hold the cache directory under `maxCacheBytes`, oldest first.
