@@ -195,6 +195,22 @@ class ScreenshotTest {
     }
 
     @Test
+    fun `what a title is about`() = capture("title-phone-about") {
+        TitleScreen(
+            SERIES,
+            true,
+            { _, _ -> },
+            {},
+            {},
+            {},
+            { _, _ -> },
+            PaddingValues(),
+            franchise = listOf(SERIES, SEQUEL),
+            initialTab = TitleTab.About,
+        )
+    }
+
+    @Test
     fun `a title with seasons`() = capture("title-phone") {
         TitleScreen(SERIES, true, { _, _ -> }, {}, {}, {}, { _, _ -> }, PaddingValues(), franchise = listOf(SERIES, SEQUEL))
     }

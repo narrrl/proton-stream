@@ -141,6 +141,26 @@ top.
 - Small marks under the name say what most of the files are, when their names say it: **4K**,
   **1080p**, **HDR**, **10-bit** or **Dual audio**.
 
+### On a phone or tablet
+
+The page opens on the episodes, so the next one is on the first screen.
+
+- The play button says what it plays and, for an episode you stopped part way, how much is
+  left: **Resume S02E04 · 18 min left**.
+- Under it are **My List**, **Download** and **More**. **More** has **Start over**, **Change
+  match**, **Trailer** and the provider's page.
+- **Episodes** and **About** sit under the buttons. **About** has the full description, the
+  genres, studio and director, the cast and the rest of the franchise. Before you start a show,
+  the first two lines of its description show above the tabs; tap them to open **About**.
+- The tabs and the season picker stay at the top of the screen while you scroll a long season.
+- Each episode row shows its number and name, how long it runs and how much is left. Tap the
+  row to play it. The **⋮** button, or a long press, has **Mark watched**, **Mark watched up to
+  here** and **Show details**, which adds the air date, the file size and the episode's
+  description.
+- A film has no tabs: its description and its one file are on the page itself.
+- On an iPhone or iPad, **About** is a button beside **My List** and **Download** rather than a
+  tab, and opens a sheet over the page.
+
 An episode counts as watched once you have seen 90% of it.
 
 ## The player

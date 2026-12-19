@@ -112,6 +112,14 @@ import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.material3.Tab
+import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.runtime.saveable.rememberSaveable
 
 @Composable
 internal fun TitleScreen(
@@ -133,6 +141,8 @@ internal fun TitleScreen(
     moreLike: List<TitleRecord> = emptyList(),
     /** Open every title sharing a genre, studio or director. */
     onBrowse: (BrowseFacet) -> Unit = {},
+    /** Which tab a title with episodes opens on; About for a screenshot of it. */
+    initialTab: TitleTab = TitleTab.Episodes,
 ) {
     val context = LocalContext.current
     val download = rememberDownload()
@@ -197,10 +207,38 @@ internal fun TitleScreen(
             .padding(padding),
     ) {
         val side = ((maxWidth - READABLE_WIDTH) / 2).coerceAtLeast(0.dp)
-        val backdropHeight = minOf(maxWidth * 9f / 16f, maxHeight * 0.55f)
+        // Shallow: on a phone the picture said what the title was and then
+        // took the first screen, and the episodes began below the fold.
+        val backdropHeight = minOf(maxWidth * 9f / 16f, maxHeight * 0.3f)
         val list = rememberLazyListState()
         var mood by remember(title.key) { mutableStateOf<Color?>(null) }
         val veil = moodVeil(mood)
+        // Episodes and About as tabs, for anything with more than one file to
+        // pick: the next episode within a thumb's reach, the rest one tap
+        // away. A film has one file and no list to put first.
+        val tabbed = playlist.size > 1
+        var tab by rememberSaveable(title.key) { mutableStateOf(initialTab) }
+        val showing = if (tabbed) tab else TitleTab.About
+        val seasonPicker = @Composable { modifier: Modifier ->
+            SeasonBar(
+                title = title,
+                seasonIndex = seasonIndex,
+                onPick = { seasonIndex = it },
+                onMarkEpisodes = onMarkEpisodes,
+                onDownload = { episodes, label -> download(episodes, label) },
+                modifier = modifier,
+            )
+        }
+        val tabsAndSeasons = @Composable {
+            Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)) {
+                if (tabbed) {
+                    TitleTabs(tab, { tab = it }, Modifier.padding(horizontal = side + 16.dp))
+                }
+                if (showing == TitleTab.Episodes) {
+                    seasonPicker(Modifier.padding(start = side + 16.dp, end = side + 4.dp, top = 4.dp))
+                }
+            }
+        }
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             state = list,
@@ -251,47 +289,33 @@ internal fun TitleScreen(
                     } else {
                         heading()
                     }
-                    // The other names it goes by: the share's when the shown one
-                    // is the provider's, and the original-language one.
-                    listOfNotNull(
-                        title.name.takeIf { it != title.displayName },
-                        title.originalName?.takeIf { it != title.displayName && it != title.canonicalName },
-                    ).joinToString("  ·  ").takeIf(String::isNotEmpty)?.let {
-                        Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Text(
-                        copperStar(
-                            listOfNotNull(
-                                title.formatLabel,
-                            title.seasonLabel ?: (title.metadataYear ?: title.year)?.toString(),
-                            // A series' running time is its episodes', which each row says.
-                            title.runtime?.takeIf { title.kind == TitleType.FILM }?.let(::formatRuntime),
-                            title.rating?.let { "★ %.1f".format(it) },
-                            "${title.watchedCount} of ${title.episodeCount} watched".takeIf { title.episodeCount > 1uL },
-                            ).joinToString("  ·  "),
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 6.dp),
-                    )
-                    // Where the title stands, then what the files are rather
-                    // than what the title is.
+                    // One line of what it is, and where it stands beside it.
                     val status = statusText(title)
-                    if (title.quality.isNotEmpty() || status != null) {
-                        Row(
-                            Modifier.padding(top = 8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            status?.let { (text, live) ->
-                                StatusChip(text, live, Modifier.padding(end = 4.dp))
-                            }
-                            title.quality.forEach { SpecBadge(it) }
-                        }
+                    FlowRow(
+                        Modifier.padding(top = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            copperStar(
+                                listOfNotNull(
+                                    title.formatLabel,
+                                    title.seasonLabel ?: (title.metadataYear ?: title.year)?.toString(),
+                                    // A series' running time is its episodes', which each row says.
+                                    title.runtime?.takeIf { title.kind == TitleType.FILM }?.let(::formatRuntime),
+                                    title.rating?.let { "★ %.1f".format(it) },
+                                    "${title.watchedCount} of ${title.episodeCount} watched".takeIf { title.episodeCount > 1uL },
+                                ).joinToString("  ·  "),
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        status?.let { (text, live) -> StatusChip(text, live) }
                     }
                     // The one thing the page is for, full width and naming what it
-                    // will play: "Resume" alone left the viewer guessing which
-                    // episode of forty it meant.
+                    // will play and how much of it is left: "Resume" alone left
+                    // the viewer guessing which episode of forty it meant.
                     AccentButton(
                         onClick = { onPlay(playlist, nextUp) },
                         enabled = playerReady && playlist.isNotEmpty(),
@@ -299,24 +323,18 @@ internal fun TitleScreen(
                     ) {
                         Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
                         Spacer(Modifier.width(8.dp))
+                        // Two lines at a large font size, rather than cutting
+                        // off how much is left.
                         Text(
-                            when {
-                                !playerReady -> "Player loading…"
-                                upNext == null -> "Play"
-                                upNext.resumeAt != null -> "Resume ${upNext.label}"
-                                // Watched through, it starts the show again: nothing to continue.
-                                title.watchedCount > 0uL && !upNext.watched -> "Continue with ${upNext.label}"
-                                playlist.size == 1 -> "Play"
-                                else -> "Play ${upNext.label}"
-                            },
-                            maxLines = 1,
+                            playLabel(playerReady, upNext, title.watchedCount > 0uL, playlist.size),
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
                         )
                     }
-                    // Everything else as labelled icons in one row: four actions of
-                    // three button styles used to wrap over three lines and bury
-                    // the episodes under them.
-                    Row(Modifier.fillMaxWidth().padding(top = 12.dp)) {
+                    // Three actions and a menu: the rest are things done once
+                    // to a title, not each time it is opened.
+                    Row(Modifier.fillMaxWidth().padding(top = 8.dp)) {
                         TitleAction(
                             if (title.onList) Icons.Default.Check else Icons.Default.Add,
                             "My List",
@@ -324,238 +342,180 @@ internal fun TitleScreen(
                                 stateDescription = if (title.onList) "On My List" else "Not on My List"
                             },
                         ) { onSetOnList(title, !title.onList) }
-                        // Only where it would do something different: an unstarted
-                        // show already starts at the beginning.
-                        if (upNext?.resumeAt != null || title.watchedCount > 0uL) {
-                            TitleAction(Icons.Default.Replay, "Start over", Modifier.weight(1f), enabled = playerReady) {
-                                onPlay(playlist, 0)
-                            }
-                        }
                         TitleAction(Icons.Default.Download, "Download", Modifier.weight(1f)) {
                             download(playlist, title.displayName)
                         }
-                        TitleAction(Icons.Default.Edit, "Match", Modifier.weight(1f)) { showMatch = true }
-                        // The provider's own page for this title: where a viewer goes
-                        // to check that the thing the app matched is what they have.
-                        title.externalUrl?.let { url ->
-                            TitleAction(
-                                Icons.AutoMirrored.Filled.OpenInNew,
-                                title.metadataProvider?.displayName() ?: "Provider",
-                                Modifier.weight(1f),
-                            ) {
-                                runCatching {
-                                    context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
-                                }.onFailure(onPreferenceError)
-                            }
-                        }
-                    }
-                    // The picked season, where the provider files it as an
-                    // entry of its own: its cover and name, and its synopsis in
-                    // place of season one's.
-                    season?.takeIf { it.posterUrl != null || it.entryName != null }?.let { art ->
-                        Row(Modifier.padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                            art.posterUrl?.let { url ->
-                                RemoteArtwork(
-                                    url,
-                                    art.entryName ?: art.label,
-                                    Modifier.width(56.dp).aspectRatio(2f / 3f).clip(MaterialTheme.shapes.small),
-                                    labelled = false,
-                                    // A 2:3 cover's height.
-                                    maxEdge = 84.dp,
+                        Box(Modifier.weight(1f)) {
+                            var more by remember { mutableStateOf(false) }
+                            TitleAction(Icons.Default.MoreHoriz, "More", Modifier.fillMaxWidth()) { more = true }
+                            DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
+                                // Only where it would do something different: an
+                                // unstarted show already starts at the beginning.
+                                if (upNext?.resumeAt != null || title.watchedCount > 0uL) {
+                                    DropdownMenuItem(
+                                        text = { Text("Start over") },
+                                        leadingIcon = { Icon(Icons.Default.Replay, contentDescription = null) },
+                                        enabled = playerReady,
+                                        onClick = {
+                                            more = false
+                                            onPlay(playlist, 0)
+                                        },
+                                    )
+                                }
+                                DropdownMenuItem(
+                                    text = { Text("Change match") },
+                                    leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
+                                    onClick = {
+                                        more = false
+                                        showMatch = true
+                                    },
                                 )
-                                Spacer(Modifier.width(12.dp))
-                            }
-                            Column {
-                                Text(art.entryName ?: art.label, style = MaterialTheme.typography.titleSmall)
-                                Text(
-                                    listOfNotNull(art.label, art.year?.toString()).joinToString("  ·  "),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                    }
-                    (season?.overview ?: title.overview)?.let { overview ->
-                        // Three lines, then a tap for the rest: a synopsis with its
-                        // source notes ran to a screen and a half on a phone.
-                        Text(
-                            overview.trim(),
-                            maxLines = if (overviewOpen) Int.MAX_VALUE else 3,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier
-                                .padding(top = 12.dp)
-                                .clickable { overviewOpen = !overviewOpen },
-                        )
-                    }
-                    // In the browser: the app itself never requests it.
-                    title.trailerUrl?.let { url ->
-                        QuietButton(
-                            onClick = {
-                                runCatching {
-                                    context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
-                                }.onFailure(onPreferenceError)
-                            },
-                            modifier = Modifier.padding(top = 4.dp),
-                        ) {
-                            Icon(Icons.Default.Movie, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text("Trailer")
-                        }
-                    }
-                    // Genres as chips, then the provider's tags quieter after
-                    // them: a tag is its community describing it, not what it
-                    // is filed as.
-                    if (title.genres.isNotEmpty()) {
-                        FlowRow(
-                            Modifier.padding(top = 12.dp),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            title.genres.forEach { genre -> GenreChip(genre) { onBrowse(BrowseFacet.Genre(genre)) } }
-                        }
-                    }
-                    // Who made it, as chips that open everything else by them:
-                    // the desktop's credits row.
-                    val studios = title.studios.take(2)
-                    val director = title.directors.take(1)
-                    if (studios.isNotEmpty() || director.isNotEmpty()) {
-                        FlowRow(
-                            Modifier.padding(top = 8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                            itemVerticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            listOf(
-                                Triple("Studio", studios) { name: String -> BrowseFacet.Studio(name) },
-                                Triple("Director", director) { name: String -> BrowseFacet.Person(name) },
-                            ).filter { it.second.isNotEmpty() }.forEach { (label, names, facet) ->
-                                Text(
-                                    label,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                names.forEach { name -> GenreChip(name) { onBrowse(facet(name)) } }
+                                // In the browser: the app itself never requests it.
+                                title.trailerUrl?.let { url ->
+                                    DropdownMenuItem(
+                                        text = { Text("Trailer") },
+                                        leadingIcon = { Icon(Icons.Default.Movie, contentDescription = null) },
+                                        onClick = {
+                                            more = false
+                                            runCatching {
+                                                context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
+                                            }.onFailure(onPreferenceError)
+                                        },
+                                    )
+                                }
+                                // The provider's own page for this title: where a
+                                // viewer goes to check the match is what they have.
+                                title.externalUrl?.let { url ->
+                                    DropdownMenuItem(
+                                        text = { Text("Open on ${title.metadataProvider?.displayName() ?: "the provider"}") },
+                                        leadingIcon = { Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null) },
+                                        onClick = {
+                                            more = false
+                                            runCatching {
+                                                context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
+                                            }.onFailure(onPreferenceError)
+                                        },
+                                    )
+                                }
                             }
                         }
                     }
-                    if (title.tags.isNotEmpty()) {
-                        Text(
-                            title.tags.take(4).joinToString("  ·  "),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(top = 8.dp),
-                        )
-                    }
-                    // Said plainly, because it changes what a re-match will do: a
-                    // hand-picked match is not overwritten by an automatic pass.
-                    if (title.manualMatch) {
-                        Text(
-                            "Matched by hand",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(top = 8.dp),
-                        )
-                    }
-                }
-            }
-            if (franchise.size > 1) {
-                item(key = "franchise") {
-                    Column(Modifier.padding(top = 12.dp)) {
-                        Text(
-                            "In this franchise",
-                            style = MaterialTheme.typography.titleMedium,
-                            modifier = Modifier.padding(horizontal = side + 16.dp),
-                        )
-                        LazyRow(
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            contentPadding = PaddingValues(start = side + 16.dp, end = side + 16.dp, top = 10.dp),
-                        ) {
-                            items(franchise, key = { it.key }) { member ->
-                                FranchiseTile(member, here = member.key == title.key) { onOpenTitle(member) }
-                            }
-                        }
-                    }
-                }
-            }
-            item(key = "seasons") {
-                Row(
-                    Modifier.fillMaxWidth().padding(start = side + 16.dp, end = side + 4.dp, top = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (title.seasons.size > SEASON_CHIPS) {
-                        // A long-running show's row of chips is a scroll of
-                        // its own; past a handful it is a list to pick from.
-                        SeasonList(title.seasons, seasonIndex, { seasonIndex = it }, Modifier.weight(1f))
-                    } else {
-                        LazyRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            // By position: two seasons can share a label, and a
-                            // repeated key is a crash in a lazy list.
-                            itemsIndexed(title.seasons, key = { index, _ -> index }) { index, entry ->
-                                FilterChip(
-                                    selected = index == seasonIndex,
-                                    onClick = { seasonIndex = index },
-                                    label = { Text(entry.label) },
-                                )
-                            }
-                        }
-                    }
-                    season?.let {
-                        // For someone joining the show partway, who would
-                        // otherwise tick every earlier episode one by one.
-                        val seen = it.episodes.all(EpisodeRecord::watched)
-                        IconButton(onClick = { onMarkEpisodes(it.episodes, !seen, "${title.displayName} ${it.label}") }) {
-                            Icon(
-                                if (seen) Icons.Default.RemoveDone else Icons.Default.DoneAll,
-                                contentDescription = "Mark ${it.label} ${if (seen) "unwatched" else "watched"}",
+                    // Two lines of what it is about, for someone who has not
+                    // started it; the whole of it is under About.
+                    if (tabbed && title.watchedCount == 0uL && tab == TitleTab.Episodes) {
+                        title.overview?.let { overview ->
+                            Text(
+                                overview.trim(),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier
+                                    .padding(top = 8.dp)
+                                    .clickable { tab = TitleTab.About },
                             )
                         }
-                        IconButton(onClick = { download(it.episodes, "${title.displayName} ${it.label}") }) {
-                            Icon(Icons.Default.Download, contentDescription = "Download ${it.label}")
+                    }
+                }
+            }
+            if (tabbed || showing == TitleTab.Episodes) {
+                item(key = "tabs") { tabsAndSeasons() }
+            }
+            when (showing) {
+                TitleTab.Episodes -> season?.let { shown ->
+                    itemsIndexed(shown.episodes, key = { _, it -> it.linkId }) { position, episode ->
+                        Box(Modifier.padding(horizontal = side)) {
+                            EpisodeRow(
+                                episode = episode,
+                                numbering = episode.numbering(shown.number, position),
+                                position = position,
+                                download = downloadsByEpisode[episode.shareId to episode.linkId],
+                                playerReady = playerReady,
+                                onPlay = { onPlay(playlist, playlist.indexOfFirst { it.linkId == episode.linkId }) },
+                                onDownload = { DownloadCoordinator.enqueue(context, episode) },
+                                onPause = { DownloadCoordinator.pause(context, it) },
+                                onResume = { DownloadCoordinator.resume(context, it) },
+                                onSetWatched = { onSetWatched(episode, it) },
+                                onWatchedUpTo = {
+                                    val upTo = playlist.indexOfFirst { it.linkId == episode.linkId }
+                                    onMarkEpisodes(
+                                        playlist.take(upTo + 1),
+                                        true,
+                                        "${title.displayName} up to ${episode.label}",
+                                    )
+                                },
+                            )
                         }
                     }
                 }
-            }
-            season?.let { shown ->
-                itemsIndexed(shown.episodes, key = { _, it -> it.linkId }) { position, episode ->
-                    Box(Modifier.padding(horizontal = side)) {
-                        EpisodeRow(
-                            episode = episode,
-                            numbering = episode.numbering(shown.number, position),
-                            position = position,
-                            download = downloadsByEpisode[episode.shareId to episode.linkId],
-                            playerReady = playerReady,
-                            onPlay = { onPlay(playlist, playlist.indexOfFirst { it.linkId == episode.linkId }) },
-                            onDownload = { DownloadCoordinator.enqueue(context, episode) },
-                            onPause = { DownloadCoordinator.pause(context, it) },
-                            onResume = { DownloadCoordinator.resume(context, it) },
-                            onSetWatched = { onSetWatched(episode, it) },
-                            onWatchedUpTo = {
-                                val upTo = playlist.indexOfFirst { it.linkId == episode.linkId }
-                                onMarkEpisodes(
-                                    playlist.take(upTo + 1),
-                                    true,
-                                    "${title.displayName} up to ${episode.label}",
-                                )
-                            },
-                        )
-                    }
-                }
-            }
-            if (title.cast.isNotEmpty()) {
-                item(key = "cast") {
-                    Column(Modifier.padding(top = 16.dp)) {
-                        Text(
-                            "Cast",
-                            style = MaterialTheme.typography.titleMedium,
+                TitleTab.About -> {
+                    item(key = "about") {
+                        About(
+                            title = title,
+                            season = season,
+                            overviewOpen = overviewOpen,
+                            onToggleOverview = { overviewOpen = !overviewOpen },
+                            onBrowse = onBrowse,
                             modifier = Modifier.padding(horizontal = side + 16.dp),
                         )
-                        LazyRow(
-                            horizontalArrangement = Arrangement.spacedBy(16.dp),
-                            contentPadding = PaddingValues(start = side + 16.dp, end = side + 16.dp, top = 10.dp),
-                        ) {
-                            // Unkeyed: two characters can share a name.
-                            items(title.cast) { member ->
-                                CastTile(member) { actor -> onBrowse(BrowseFacet.Person(actor)) }
+                    }
+                    if (title.cast.isNotEmpty()) {
+                        item(key = "cast") {
+                            Column(Modifier.padding(top = 16.dp)) {
+                                Text(
+                                    "Cast",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    modifier = Modifier.padding(horizontal = side + 16.dp),
+                                )
+                                LazyRow(
+                                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                                    contentPadding = PaddingValues(start = side + 16.dp, end = side + 16.dp, top = 10.dp),
+                                ) {
+                                    // Unkeyed: two characters can share a name.
+                                    items(title.cast) { member ->
+                                        CastTile(member) { actor -> onBrowse(BrowseFacet.Person(actor)) }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (franchise.size > 1) {
+                        item(key = "franchise") {
+                            Column(Modifier.padding(top = 12.dp)) {
+                                Text(
+                                    "In this franchise",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    modifier = Modifier.padding(horizontal = side + 16.dp),
+                                )
+                                LazyRow(
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    contentPadding = PaddingValues(start = side + 16.dp, end = side + 16.dp, top = 10.dp),
+                                ) {
+                                    items(franchise, key = { it.key }) { member ->
+                                        FranchiseTile(member, here = member.key == title.key) { onOpenTitle(member) }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    // A film has its one file here, under what it is about,
+                    // where its download can be followed.
+                    if (!tabbed) {
+                        season?.let { shown ->
+                            itemsIndexed(shown.episodes, key = { _, it -> it.linkId }) { position, episode ->
+                                Box(Modifier.padding(horizontal = side)) {
+                                    EpisodeRow(
+                                        episode = episode,
+                                        numbering = episode.numbering(shown.number, position),
+                                        position = position,
+                                        download = downloadsByEpisode[episode.shareId to episode.linkId],
+                                        playerReady = playerReady,
+                                        onPlay = { onPlay(playlist, playlist.indexOfFirst { it.linkId == episode.linkId }) },
+                                        onDownload = { DownloadCoordinator.enqueue(context, episode) },
+                                        onPause = { DownloadCoordinator.pause(context, it) },
+                                        onResume = { DownloadCoordinator.resume(context, it) },
+                                        onSetWatched = { onSetWatched(episode, it) },
+                                    )
+                                }
                             }
                         }
                     }
@@ -583,6 +543,25 @@ internal fun TitleScreen(
                 }
             }
         }
+        // The tabs and the season picker stay under the bar once the list has
+        // scrolled them up to it: a forty-episode season is a long way back up
+        // to change season. Drawn over the list rather than as a sticky item,
+        // so pinning them moves nothing.
+        val barBottom = with(LocalDensity.current) {
+            WindowInsets.statusBars.getTop(this) + TITLE_BAR.roundToPx()
+        }
+        val pinned by remember(list) {
+            derivedStateOf {
+                val tabs = list.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "tabs" }
+                when {
+                    tabs != null -> tabs.offset < barBottom
+                    else -> list.layoutInfo.visibleItemsInfo.firstOrNull()?.let { it.index > TABS_INDEX } == true
+                }
+            }
+        }
+        if (pinned && (tabbed || showing == TitleTab.Episodes)) {
+            Box(Modifier.padding(top = with(LocalDensity.current) { barBottom.toDp() })) { tabsAndSeasons() }
+        }
         TitleBar(title.displayName, list, with(LocalDensity.current) { backdropHeight.toPx() }, onBack)
     }
     if (showMatch) {
@@ -592,6 +571,213 @@ internal fun TitleScreen(
             onChanged = { showMatch = false; onMetadataChanged() },
             onError = onPreferenceError,
         )
+    }
+}
+
+/** The two halves of a title page with episodes to pick. */
+internal enum class TitleTab(val label: String) { Episodes("Episodes"), About("About") }
+
+/** Where the tabs sit among the list's items: after the backdrop and the heading. */
+private const val TABS_INDEX = 2
+
+@Composable
+private fun TitleTabs(tab: TitleTab, onPick: (TitleTab) -> Unit, modifier: Modifier = Modifier) {
+    PrimaryTabRow(
+        selectedTabIndex = tab.ordinal,
+        modifier = modifier,
+        containerColor = Color.Transparent,
+    ) {
+        TitleTab.entries.forEach { entry ->
+            Tab(
+                selected = entry == tab,
+                onClick = { onPick(entry) },
+                text = { Text(entry.label) },
+                selectedContentColor = MaterialTheme.colorScheme.primary,
+                unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/**
+ * The words on the Play button: which episode, and for one started, how much
+ * of it is left — "Resume S02E04 · 18 min left".
+ */
+internal fun playLabel(playerReady: Boolean, upNext: EpisodeRecord?, started: Boolean, files: Int): String = when {
+    !playerReady -> "Player loading…"
+    upNext == null -> "Play"
+    upNext.resumeAt != null -> listOfNotNull("Resume ${upNext.label}", upNext.timeLeft()).joinToString(" · ")
+    // Watched through, it starts the show again: nothing to continue.
+    started && !upNext.watched -> "Continue with ${upNext.label}"
+    files == 1 -> "Play"
+    else -> "Play ${upNext.label}"
+}
+
+/** The season chips or list, and what can be done to the whole season. */
+@Composable
+private fun SeasonBar(
+    title: TitleRecord,
+    seasonIndex: Int,
+    onPick: (Int) -> Unit,
+    onMarkEpisodes: (List<EpisodeRecord>, Boolean, String) -> Unit,
+    onDownload: (List<EpisodeRecord>, String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val season = title.seasons.getOrNull(seasonIndex)
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        if (title.seasons.size > SEASON_CHIPS) {
+            // A long-running show's row of chips is a scroll of its own; past a
+            // handful it is a list to pick from.
+            SeasonList(title.seasons, seasonIndex, onPick, Modifier.weight(1f))
+        } else {
+            LazyRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                // By position: two seasons can share a label, and a repeated
+                // key is a crash in a lazy list.
+                itemsIndexed(title.seasons, key = { index, _ -> index }) { index, entry ->
+                    FilterChip(
+                        selected = index == seasonIndex,
+                        onClick = { onPick(index) },
+                        label = { Text(entry.label) },
+                    )
+                }
+            }
+        }
+        season?.let {
+            // For someone joining the show partway, who would otherwise tick
+            // every earlier episode one by one.
+            val seen = it.episodes.all(EpisodeRecord::watched)
+            IconButton(onClick = { onMarkEpisodes(it.episodes, !seen, "${title.displayName} ${it.label}") }) {
+                Icon(
+                    if (seen) Icons.Default.RemoveDone else Icons.Default.DoneAll,
+                    contentDescription = "Mark ${it.label} ${if (seen) "unwatched" else "watched"}",
+                )
+            }
+            IconButton(onClick = { onDownload(it.episodes, "${title.displayName} ${it.label}") }) {
+                Icon(Icons.Default.Download, contentDescription = "Download ${it.label}")
+            }
+        }
+    }
+}
+
+/**
+ * What the title is, for someone deciding whether to watch it: its other
+ * names, the picked season's entry, the synopsis, what it is filed under and
+ * who made it.
+ */
+@Composable
+private fun About(
+    title: TitleRecord,
+    season: SeasonRecord?,
+    overviewOpen: Boolean,
+    onToggleOverview: () -> Unit,
+    onBrowse: (BrowseFacet) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier) {
+        // The other names it goes by: the share's when the shown one is the
+        // provider's, and the original-language one.
+        listOfNotNull(
+            title.name.takeIf { it != title.displayName },
+            title.originalName?.takeIf { it != title.displayName && it != title.canonicalName },
+        ).joinToString("  ·  ").takeIf(String::isNotEmpty)?.let {
+            Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        // What the files are rather than what the title is.
+        if (title.quality.isNotEmpty()) {
+            Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                title.quality.forEach { SpecBadge(it) }
+            }
+        }
+        // The picked season, where the provider files it as an entry of its
+        // own: its cover and name, and its synopsis in place of season one's.
+        season?.takeIf { it.posterUrl != null || it.entryName != null }?.let { art ->
+            Row(Modifier.padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                art.posterUrl?.let { url ->
+                    RemoteArtwork(
+                        url,
+                        art.entryName ?: art.label,
+                        Modifier.width(56.dp).aspectRatio(2f / 3f).clip(MaterialTheme.shapes.small),
+                        labelled = false,
+                        // A 2:3 cover's height.
+                        maxEdge = 84.dp,
+                    )
+                    Spacer(Modifier.width(12.dp))
+                }
+                Column {
+                    Text(art.entryName ?: art.label, style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        listOfNotNull(art.label, art.year?.toString()).joinToString("  ·  "),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+        (season?.overview ?: title.overview)?.let { overview ->
+            // Six lines, then a tap for the rest: a synopsis with its source
+            // notes ran to a screen and a half on a phone.
+            Text(
+                overview.trim(),
+                maxLines = if (overviewOpen) Int.MAX_VALUE else 6,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .padding(top = 12.dp)
+                    .clickable(onClick = onToggleOverview),
+            )
+        }
+        // Genres as chips, then the provider's tags quieter after them: a tag
+        // is its community describing it, not what it is filed as.
+        if (title.genres.isNotEmpty()) {
+            FlowRow(
+                Modifier.padding(top = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                title.genres.forEach { genre -> GenreChip(genre) { onBrowse(BrowseFacet.Genre(genre)) } }
+            }
+        }
+        // Who made it, as chips that open everything else by them: the
+        // desktop's credits row.
+        val studios = title.studios.take(2)
+        val director = title.directors.take(1)
+        if (studios.isNotEmpty() || director.isNotEmpty()) {
+            FlowRow(
+                Modifier.padding(top = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
+                listOf(
+                    Triple("Studio", studios) { name: String -> BrowseFacet.Studio(name) },
+                    Triple("Director", director) { name: String -> BrowseFacet.Person(name) },
+                ).filter { it.second.isNotEmpty() }.forEach { (label, names, facet) ->
+                    Text(
+                        label,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    names.forEach { name -> GenreChip(name) { onBrowse(facet(name)) } }
+                }
+            }
+        }
+        if (title.tags.isNotEmpty()) {
+            Text(
+                title.tags.take(4).joinToString("  ·  "),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 8.dp),
+            )
+        }
+        // Said plainly, because it changes what a re-match will do: a
+        // hand-picked match is not overwritten by an automatic pass.
+        if (title.manualMatch) {
+            Text(
+                "Matched by hand",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 8.dp),
+            )
+        }
     }
 }
 
@@ -876,6 +1062,9 @@ private fun EpisodeRow(
     // A long press, for someone joining a show partway: everything before
     // this one ticked at once rather than one by one.
     var menu by remember { mutableStateOf(false) }
+    // The air date, the file's size and the synopsis, on request: a season
+    // of rows that each carry them is scanned past rather than read.
+    var open by rememberSaveable(episode.linkId) { mutableStateOf(false) }
     val running = download?.status == RetainedDownload.STATUS_RUNNING ||
         download?.status == RetainedDownload.STATUS_QUEUED
     val heading = episode.heading(position)
@@ -893,12 +1082,36 @@ private fun EpisodeRow(
             .padding(horizontal = 16.dp, vertical = 6.dp),
     ) {
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            // Watched is a judgement the viewer is allowed to overrule: a
+            // half-watched episode they are done with, or one the 90 % rule
+            // marked seen because they sat through the credits.
+            DropdownMenuItem(
+                text = { Text(if (episode.watched) "Mark unwatched" else "Mark watched") },
+                leadingIcon = {
+                    Icon(
+                        if (episode.watched) Icons.Outlined.CheckCircle else Icons.Default.CheckCircle,
+                        contentDescription = null,
+                    )
+                },
+                onClick = {
+                    menu = false
+                    onSetWatched(!episode.watched)
+                },
+            )
             DropdownMenuItem(
                 text = { Text("Mark watched up to here") },
                 leadingIcon = { Icon(Icons.Default.DoneAll, contentDescription = null) },
                 onClick = {
                     menu = false
                     onWatchedUpTo()
+                },
+            )
+            DropdownMenuItem(
+                text = { Text(if (open) "Hide details" else "Show details") },
+                leadingIcon = { Icon(Icons.Default.Info, contentDescription = null) },
+                onClick = {
+                    menu = false
+                    open = !open
                 },
             )
         }
@@ -959,31 +1172,16 @@ private fun EpisodeRow(
                 )
                 Text(
                     listOfNotNull(
-                        numbering,
                         // How long it runs says more than how big it is; the
                         // size is what there is when no provider said.
                         episode.runtime?.let(::formatRuntime) ?: episode.size?.let(::formatBytes),
-                        episode.airDate,
+                        episode.timeLeft()?.takeIf { !episode.watched },
                     ).joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(top = 2.dp),
-                )
-            }
-            // Watched is a judgement the viewer is allowed to overrule: a
-            // half-watched episode they are done with, or one the 90 % rule
-            // marked seen because they sat through the credits.
-            IconButton(onClick = { onSetWatched(!episode.watched) }) {
-                Icon(
-                    if (episode.watched) Icons.Default.CheckCircle else Icons.Outlined.CheckCircle,
-                    contentDescription = if (episode.watched) "Mark unwatched" else "Mark watched",
-                    tint = if (episode.watched) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.outline
-                    },
                 )
             }
             // One slot, always the same width, whatever state the download
@@ -1007,16 +1205,31 @@ private fun EpisodeRow(
                     }
                 }
             }
+            // Marking and details: the same menu a long press opens, for
+            // whoever does not know the gesture.
+            IconButton(onClick = { menu = true }) {
+                Icon(Icons.Default.MoreVert, contentDescription = "More for ${episode.label}")
+            }
         }
-        episode.providerOverview?.let {
+        if (open) {
             Text(
-                it,
+                listOfNotNull(
+                    numbering,
+                    episode.airDate,
+                    episode.size?.takeIf { episode.runtime != null }?.let(::formatBytes),
+                ).joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(top = 6.dp),
             )
+            episode.providerOverview?.let {
+                Text(
+                    it,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
         }
         download?.takeIf { it.total > 0L && !episode.offline }?.let { active ->
             AccentProgress(
