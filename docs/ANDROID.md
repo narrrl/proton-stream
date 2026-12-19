@@ -48,7 +48,11 @@ account and player under a UI built on `androidx.tv:tv-material`.
   the page hands it, or it would stay up over them.
 - History, Downloads, Shares and Settings are the phone's pages inside the
   overscan margins (48dp × 27dp). They work with a D-pad and are visited
-  rarely enough not to need their own yet.
+  rarely enough not to need their own yet. Every target on History and
+  Downloads wears the cards' accent outline (`focusHighlight`) when it has
+  the focus: OK on a history row's still or a saved episode plays it, and
+  opening the title, removing or deleting are buttons along the row, never
+  only a long press.
 - A focused poster (`PosterCard`) shows its name in full, running across
   when it is wider than the card, and under it the year and how many episodes,
   which tell apart titles of nearly the same name. The line under every other
