@@ -72,8 +72,10 @@ final class AppModel {
     var account = AccountUiState()
 
     @ObservationIgnored private var searchTask: Task<Void, Never>?
-    /// Which build of the library `titles` are; see `libraryRevision()`.
-    @ObservationIgnored private var revision: UInt64?
+    /// Which build of the library `titles` are; see `libraryRevision()`. What
+    /// work derived from the library is keyed by: it moves when a rematch
+    /// changes titles without changing how many there are.
+    private(set) var revision: UInt64?
     /// The library read begun last, which alone may publish: a slow search
     /// for "a" finishing after the one for "ab" must not show its results.
     @ObservationIgnored private var libraryReads = 0

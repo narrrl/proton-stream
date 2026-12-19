@@ -46,6 +46,10 @@ struct RemoteArtwork: View {
     /// Told the picture's colour once it has arrived — see `pictureMood`.
     var onMood: ((UInt32) -> Void)?
     @State private var load: ArtworkLoad
+    /// Which request `load` answers. SwiftUI keeps this view's state when the
+    /// same tile is handed another picture — a match corrected, metadata
+    /// arriving after a crawl — and without this the old picture stayed.
+    @State private var shownFor: Request?
 
     init(
         _ url: String?,
@@ -61,7 +65,9 @@ struct RemoteArtwork: View {
         self.onMood = onMood
         // A poster already decoded draws in the first frame, so scrolling back
         // over the grid does not flash a skeleton per tile.
-        _load = State(initialValue: ArtworkLoader.shared.cached(url: url, fallback: fallback).map(ArtworkLoad.loaded) ?? .pending)
+        let cached = ArtworkLoader.shared.cached(url: url, fallback: fallback)
+        _load = State(initialValue: cached.map(ArtworkLoad.loaded) ?? .pending)
+        _shownFor = State(initialValue: cached == nil ? nil : Request(url: url, fallback: fallback))
     }
 
     var body: some View {
@@ -80,11 +86,25 @@ struct RemoteArtwork: View {
             .accessibilityElement()
             .accessibilityLabel(description)
             .task(id: Request(url: url, fallback: fallback)) {
-                if case let .loaded(image) = load, ArtworkLoader.shared.cached(url: url, fallback: fallback) != nil {
-                    report(image)
+                let request = Request(url: url, fallback: fallback)
+                let loader = ArtworkLoader.shared
+                // The provider's picture, decoded already: nothing to fetch.
+                // With no provider picture asked for, the same of the fallback.
+                if let ready = url == nil ? loader.cached(url: nil, fallback: fallback) : loader.cachedRemote(url) {
+                    load = .loaded(ready)
+                    shownFor = request
+                    report(ready)
                     return
                 }
-                let loaded = await ArtworkLoader.shared.artwork(url: url, fallback: fallback)
+                // Another request's picture is on screen: put this one's
+                // fallback, if decoded, or the skeleton in its place while the
+                // provider's is fetched — a cached Proton thumbnail must not
+                // stand in for a poster that has just become available.
+                if shownFor != request {
+                    load = loader.cached(url: nil, fallback: fallback).map(ArtworkLoad.loaded) ?? .pending
+                    shownFor = request
+                }
+                let loaded = await loader.artwork(url: url, fallback: fallback)
                 if Task.isCancelled { return }
                 withAnimation(Motion.arrive) { load = loaded.map(ArtworkLoad.loaded) ?? .missing }
                 if let loaded { report(loaded) }
@@ -215,7 +235,11 @@ struct RemoteLogo<Fallback: View>: View {
             }
         }
         .task(id: url) {
-            if logo != nil { return }
+            // A logo kept from another URL, or from before the title lost its
+            // logo, is not this one's: start from what the cache has for this.
+            let cached = ArtworkLoader.shared.cachedLogo(url)
+            if logo !== cached { logo = cached }
+            if cached != nil || url == nil { return }
             let loaded = await ArtworkLoader.shared.logo(url)
             if Task.isCancelled { return }
             withAnimation(Motion.arrive) { logo = loaded }
@@ -409,6 +433,12 @@ final class ArtworkLoader: @unchecked Sendable {
     /// 2x, at a little over half the memory. A poster standing in for a
     /// backdrop is blurred, so it loses nothing there either.
     private static let maxPortraitEdge = 768
+
+    /// The provider's picture alone, if decoded: not the fallback's.
+    func cachedRemote(_ url: String?) -> UIImage? {
+        guard let url else { return nil }
+        return decoded.object(forKey: url as NSString)
+    }
 
     func cached(url: String?, fallback: ThumbnailSource?) -> UIImage? {
         if let url, let image = decoded.object(forKey: url as NSString) { return image }

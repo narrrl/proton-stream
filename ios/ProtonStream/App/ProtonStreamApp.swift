@@ -255,7 +255,7 @@ struct RootView: View {
                 )
             }
         }
-        .task(id: [browsing.map { "\($0)" } ?? "", "\(model.titles.count)"]) {
+        .task(id: [browsing.map { "\($0)" } ?? "", "\(model.revision ?? 0)"]) {
             if let browsing {
                 browsed = await model.browse(browsing)
             } else {
@@ -305,7 +305,7 @@ struct RootView: View {
             }
         )
         .id(selected.key)
-        .task(id: [selected.key, "\(model.titles.count)"]) {
+        .task(id: [selected.key, "\(model.revision ?? 0)"]) {
             similar = await model.moreLike(selected.key)
         }
     }
