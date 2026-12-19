@@ -70,8 +70,21 @@ pub fn show(ui: &mut egui::Ui, art: &mut Art<'_>, shelves: Shelves<'_>, actions:
         .id_salt("library page")
         .auto_shrink([false, false])
         .show(ui, |ui| {
+            // Measured under the banner on the last frame: what has to fit
+            // below it for the page to open on a whole Continue watching row.
+            let below_id = egui::Id::new("library below hero");
+            let below = ui.data(|data| data.get_temp::<f32>(below_id));
+            let resumable = pick(&view.resumable);
             if !featured.is_empty() {
-                hero(ui, art, &featured, &view.listed, actions);
+                let height = hero_height(
+                    ui.ctx().content_rect().height(),
+                    ui.clip_rect().height(),
+                    (!resumable.is_empty()).then(|| below.unwrap_or(DEFAULT_BELOW)),
+                );
+                hero(ui, art, &featured, &view.listed, height, actions);
+            }
+            let top = ui.next_widget_position().y;
+            if !featured.is_empty() {
                 ui.add_space(theme::space::L);
             }
             if !searching && offer_metadata {
@@ -79,10 +92,18 @@ pub fn show(ui: &mut egui::Ui, art: &mut Art<'_>, shelves: Shelves<'_>, actions:
                 ui.add_space(theme::space::XL);
             }
             if !searching {
-                let resumable = pick(&view.resumable);
                 if !resumable.is_empty() {
                     ui::section(ui, "Continue watching");
                     continue_row(ui, art, &resumable, view, actions);
+                    let measured = ui.next_widget_position().y - top;
+                    if below.is_none_or(|below| (below - measured).abs() > 1.0) {
+                        ui.data_mut(|data| data.insert_temp(below_id, measured));
+                        // Drawn again at once rather than a frame with the
+                        // banner at the wrong height.
+                        if !featured.is_empty() {
+                            ui.ctx().request_discard("the banner's height");
+                        }
+                    }
                     ui.add_space(theme::space::XL);
                 }
                 // Only over the whole library: under a filter, a shelf of
@@ -338,6 +359,29 @@ fn featured_from<'a>(
     picked
 }
 
+/// The tallest the banner grows, on a large display.
+const HERO_MAX: f32 = 620.0;
+/// The shortest: a strip with the name, the episode and Resume, and no
+/// synopsis.
+const HERO_STRIP: f32 = 240.0;
+/// Below this the banner leaves its synopsis out and shrinks its name.
+const HERO_COMPACT: f32 = 380.0;
+/// What is taken to sit under the banner before it has been measured: the
+/// metadata offer's absence, a heading, and one row of landscape cards.
+const DEFAULT_BELOW: f32 = 260.0;
+
+/// How tall the banner is in a viewport `viewport` high. With a Continue
+/// watching row, `below` is how much the page needs under the banner to show
+/// all of that row, captions included: the banner takes what is left, between
+/// a strip and its full height. A decision waiting in that row is the reason
+/// most visits open the page. Without one, it is a share of the `window`.
+fn hero_height(window: f32, viewport: f32, below: Option<f32>) -> f32 {
+    match below {
+        Some(below) => (viewport - below).clamp(HERO_STRIP, HERO_MAX),
+        None => (window * 0.56).clamp(320.0, HERO_MAX),
+    }
+}
+
 /// Which of the featured titles the banner is on, and since when. Kept in
 /// egui's memory: it is the banner's own business, and gone with the window.
 #[derive(Clone, Copy)]
@@ -360,9 +404,9 @@ fn hero(
     art: &mut Art<'_>,
     titles: &[&Title],
     listed: &HashSet<String>,
+    height: f32,
     actions: &mut Vec<Action>,
 ) {
-    let height = (ui.ctx().content_rect().height() * 0.56).clamp(320.0, 620.0);
     let (column, _) = ui.allocate_exact_size(
         egui::vec2(ui.available_width(), height),
         egui::Sense::hover(),
@@ -476,7 +520,15 @@ fn hero(
             .layout(egui::Layout::bottom_up(egui::Align::Min)),
         |ui| {
             ui.multiply_opacity(arriving);
-            hero_text(ui, art, title, listed.contains(&title.key), actions);
+            let compact = height < HERO_COMPACT;
+            hero_text(
+                ui,
+                art,
+                title,
+                listed.contains(&title.key),
+                compact,
+                actions,
+            );
         },
     );
 
@@ -579,6 +631,8 @@ fn hero_text(
     art: &mut Art<'_>,
     title: &Title,
     on_list: bool,
+    // A short banner: no synopsis, and a smaller name.
+    compact: bool,
     actions: &mut Vec<Action>,
 ) {
     let found = art
@@ -619,7 +673,11 @@ fn hero_text(
         ui::list_button(ui, &title.key, on_list, actions);
     });
     ui.add_space(theme::space::L);
-    if let Some(overview) = found.as_ref().and_then(|found| found.overview.as_deref()) {
+    if let Some(overview) = found
+        .as_ref()
+        .and_then(|found| found.overview.as_deref())
+        .filter(|_| !compact)
+    {
         let mut job = egui::text::LayoutJob::simple(
             overview.to_owned(),
             theme::Role::Body.font(),
@@ -639,7 +697,8 @@ fn hero_text(
     }
     ui.label(ui::facts(&facts.join("  ·  ")));
     ui.add_space(theme::space::XXS);
-    if ui::logo_heading(ui, art, title, 120.0).is_none() {
+    let logo = if compact { 64.0 } else { 120.0 };
+    if ui::logo_heading(ui, art, title, logo).is_none() {
         // Two lines before it gives up: a long romanised name cut to one at
         // this size kept barely more than its first word.
         let mut job = egui::text::LayoutJob::simple(
@@ -648,7 +707,7 @@ fn hero_text(
             theme::text(),
             ui.available_width().min(640.0),
         );
-        job.wrap.max_rows = 2;
+        job.wrap.max_rows = if compact { 1 } else { 2 };
         job.wrap.overflow_character = Some('…');
         ui.label(job);
     }
@@ -1212,6 +1271,25 @@ pub fn plural(count: usize, noun: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_banner_leaves_room_for_a_whole_continue_watching_row() {
+        // 700 high, 260 of it the row: the banner takes the 440 left.
+        assert_eq!(hero_height(760.0, 700.0, Some(260.0)), 440.0);
+        // A tall window still stops at the banner's full height.
+        assert_eq!(hero_height(1440.0, 1380.0, Some(260.0)), HERO_MAX);
+    }
+
+    #[test]
+    fn a_short_window_keeps_the_banner_as_a_strip() {
+        assert_eq!(hero_height(500.0, 440.0, Some(260.0)), HERO_STRIP);
+    }
+
+    #[test]
+    fn without_anything_to_resume_the_banner_is_a_share_of_the_window() {
+        assert_eq!(hero_height(1000.0, 940.0, None), 560.0);
+        assert_eq!(hero_height(400.0, 340.0, None), 320.0);
+    }
 
     fn title(kind: TitleKind, year: Option<u32>) -> Title {
         Title {

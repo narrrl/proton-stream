@@ -22,6 +22,9 @@ show it once.
   picture, a different set each day, moving on every eight seconds. It holds still while the
   pointer is over it; on a phone, swipe it or tap a dot under it to move on yourself. Its shading
   takes on the colours of the picture behind it, and so does the top of a title's page.
+  On a computer, when you have something to resume, the banner is only as tall as leaves room for
+  a whole **Continue watching** row under it. In a short window it becomes a strip with the
+  name, **Resume** and how far you are, without the synopsis.
 - **Continue watching** has the episode you stopped in for each show, or the next one when you
   finished an episode. To take a show off this row, right-click it and choose **Remove from
   Continue watching**.
