@@ -84,15 +84,34 @@ cargo run -p pstr-cli -- fixture --titles 1000 --into /tmp/fixture/catalog.db
 
 It refuses to write into the configured catalog. To look at it:
 
-- **Desktop (Linux)**: point the app at directories of its own, so your
-  shares are not crawled into it and your library is left alone.
+- **Desktop (Linux)**: point the app at directories of its own, and at a
+  D-Bus session of its own. The directories keep your library and settings
+  out of it; the session bus keeps it away from the Secret Service, where
+  your account session lives. Without it, sync brings your real shares, and
+  your settings, into the test directories and crawls them.
 
   ```bash
   mkdir -p /tmp/fixture-home/data/proton-stream
   cp /tmp/fixture/catalog.db /tmp/fixture-home/data/proton-stream/
   XDG_DATA_HOME=/tmp/fixture-home/data XDG_CONFIG_HOME=/tmp/fixture-home/config \
-      XDG_CACHE_HOME=/tmp/fixture-home/cache cargo run -p pstr-app
+      XDG_CACHE_HOME=/tmp/fixture-home/cache dbus-run-session -- cargo run -p pstr-app
   ```
+
+  It says it cannot read the Proton session; that is the point. A debug build
+  opens a title's page by itself once the library loads when
+  `PSTR_DEBUG_TITLE` names its key (`starfall drift` for the long series), so
+  a page can be captured headless:
+
+  ```bash
+  xvfb-run -a -s "-screen 0 1440x900x24" dbus-run-session -- \
+      env XDG_DATA_HOME=… XDG_CONFIG_HOME=… XDG_CACHE_HOME=… \
+      PSTR_DEBUG_TITLE="starfall drift" target/debug/proton-stream
+  ```
+
+  The window opens at the size `window.json` in the config directory says
+  (`{"width": 1440, "height": 900, "maximized": false}`). The desktop app
+  leaves the synthetic share alone when it forgets shares that are no longer
+  configured.
 
 - **Android (debug build)**: this **replaces the debug install's catalog**,
   watch state included, so use an install with nothing in it worth keeping.
