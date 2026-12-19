@@ -50,14 +50,21 @@ proton.me first.
 The app cannot use security keys yet. Add an authenticator app as a second method in your
 Proton account settings, then sign in with its code.
 
-### The CAPTCHA window does not open on Linux
+### The CAPTCHA never finishes the sign-in
 
-The window needs WebKitGTK 4.1. The `.deb`, `.rpm` and Arch packages pull it in; with the
-tarball, install it yourself.
+Update to the latest version. Older versions on Windows dropped the answer after the puzzle
+was solved.
+
+### The CAPTCHA window does not open
+
+The app then offers the page in your browser: choose **Open in browser**, solve the puzzle, then
+**I solved it**. On Linux, the window itself needs WebKitGTK 4.1. The `.deb`, `.rpm` and Arch
+packages pull it in; with the tarball, install it yourself. On Windows it needs the WebView2
+runtime, which Windows 10 and 11 normally include.
 
 ### `pstr login` asks for a CAPTCHA
 
-The command line cannot show one. Sign in once in the app.
+It prints a link. Open it in your browser, solve the puzzle, then press Enter.
 
 ## Playback
 

@@ -16,7 +16,11 @@ The **Proton account** section is at the top of the **Shares** page.
 3. If your account has a separate mailbox password, enter it and choose **Unlock**.
 
 Proton sometimes asks to confirm you are human. The app then opens a small window with Proton's
-own CAPTCHA page. Solve it, and sign-in continues.
+own verification page. Solve it, and sign-in continues. If the page offers a code by email or
+SMS instead, that works too.
+
+If the window cannot open on your computer, the account section says so instead. Choose **Open
+in browser**, solve the puzzle there, then come back and choose **I solved it**.
 
 The app keeps a session, not your password. The session goes into the system keyring. **Sign
 out** ends it on Proton's side and deletes it here.
@@ -25,7 +29,6 @@ Not supported yet:
 
 - **Security keys** (FIDO2). An account whose only second factor is a security key cannot sign
   in. Add an authenticator app as a second method in your Proton settings.
-- **Email or SMS verification** instead of a CAPTCHA.
 
 ## Adding a folder of your Drive
 

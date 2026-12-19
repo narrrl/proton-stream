@@ -36,7 +36,6 @@ use pstr_core::mylist::MyList;
 use pstr_core::prefs::PlaybackPrefs;
 use pstr_core::profile::ProfileChanges;
 use pstr_core::proton_drive_rs::ThumbnailType;
-use pstr_core::proton_sdk::api::HumanVerificationCredential;
 use pstr_core::proton_sdk::ids::{LinkId, NodeUid, VolumeId};
 use pstr_core::shares::AccountFolder;
 use pstr_core::sync::{SyncReport, WatchSync};
@@ -386,6 +385,15 @@ impl Event {
     }
 }
 
+/// A sign-in held while the viewer solves Proton's CAPTCHA in their own
+/// browser, because the verification window could not open. The password is
+/// held only until the viewer continues or cancels.
+struct BrowserVerification {
+    username: String,
+    password: String,
+    challenge: Box<pstr_core::proton_sdk::api::HumanVerification>,
+}
+
 /// Where the Proton account stands.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum AccountStatus {
@@ -398,6 +406,9 @@ pub enum AccountStatus {
     SecondFactor,
     /// A sign-in is waiting for the mailbox password.
     MailboxPassword,
+    /// A sign-in is waiting for the CAPTCHA at this URL to be solved in the
+    /// viewer's browser, because the verification window could not open.
+    VerifyInBrowser(String),
 }
 
 /// The share clients and the block layer, once they exist.
@@ -489,6 +500,8 @@ pub struct Engine {
     account_settled: Arc<tokio::sync::watch::Sender<bool>>,
     /// A sign-in waiting for a code or the mailbox password.
     pending_sign_in: Arc<Mutex<Option<PendingSignIn>>>,
+    /// A sign-in waiting for a CAPTCHA solved in the viewer's browser.
+    pending_verification: Arc<Mutex<Option<BrowserVerification>>>,
     /// `None` when this installation's sync identity could not be written.
     watch_sync: Option<Arc<WatchSync>>,
     /// The self-hosted account, kept apart from the Proton one above.
@@ -646,6 +659,7 @@ impl Engine {
             account: Arc::new(Mutex::new(None)),
             account_settled: Arc::new(tokio::sync::watch::channel(false).0),
             pending_sign_in: Arc::new(Mutex::new(None)),
+            pending_verification: Arc::new(Mutex::new(None)),
             watch_sync,
             #[cfg(feature = "axion")]
             axion,
@@ -1046,18 +1060,27 @@ impl Engine {
                     Ok(step) => return engine.sign_in_step(step),
                     Err(pstr_core::Error::HumanVerification(challenge)) => {
                         let url = challenge.verification_url();
-                        let token = tokio::task::spawn_blocking(move || crate::verify::solve(&url))
-                            .await
-                            .ok()
-                            .flatten();
-                        let Some(token) = token else {
-                            return engine.emit(Event::SignInFailed(
-                                "Proton wants you to confirm you are human before it accepts \
-                                 this sign-in. Sign in again to solve the puzzle."
-                                    .to_owned(),
-                            ));
-                        };
-                        verification = Some(HumanVerificationCredential::captcha(token));
+                        let outcome =
+                            tokio::task::spawn_blocking(move || crate::verify::solve(&url))
+                                .await
+                                .unwrap_or(crate::verify::Outcome::Failed);
+                        match outcome {
+                            crate::verify::Outcome::Answer(answer) => verification = Some(answer),
+                            crate::verify::Outcome::Cancelled => {
+                                return engine.emit(Event::SignInFailed(
+                                    "Proton wants you to confirm you are human before it \
+                                     accepts this sign-in. Sign in again to solve the puzzle."
+                                        .to_owned(),
+                                ));
+                            }
+                            crate::verify::Outcome::Failed => {
+                                return engine.verify_in_browser(BrowserVerification {
+                                    username,
+                                    password,
+                                    challenge,
+                                });
+                            }
+                        }
                     }
                     Err(error) => return engine.emit(Event::SignInFailed(error.to_string())),
                 }
@@ -1102,8 +1125,53 @@ impl Engine {
         });
     }
 
+    /// Hold the sign-in and ask the viewer to solve the CAPTCHA in their
+    /// browser.
+    fn verify_in_browser(&self, pending: BrowserVerification) {
+        let url = pstr_core::account::browser_verification_url(&pending.challenge);
+        *self.pending_verification.lock() = Some(pending);
+        self.emit(Event::Account(AccountStatus::VerifyInBrowser(url)));
+    }
+
+    /// Go on with a sign-in once the viewer says they solved the CAPTCHA in
+    /// their browser.
+    pub fn continue_browser_verification(&self) {
+        let Some(pending) = self.pending_verification.lock().take() else {
+            return self.emit(Event::Account(AccountStatus::SignedOut));
+        };
+        let engine = self.clone();
+        self.runtime.spawn(async move {
+            let credential = pstr_core::account::browser_verified(&pending.challenge);
+            match engine
+                .accounts
+                .sign_in(&pending.username, &pending.password, Some(credential))
+                .await
+            {
+                Ok(step) => engine.sign_in_step(step),
+                // Not solved yet, or Proton set a new puzzle: stay on the page
+                // so the viewer can try again.
+                Err(pstr_core::Error::HumanVerification(challenge)) => {
+                    engine.verify_in_browser(BrowserVerification {
+                        challenge,
+                        ..pending
+                    });
+                    engine.emit(Event::SignInFailed(
+                        "Proton has not seen the puzzle solved yet. Solve it in the browser, \
+                         then continue."
+                            .to_owned(),
+                    ));
+                }
+                Err(error) => {
+                    engine.emit(Event::Account(AccountStatus::SignedOut));
+                    engine.emit(Event::SignInFailed(error.to_string()));
+                }
+            }
+        });
+    }
+
     pub fn cancel_sign_in(&self) {
         self.pending_sign_in.lock().take();
+        self.pending_verification.lock().take();
         self.emit(Event::Account(AccountStatus::SignedOut));
     }
 

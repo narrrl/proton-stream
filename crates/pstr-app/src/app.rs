@@ -204,6 +204,8 @@ pub enum Action {
     SubmitSecondFactor(String),
     SubmitMailboxPassword(String),
     CancelSignIn,
+    /// The viewer solved the CAPTCHA in their browser.
+    ContinueVerification,
     SignOut,
     /// Sync watch history with the account's Drive now.
     SyncNow,
@@ -2150,6 +2152,7 @@ impl App {
                 self.engine.submit_mailbox_password(password)
             }
             Action::CancelSignIn => self.engine.cancel_sign_in(),
+            Action::ContinueVerification => self.engine.continue_browser_verification(),
             Action::SignOut => self.engine.sign_out(),
             Action::SyncNow => self.engine.sync_watch_history(),
             Action::BrowsePlaces => self.engine.browse_places(),

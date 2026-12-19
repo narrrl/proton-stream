@@ -55,7 +55,7 @@ impl AccountPanel {
                     self.sync_error = None;
                 }
             }
-            AccountStatus::SecondFactor => self.error = None,
+            AccountStatus::SecondFactor | AccountStatus::VerifyInBrowser(_) => self.error = None,
             AccountStatus::MailboxPassword => {
                 self.code.clear();
                 self.error = None;
@@ -152,6 +152,7 @@ pub fn section(ui: &mut egui::Ui, panel: &mut AccountPanel, actions: &mut Vec<Ac
         AccountStatus::SignedOut => sign_in_form(ui, panel, actions),
         AccountStatus::SecondFactor => code_form(ui, panel, actions),
         AccountStatus::MailboxPassword => mailbox_form(ui, panel, actions),
+        AccountStatus::VerifyInBrowser(url) => browser_verification_form(ui, panel, &url, actions),
         AccountStatus::SignedIn(username) => signed_in(ui, panel, &username, actions),
     });
 }
@@ -233,6 +234,40 @@ pub(crate) fn code_form(ui: &mut egui::Ui, panel: &mut AccountPanel, actions: &m
             actions.push(Action::CancelSignIn);
         }
         busy_line(ui, panel, "checking…");
+    });
+}
+
+/// Proton wants a CAPTCHA and the verification window could not open, so the
+/// viewer solves it in their own browser and says when they are done.
+pub(crate) fn browser_verification_form(
+    ui: &mut egui::Ui,
+    panel: &mut AccountPanel,
+    url: &str,
+    actions: &mut Vec<Action>,
+) {
+    ui.label(ui::muted(
+        "Proton wants you to confirm you are human, and the verification window could not \
+         open here. Solve the puzzle in your browser, then come back and continue.",
+    ));
+    ui.add_space(theme::space::L);
+    error_line(ui, panel);
+    ui.horizontal(|ui| {
+        if ui::accent_button(ui, "Open in browser").clicked() {
+            ui.ctx().open_url(egui::OpenUrl::new_tab(url));
+        }
+        let clicked = ui
+            .add_enabled_ui(!panel.busy, |ui| ui.button("I solved it"))
+            .inner
+            .clicked();
+        if clicked {
+            panel.busy = true;
+            panel.error = None;
+            actions.push(Action::ContinueVerification);
+        }
+        if ui.button("Cancel").clicked() {
+            actions.push(Action::CancelSignIn);
+        }
+        busy_line(ui, panel, "signing in…");
     });
 }
 

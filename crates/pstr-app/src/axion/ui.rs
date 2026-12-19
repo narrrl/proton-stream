@@ -104,6 +104,9 @@ pub fn section(ui: &mut egui::Ui, panel: &mut Panel, shares: &[Share], actions: 
         AccountStatus::MailboxPassword => {
             ui::account::mailbox_form(ui, &mut panel.account, &mut own)
         }
+        AccountStatus::VerifyInBrowser(url) => {
+            ui::account::browser_verification_form(ui, &mut panel.account, &url, &mut own)
+        }
         AccountStatus::SignedIn(username) => signed_in(ui, panel, &username, &mut own),
     });
 

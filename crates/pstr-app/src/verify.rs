@@ -8,19 +8,37 @@
 //!
 //! The webview runs in a child process — this same executable, started with
 //! [`ARG`] — because its windowing library and eframe's cannot both own the
-//! event loop of one process. The child prints the solved token on stdout and
-//! exits; closing its window exits with nothing printed, which is a cancel.
+//! event loop of one process. The child prints the page's completion message
+//! on stdout and exits; closing its window exits with nothing printed, which
+//! is a cancel.
 
 use std::io::{Read as _, Write as _};
+
+use pstr_core::proton_sdk::api::HumanVerificationCredential;
 
 /// The argument that starts this executable as the verification window,
 /// followed by the page's URL.
 pub const ARG: &str = "--human-verification";
 
-/// Forwards every message the page posts to this process. The page targets
-/// `window.parent`, which for a top-level page is the page itself, so a
-/// listener on its own window hears it.
+/// Forwards every message the page posts to this process.
+///
+/// The page picks its channel by what it finds: `window.AndroidInterface`
+/// gets the message as JSON text, `window.chrome.webview` (WebView2, on
+/// Windows) gets it as an object, and otherwise it posts to `window.parent`,
+/// which for a top-level page is the page itself, so a listener on its own
+/// window hears it. wry reads WebView2 messages with
+/// `TryGetWebMessageAsString`, which fails on an object, so on Windows the
+/// completion was dropped and the sign-in never went on (#88). There the
+/// bridge offers `AndroidInterface`, which the page prefers, so the message
+/// arrives as text.
 const BRIDGE: &str = r#"
+if (window.chrome && window.chrome.webview && !window.AndroidInterface) {
+    window.AndroidInterface = {
+        dispatch: function (message) {
+            try { window.ipc.postMessage(String(message)); } catch (e) {}
+        }
+    };
+}
 window.addEventListener('message', function (event) {
     try {
         window.ipc.postMessage(typeof event.data === 'string' ? event.data : JSON.stringify(event.data));
@@ -48,35 +66,62 @@ pub fn run_if_requested() -> Option<i32> {
     })
 }
 
-/// Present `url` in the verification window and wait for the token it yields.
-///
-/// `None` when the viewer closed the window, or it could not be shown.
+/// How the verification window ended.
+#[derive(Debug)]
+pub enum Outcome {
+    /// The page was solved: the token and the method the viewer used.
+    Answer(HumanVerificationCredential),
+    /// The viewer closed the window.
+    Cancelled,
+    /// The window could not be shown, or died: WebKitGTK missing or refused
+    /// its sandbox, no WebView2 runtime. The page can still be solved in the
+    /// viewer's own browser.
+    Failed,
+}
+
+/// Present `url` in the verification window and wait for how it ends.
 /// Blocking: call it off the UI thread and outside the async runtime.
-pub fn solve(url: &str) -> Option<String> {
-    let exe = std::env::current_exe()
+pub fn solve(url: &str) -> Outcome {
+    let Ok(exe) = std::env::current_exe()
         .inspect_err(|error| tracing::warn!("locate this executable: {error}"))
-        .ok()?;
-    let mut child = std::process::Command::new(exe)
+    else {
+        return Outcome::Failed;
+    };
+    let Ok(mut child) = std::process::Command::new(exe)
         .arg(ARG)
         .arg(url)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
         .spawn()
         .inspect_err(|error| tracing::warn!("open the verification window: {error}"))
-        .ok()?;
+    else {
+        return Outcome::Failed;
+    };
     let mut out = String::new();
     if let Some(mut stdout) = child.stdout.take() {
         let _ = stdout.read_to_string(&mut out);
     }
-    let status = child.wait().ok()?;
-    if !status.success() {
-        tracing::warn!("the verification window exited with {status}");
-        return None;
+    let status = match child.wait() {
+        Ok(status) => status,
+        Err(error) => {
+            tracing::warn!("wait for the verification window: {error}");
+            return Outcome::Failed;
+        }
+    };
+    outcome(status.success(), &out)
+}
+
+/// What the child's exit and output mean. A clean exit with nothing printed
+/// is a closed window; any other exit is a window that never worked.
+fn outcome(success: bool, out: &str) -> Outcome {
+    if !success {
+        tracing::warn!("the verification window failed");
+        return Outcome::Failed;
     }
-    out.lines()
-        .map(str::trim)
-        .rfind(|line| !line.is_empty())
-        .map(str::to_owned)
+    match pstr_core::account::verification_answer(out.trim()) {
+        Some(answer) => Outcome::Answer(answer),
+        None => Outcome::Cancelled,
+    }
 }
 
 fn window(url: &str) -> anyhow::Result<()> {
@@ -97,9 +142,12 @@ fn window(url: &str) -> anyhow::Result<()> {
         .with_initialization_script(BRIDGE)
         .with_ipc_handler(move |request| {
             // Every message the page posts lands here, most of them its own
-            // chatter; only a completion carries a token.
-            if let Some(token) = pstr_core::account::verification_token(request.body()) {
-                let _ = proxy.send_event(token);
+            // chatter; only a completion carries a token. The whole message
+            // goes to the app, which reads the method from it too.
+            let message = request.body().trim();
+            if pstr_core::account::verification_token(message).is_some() && !message.contains('\n')
+            {
+                let _ = proxy.send_event(message.to_owned());
             }
         })
         // The bridge above is reachable by whatever the page shows, so the
@@ -123,10 +171,10 @@ fn window(url: &str) -> anyhow::Result<()> {
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
         match event {
-            Event::UserEvent(token) if !answered => {
+            Event::UserEvent(message) if !answered => {
                 answered = true;
                 let mut stdout = std::io::stdout().lock();
-                let _ = writeln!(stdout, "{token}");
+                let _ = writeln!(stdout, "{message}");
                 let _ = stdout.flush();
                 *control_flow = ControlFlow::Exit;
             }
@@ -176,6 +224,18 @@ mod tests {
         assert!(!is_proton_page(
             "https://evil.example/?next=https://proton.me"
         ));
+    }
+
+    #[test]
+    fn a_window_that_fails_offers_the_browser_and_a_closed_one_cancels() {
+        let message =
+            r#"{"type":"HUMAN_VERIFICATION_SUCCESS","payload":{"token":"tok","type":"captcha"}}"#;
+        assert!(
+            matches!(outcome(true, &format!("{message}\n")), Outcome::Answer(a) if a.token == "tok")
+        );
+        assert!(matches!(outcome(true, ""), Outcome::Cancelled));
+        assert!(matches!(outcome(false, ""), Outcome::Failed));
+        assert!(matches!(outcome(false, message), Outcome::Failed));
     }
 
     #[test]
