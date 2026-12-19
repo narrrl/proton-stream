@@ -1,6 +1,7 @@
 package io.narl.protonstream.ui.tv
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -125,103 +126,110 @@ internal fun TvSearch(
     }
 
     ScrollsJustEnough {
-        LazyColumn(
-            Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = TV_TOP, bottom = TV_TOP),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            item(key = "field") {
-                Row(
-                    Modifier.padding(horizontal = TV_SIDE).fillMaxWidth(SEARCH_FIELD_WIDTH),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                OutlinedTextField(
-                    value = state.query,
-                    onValueChange = onSearch,
-                    singleLine = true,
-                    placeholder = { androidx.compose.material3.Text("Titles, episodes, people, genres") },
-                    leadingIcon = { androidx.compose.material3.Icon(Icons.Default.Search, contentDescription = null) },
-                        // Not for a focus the page hands the field: a search spoken or sent by
-                        // the assistant moves on to its results, and a keyboard opened on the
-                        // way would stay up over them. Moving onto the field still opens it.
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search, showKeyboardOnFocus = false),
-                    keyboardActions = KeyboardActions(onSearch = { focus.moveFocus(FocusDirection.Down) }),
-                    modifier = Modifier
-                        .weight(1f)
-                        .focusRequester(field)
-                        // A one-line field keeps Down for itself, which on a remote
-                        // leaves what was found out of reach.
-                        .onPreviewKeyEvent { event ->
-                            event.type == KeyEventType.KeyDown &&
-                                event.key == Key.DirectionDown &&
-                                focus.moveFocus(FocusDirection.Down)
-                        },
-                )
-                voice?.let { listen ->
-                    IconButton(onClick = listen) { Icon(Icons.Default.Mic, contentDescription = "Search by voice") }
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val across = postersAcross(maxWidth)
+            LazyColumn(
+                Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(top = TV_TOP, bottom = TV_TOP),
+                verticalArrangement = Arrangement.spacedBy(SEARCH_SPACING),
+            ) {
+                item(key = "field") {
+                    Row(
+                        Modifier.padding(horizontal = TV_SIDE).fillMaxWidth(SEARCH_FIELD_WIDTH),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                    OutlinedTextField(
+                        value = state.query,
+                        onValueChange = onSearch,
+                        singleLine = true,
+                        placeholder = { androidx.compose.material3.Text("Titles, episodes, people, genres") },
+                        leadingIcon = { androidx.compose.material3.Icon(Icons.Default.Search, contentDescription = null) },
+                            // Not for a focus the page hands the field: a search spoken or sent by
+                            // the assistant moves on to its results, and a keyboard opened on the
+                            // way would stay up over them. Moving onto the field still opens it.
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search, showKeyboardOnFocus = false),
+                        keyboardActions = KeyboardActions(onSearch = { focus.moveFocus(FocusDirection.Down) }),
+                        modifier = Modifier
+                            .weight(1f)
+                            .focusRequester(field)
+                            // A one-line field keeps Down for itself, which on a remote
+                            // leaves what was found out of reach.
+                            .onPreviewKeyEvent { event ->
+                                event.type == KeyEventType.KeyDown &&
+                                    event.key == Key.DirectionDown &&
+                                    focus.moveFocus(FocusDirection.Down)
+                            },
+                    )
+                    voice?.let { listen ->
+                        IconButton(onClick = listen) { Icon(Icons.Default.Mic, contentDescription = "Search by voice") }
+                    }
+                    }
                 }
-                }
-            }
-            if (!searched) {
-                if (state.recentSearches.isNotEmpty()) {
-                    item(key = "recent") {
-                        Column(Modifier.padding(horizontal = TV_SIDE)) {
-                            Text("Recent searches", style = MaterialTheme.typography.titleMedium)
-                            Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                state.recentSearches.forEach { recent ->
-                                    FilterChip(selected = false, onClick = { onSearch(recent) }) { Text(recent) }
+                if (!searched) {
+                    if (state.recentSearches.isNotEmpty()) {
+                        item(key = "recent") {
+                            Column(Modifier.padding(horizontal = TV_SIDE)) {
+                                Text("Recent searches", style = MaterialTheme.typography.titleMedium)
+                                Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    state.recentSearches.forEach { recent ->
+                                        FilterChip(selected = false, onClick = { onSearch(recent) }) { Text(recent) }
+                                    }
                                 }
                             }
                         }
                     }
+                    return@LazyColumn
                 }
-                return@LazyColumn
-            }
-            val extras = state.searchExtras
-            if (tiles.isEmpty() && extras?.isEmpty() != false) {
-                item(key = "nothing") {
-                    Text(
-                        "Nothing in the library is called “${state.query.trim()}”.",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = TV_SIDE),
-                    )
+                val extras = state.searchExtras
+                if (tiles.isEmpty() && extras?.isEmpty() != false) {
+                    item(key = "nothing") {
+                        Text(
+                            "Nothing in the library is called “${state.query.trim()}”.",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = TV_SIDE),
+                        )
+                    }
+                    return@LazyColumn
                 }
-                return@LazyColumn
-            }
-            extras?.let {
-                facets("People and studios", it.people, onBrowse)
-                facets("Genres", it.genres, onBrowse)
-            }
-            extras?.episodes?.takeIf { it.isNotEmpty() }?.let { hits ->
-                item(key = "episodes-heading") {
-                    Text("Episodes", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = TV_SIDE))
+                extras?.let {
+                    facets("People and studios", it.people, onBrowse)
+                    facets("Genres", it.genres, onBrowse)
                 }
-                items(hits, key = { "episode-${it.titleKey}/${it.linkId}" }) { hit ->
-                    val title = byKey[hit.titleKey] ?: return@items
-                    val index = title.seasons.flatMap(SeasonRecord::episodes).indexOfFirst { it.linkId == hit.linkId }
-                    if (index < 0) return@items
-                    ListItem(
-                        selected = false,
-                        onClick = {
-                            onRemember()
-                            actions.onPlay(title, index)
-                        },
-                        headlineContent = { Text(hit.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        supportingContent = {
-                            Text("${title.displayName} · ${hit.label}", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        },
-                        leadingContent = { Icon(Icons.Default.PlayArrow, contentDescription = null) },
-                        modifier = Modifier.padding(horizontal = TV_SIDE).fillMaxWidth(SEARCH_FIELD_WIDTH),
-                    )
+                extras?.episodes?.takeIf { it.isNotEmpty() }?.let { hits ->
+                    item(key = "episodes-heading") {
+                        Text("Episodes", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = TV_SIDE))
+                    }
+                    items(hits, key = { "episode-${it.titleKey}/${it.linkId}" }) { hit ->
+                        val title = byKey[hit.titleKey] ?: return@items
+                        val index = title.seasons.flatMap(SeasonRecord::episodes).indexOfFirst { it.linkId == hit.linkId }
+                        if (index < 0) return@items
+                        ListItem(
+                            selected = false,
+                            onClick = {
+                                onRemember()
+                                actions.onPlay(title, index)
+                            },
+                            headlineContent = { Text(hit.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            supportingContent = {
+                                Text("${title.displayName} · ${hit.label}", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            },
+                            leadingContent = { Icon(Icons.Default.PlayArrow, contentDescription = null) },
+                            modifier = Modifier.padding(horizontal = TV_SIDE).fillMaxWidth(SEARCH_FIELD_WIDTH),
+                        )
+                    }
                 }
-            }
-            if (tiles.isNotEmpty()) {
-                item(key = "titles") {
-                    Column {
+                if (tiles.isNotEmpty()) {
+                    posterRows(
+                        "titles",
+                        tiles,
+                        across,
+                        spacing = SEARCH_SPACING,
+                        onOpen = open,
+                        onMenu = { menuFor = it },
+                    ) {
                         Text("Titles", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = TV_SIDE))
-                        PosterGrid(tiles, onOpen = open, onMenu = { menuFor = it })
                     }
                 }
             }
@@ -259,20 +267,22 @@ private fun androidx.compose.foundation.lazy.LazyListScope.facets(
 @Composable
 internal fun TvBrowse(facet: BrowseFacet, titles: List<TitleRecord>, actions: HomeActions) {
     var menuFor by remember { mutableStateOf<TitleRecord?>(null) }
+    val tiles = remember(titles) { titles.map { it to 0 } }
     ScrollsJustEnough {
-        LazyColumn(
-            Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = TV_TOP, bottom = TV_TOP),
-        ) {
-            item(key = "heading") {
-                Text(
-                    facet.label,
-                    style = MaterialTheme.typography.headlineMedium,
-                    modifier = Modifier.padding(horizontal = TV_SIDE),
-                )
-            }
-            item(key = "titles") {
-                PosterGrid(titles.map { it to 0 }, onOpen = actions.onOpen, onMenu = { menuFor = it })
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val across = postersAcross(maxWidth)
+            LazyColumn(
+                Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(top = TV_TOP, bottom = TV_TOP),
+            ) {
+                item(key = "heading") {
+                    Text(
+                        facet.label,
+                        style = MaterialTheme.typography.headlineMedium,
+                        modifier = Modifier.padding(horizontal = TV_SIDE),
+                    )
+                }
+                posterRows("titles", tiles, across, spacing = 0.dp, onOpen = actions.onOpen, onMenu = { menuFor = it })
             }
         }
     }
@@ -287,3 +297,6 @@ private const val SEARCH_FIELD_WIDTH = 0.6f
 
 /** More than this many chips run off the side of a television, out of reach. */
 private const val FACETS_SHOWN = 6
+
+/** The search page's gap between its field, its sections and their rows. */
+private val SEARCH_SPACING = 12.dp

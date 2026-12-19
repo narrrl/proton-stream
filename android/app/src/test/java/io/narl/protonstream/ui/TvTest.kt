@@ -28,6 +28,7 @@ import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
 import io.narl.protonstream.ui.theme.AppearanceState
 import io.narl.protonstream.ui.theme.ProtonFallback
 import io.narl.protonstream.ui.theme.ProtonStreamTheme
+import io.narl.protonstream.ui.tv.TvBrowse
 import io.narl.protonstream.ui.tv.TvHome
 import io.narl.protonstream.ui.tv.TvSearch
 import io.narl.protonstream.ui.tv.TvTheme
@@ -39,6 +40,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import uniffi.pstr_android.BrowseFacet
 
 /** The app driven by a remote: what a D-pad and a Menu key can reach. */
 @RunWith(RobolectricTestRunner::class)
@@ -127,5 +129,20 @@ class TvTest {
         field.assertIsFocused()
         field.performKeyInput { pressKey(Key.DirectionDown) }
         field.assertIsNotFocused()
+    }
+
+    @Test
+    fun `a television's grid of a thousand titles composes only the rows near the screen`() {
+        val titles = (1..1_000).map { io.narl.protonstream.titleRecord("t$it", io.narl.protonstream.episodeRecord("e$it")) }
+        compose.setContent {
+            ProtonStreamTheme {
+                CompositionLocalProvider(LocalArtworkLoading provides false) {
+                    TvTheme { TvBrowse(BrowseFacet.Genre("Drama"), titles, ScreenshotTest.TV_ACTIONS) }
+                }
+            }
+        }
+        val cards = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.OnLongClick))
+            .fetchSemanticsNodes().size
+        assertTrue("$cards cards composed", cards in 1..100)
     }
 }

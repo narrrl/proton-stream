@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -36,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Button
 import androidx.tv.material3.ExperimentalTvMaterial3Api
@@ -124,7 +126,8 @@ internal fun TvHome(
     val fallback = resumable.firstOrNull()?.title ?: state.titles.first()
     val focus = remember(onHero) { { title: TitleRecord -> onHero(title.key) } }
 
-    Box(Modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val across = postersAcross(maxWidth)
         TvHero(heroKey, byKey, fallback)
         Column(Modifier.fillMaxSize()) {
             Spacer(Modifier.fillMaxHeight(HERO_SHARE))
@@ -133,7 +136,7 @@ internal fun TvHome(
                     state = page,
                     modifier = Modifier.fillMaxWidth().weight(1f),
                     contentPadding = PaddingValues(bottom = TV_TOP),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(PAGE_SPACING),
                 ) {
                     if (resumable.isNotEmpty()) {
                         item(key = "continue") {
@@ -199,14 +202,15 @@ internal fun TvHome(
                             )
                         }
                     }
-                    item(key = "all") {
-                        PosterGrid(
-                            tiles,
-                            onOpen = actions.onOpen,
-                            onMenu = { menuFor = it },
-                            onFocus = focus,
-                        )
-                    }
+                    posterRows(
+                        "all",
+                        tiles,
+                        across,
+                        spacing = PAGE_SPACING,
+                        onOpen = actions.onOpen,
+                        onMenu = { menuFor = it },
+                        onFocus = focus,
+                    )
                 }
             }
         }
@@ -229,36 +233,59 @@ internal fun TvHome(
     }
 }
 
+/** How many posters fit across a page [width] wide, between its side margins. */
+internal fun postersAcross(width: Dp): Int =
+    ((width - TV_SIDE * 2 + GRID_GAP) / (POSTER_WIDTH + GRID_GAP)).toInt().coerceAtLeast(1)
+
 /**
- * Posters in rows as wide as the screen allows, each with how many more titles
- * of its franchise it stands for. Laid out as plain rows rather than a lazy
- * grid, which Compose does not allow inside a lazy page; a library is a few
- * hundred cards at most.
+ * Posters in rows of [across], each with how many more titles of its franchise
+ * it stands for.
+ *
+ * One lazy item per row, so a page of a thousand titles composes the rows on
+ * screen and a few past them, and only their cards load artwork. Laid out as
+ * plain rows in a single item, which this replaced, every card was composed
+ * and started its load as soon as the grid's first row came near the screen.
+ *
+ * [spacing] is the page's own gap between its items, made up here to the
+ * grid's gap between rows. [heading] is drawn over the first row, in the
+ * same item, so it scrolls with the grid rather than being left at the top.
  */
-@Composable
-internal fun PosterGrid(
+internal fun LazyListScope.posterRows(
+    name: String,
     tiles: List<Pair<TitleRecord, Int>>,
+    across: Int,
+    spacing: Dp,
     onOpen: (TitleRecord) -> Unit,
     onMenu: (TitleRecord) -> Unit,
     onFocus: (TitleRecord) -> Unit = {},
+    heading: (@Composable () -> Unit)? = null,
 ) {
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val across = ((maxWidth - TV_SIDE * 2 + GRID_GAP) / (POSTER_WIDTH + GRID_GAP)).toInt().coerceAtLeast(1)
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            tiles.chunked(across).forEach { line ->
-                Row(
-                    Modifier.padding(horizontal = TV_SIDE, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(GRID_GAP),
-                ) {
-                    line.forEach { (title, folded) ->
-                        PosterCard(
-                            title,
-                            { onOpen(title) },
-                            { onMenu(title) },
-                            onFocus = onFocus,
-                            badge = if (folded > 0) "+$folded" else title.badge,
-                        )
-                    }
+    val rows = (tiles.size + across - 1) / across
+    val above = (ROW_PADDING + ROW_GAP - spacing).coerceAtLeast(0.dp)
+    items(
+        rows,
+        // The row's place as well as its first title: a title is in a grid
+        // once, but a key repeated by mistake would crash the page.
+        key = { row -> "$name/$row/${tiles[row * across].first.key}" },
+        contentType = { "poster-row" },
+    ) { row ->
+        Column {
+            if (row == 0) heading?.invoke()
+            Row(
+                Modifier
+                    .padding(horizontal = TV_SIDE)
+                    .padding(top = if (row == 0) ROW_PADDING else above, bottom = ROW_PADDING),
+                horizontalArrangement = Arrangement.spacedBy(GRID_GAP),
+            ) {
+                for (index in row * across until minOf(tiles.size, (row + 1) * across)) {
+                    val (title, folded) = tiles[index]
+                    PosterCard(
+                        title,
+                        { onOpen(title) },
+                        { onMenu(title) },
+                        onFocus = onFocus,
+                        badge = if (folded > 0) "+$folded" else title.badge,
+                    )
                 }
             }
         }
@@ -395,3 +422,12 @@ private const val HERO_TEXT_WIDTH = 0.55f
 
 private val HERO_LOGO = 60.dp
 private val GRID_GAP = 20.dp
+
+/** The home page's gap between its rows and headings. */
+private val PAGE_SPACING = 8.dp
+
+/** From one row of the grid's posters to the next, outside their own padding. */
+private val ROW_GAP = 8.dp
+
+/** Above and below each row of the grid, room for the focused card's ring. */
+private val ROW_PADDING = 12.dp
