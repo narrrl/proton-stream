@@ -50,6 +50,9 @@ shelf appears, the library shows every title and offers no switch.
 - **All titles** is the full grid. Choose a filter and a sort order above it. On a phone, tablet
   or TV it follows the shelves on the same page.
 
+On a TV, the poster with the focus shows its whole name, and under it the year and the number of
+episodes, so two titles with nearly the same name can be told apart.
+
 Rows that run past the window fade out at the edge. Point at a row to show the arrows at its
 ends, which move it along by a page.
 

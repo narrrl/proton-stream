@@ -1,6 +1,13 @@
 package io.narl.protonstream.ui
 
 import android.content.res.Configuration
+import androidx.compose.ui.unit.height
+import io.narl.protonstream.ui.tv.PosterCard
+import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.MaterialTheme
@@ -246,5 +253,38 @@ class TvTest {
         compose.mainClock.advanceTimeBy(1_000)
         compose.waitForIdle()
         field.assertIsNotFocused()
+    }
+
+    @OptIn(ExperimentalComposeUiApi::class)
+    @Test
+    fun `a focused poster names its title in full with its size without moving the row`() {
+        val one = io.narl.protonstream.titleRecord("one", io.narl.protonstream.episodeRecord("e1"), name = "Cowboy Bebop")
+        val two = io.narl.protonstream.titleRecord(
+            "two",
+            io.narl.protonstream.episodeRecord("e2"),
+            io.narl.protonstream.episodeRecord("e3"),
+            name = "Cowboy Bebop Remastered",
+        )
+        compose.setContent {
+            val modes = LocalInputModeManager.current
+            LaunchedEffect(Unit) { modes.requestInputMode(InputMode.Keyboard) }
+            ProtonStreamTheme {
+                CompositionLocalProvider(LocalArtworkLoading provides false) {
+                    TvTheme {
+                        Row {
+                            PosterCard(one, {}, {}, Modifier.testTag("one"))
+                            PosterCard(two, {}, {}, Modifier.testTag("two"))
+                        }
+                    }
+                }
+            }
+        }
+        val before = compose.onNodeWithTag("one").getBoundsInRoot().height
+        compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.OnLongClick))[1].requestFocus()
+        compose.waitForIdle()
+        compose.onNode(hasText("2 episodes")).assertExists()
+        compose.onNode(hasText("1 episode")).assertDoesNotExist()
+        assertEquals(before, compose.onNodeWithTag("two").getBoundsInRoot().height)
+        assertEquals(before, compose.onNodeWithTag("one").getBoundsInRoot().height)
     }
 }
