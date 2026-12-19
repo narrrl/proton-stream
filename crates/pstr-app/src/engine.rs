@@ -1356,6 +1356,9 @@ impl Engine {
                 Ok(ids) => ids
                     .into_iter()
                     .filter(|id| !configured.iter().any(|share| &share.id == id))
+                    // Never configured, by design: a synthetic library to
+                    // measure against (`pstr fixture`), not a removed share.
+                    .filter(|id| id != pstr_core::fixture::SHARE_ID)
                     .collect(),
                 Err(error) => return engine.fail("read the catalog", error),
             };

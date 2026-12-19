@@ -469,6 +469,25 @@ pub struct LibraryView {
     progressed: bool,
 }
 
+#[cfg(debug_assertions)]
+impl App {
+    /// `PSTR_DEBUG_TITLE=<key>` opens that title's page once the library has
+    /// loaded, the first time only: a page to capture or measure without a
+    /// pointer to click through to it (`docs/TESTING.md`, a synthetic library).
+    /// Debug builds only.
+    fn open_debug_title(&mut self) {
+        static OPENED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+        let Ok(key) = std::env::var("PSTR_DEBUG_TITLE") else {
+            return;
+        };
+        if self.library.get(&key).is_some()
+            && !OPENED.swap(true, std::sync::atomic::Ordering::Relaxed)
+        {
+            self.page = Page::Title(key);
+        }
+    }
+}
+
 impl LibraryView {
     /// The view as the viewer last arranged it.
     fn arranged(prefs: crate::desktop_prefs::DesktopPrefs) -> Self {
@@ -1052,6 +1071,8 @@ impl App {
                     self.added = added;
                     self.loaded = true;
                     self.view.stale = true;
+                    #[cfg(debug_assertions)]
+                    self.open_debug_title();
                 }
                 Event::Crawled {
                     share_id,
