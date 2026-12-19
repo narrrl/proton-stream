@@ -1,5 +1,6 @@
 package io.narl.protonstream.ui
 
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -144,7 +145,13 @@ private fun HistoryRow(entry: Played, onPlay: () -> Unit, onTitle: () -> Unit, o
                 )
             }
         }
-        Column(Modifier.weight(1f).clickable(onClick = onTitle).padding(horizontal = 12.dp, vertical = 4.dp)) {
+        Column(
+            Modifier
+                .weight(1f)
+                .focusHighlight(MaterialTheme.shapes.small)
+                .clickable(onClick = onTitle)
+                .padding(horizontal = 12.dp, vertical = 4.dp),
+        ) {
             Text(
                 entry.title.displayName,
                 style = MaterialTheme.typography.titleSmall,
@@ -163,7 +170,7 @@ private fun HistoryRow(entry: Played, onPlay: () -> Unit, onTitle: () -> Unit, o
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        IconButton(onClick = onRemove) {
+        IconButton(onClick = onRemove, modifier = Modifier.focusHighlight(CircleShape)) {
             Icon(Icons.Default.Close, contentDescription = "Remove from history")
         }
     }

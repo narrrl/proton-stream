@@ -1,5 +1,6 @@
 package io.narl.protonstream.ui
 
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -177,7 +178,9 @@ private fun SavedRow(
     val index = title?.seasons?.flatMap(SeasonRecord::episodes)?.indexOfFirst { it.linkId == file.linkId } ?: -1
     ListItem(
         modifier = if (title != null && index >= 0) {
-            Modifier.clickable(onClickLabel = "Play") { onPlay(title, index) }
+            Modifier
+                .focusHighlight(MaterialTheme.shapes.medium)
+                .clickable(onClickLabel = "Play") { onPlay(title, index) }
         } else {
             Modifier
         },
@@ -199,11 +202,11 @@ private fun SavedRow(
         trailingContent = {
             Row {
                 title?.let {
-                    IconButton(onClick = { onOpen(it) }) {
+                    IconButton(onClick = { onOpen(it) }, modifier = Modifier.focusHighlight(CircleShape)) {
                         Icon(Icons.Outlined.Info, contentDescription = "Open ${it.displayName}")
                     }
                 }
-                IconButton(onClick = onDelete) {
+                IconButton(onClick = onDelete, modifier = Modifier.focusHighlight(CircleShape)) {
                     Icon(Icons.Outlined.Delete, contentDescription = "Delete download")
                 }
             }
@@ -242,16 +245,16 @@ private fun PartialRow(
         trailingContent = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (active) {
-                    IconButton(onClick = { onPause(download) }) {
+                    IconButton(onClick = { onPause(download) }, modifier = Modifier.focusHighlight(CircleShape)) {
                         Icon(Icons.Default.Pause, contentDescription = "Pause download")
                     }
                 } else {
-                    IconButton(onClick = { onResume(download) }) {
+                    IconButton(onClick = { onResume(download) }, modifier = Modifier.focusHighlight(CircleShape)) {
                         Icon(Icons.Default.PlayArrow, contentDescription = "Resume download")
                     }
                 }
                 // What has arrived so far is discarded; nothing finished is.
-                IconButton(onClick = { onDeletePartial(download) }) {
+                IconButton(onClick = { onDeletePartial(download) }, modifier = Modifier.focusHighlight(CircleShape)) {
                     Icon(Icons.Default.Close, contentDescription = "Cancel and delete what has arrived")
                 }
             }
