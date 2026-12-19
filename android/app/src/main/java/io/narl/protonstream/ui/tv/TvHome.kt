@@ -98,7 +98,7 @@ internal fun TvHome(
     onHero: (String) -> Unit,
 ) {
     val resumable = remember(state.titles) { continueWatching(state.titles) }
-    val byKey = remember(state.titles) { state.titles.associateBy { it.key } }
+    val byKey = state.byKey
     val shelves = remember(state.titles, state.arrangement) {
         state.arrangement?.shelves.orEmpty()
             .map { shelf -> shelf.label to shelf.keys.mapNotNull(byKey::get) }

@@ -179,8 +179,8 @@ fun ProtonStreamApp(
         browseName = facet.label
     }
 
-    val selectedTitle = state.titles.firstOrNull { it.key == selectedTitleKey }
-    val playingTitle = playingTitleKey?.let { key -> state.titles.firstOrNull { it.key == key } }
+    val selectedTitle = selectedTitleKey?.let(state.byKey::get)
+    val playingTitle = playingTitleKey?.let { key -> state.byKey[key] }
     val playlist = remember(playingTitle) { playingTitle?.seasons?.flatMap(SeasonRecord::episodes).orEmpty() }
     val resolved = rememberPlaying(playlist, playingMedia)
     val playing = playingTitle?.let { PlayRequest(it, resolved.episodes, resolved.index) }
@@ -287,7 +287,7 @@ fun ProtonStreamApp(
                             browsing?.let { facet ->
                                 BrowseScreen(
                                     facet,
-                                    browsed.mapNotNull { key -> state.titles.firstOrNull { it.key == key } },
+                                    browsed.mapNotNull(state.byKey::get),
                                     onBack = {
                                         browseKind = null
                                         browseFrom?.let { selectedTitleKey = it }
@@ -343,12 +343,10 @@ fun ProtonStreamApp(
                                 model::setWatched,
                                 body,
                                 onMarkEpisodes = model::markEpisodes,
-                                franchise = selected.franchise.mapNotNull { key ->
-                                    state.titles.firstOrNull { it.key == key }
-                                },
+                                franchise = selected.franchise.mapNotNull(state.byKey::get),
                                 onOpenTitle = { selectedTitleKey = it.key },
                                 onSetOnList = model::setOnList,
-                                moreLike = similar.mapNotNull { key -> state.titles.firstOrNull { it.key == key } },
+                                moreLike = similar.mapNotNull(state.byKey::get),
                                 onBrowse = { facet ->
                                     browse(facet)
                                     browseFrom = selected.key

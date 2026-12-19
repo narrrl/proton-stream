@@ -104,7 +104,29 @@ data class AppUiState(
     /** What Undo on [message] puts back, when the message offers one. */
     val undo: List<WatchSnapshot>? = null,
     val account: AccountUiState = AccountUiState(),
-)
+) {
+    /**
+     * [titles] by key, built once per library rather than per lookup: opening
+     * a title, its franchise and a facet's page each looked their keys up by
+     * a scan of the whole library, which a thousand-title facet made half a
+     * million comparisons.
+     */
+    val byKey: Map<String, TitleRecord> get() = TitleIndex.of(titles)
+}
+
+/**
+ * The one index of the library in use. A state is copied for every banner
+ * tick and keystroke with the same [AppUiState.titles], so the index is kept
+ * against that list rather than rebuilt with each copy.
+ */
+private object TitleIndex {
+    @Volatile private var last: Pair<List<TitleRecord>, Map<String, TitleRecord>>? = null
+
+    fun of(titles: List<TitleRecord>): Map<String, TitleRecord> {
+        last?.let { (list, index) -> if (list === titles) return index }
+        return titles.associateBy { it.key }.also { last = titles to it }
+    }
+}
 
 /** The Proton account: where a sign-in stands, and how sync is doing. */
 data class AccountUiState(

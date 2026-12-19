@@ -81,7 +81,7 @@ internal fun TvSearch(
     reveal: Boolean = false,
     onRevealed: () -> Unit = {},
 ) {
-    val byKey = remember(state.titles) { state.titles.associateBy { it.key } }
+    val byKey = state.byKey
     val searched = state.query.isNotBlank()
     val tiles = remember(state.titles, state.arrangement, searched) {
         if (!searched) emptyList() else state.arrangement?.tiles?.mapNotNull { tile -> byKey[tile.key]?.let { it to 0 } }.orEmpty()

@@ -163,8 +163,8 @@ fun TvApp(
     val homePage = rememberLazyListState()
     val titlePage = remember(selectedTitleKey) { LazyListState() }
 
-    val selectedTitle = state.titles.firstOrNull { it.key == selectedTitleKey }
-    val playing = playingTitleKey?.let { key -> state.titles.firstOrNull { it.key == key } }
+    val selectedTitle = selectedTitleKey?.let(state.byKey::get)
+    val playing = playingTitleKey?.let { key -> state.byKey[key] }
     // The card the focus was last on, and the one a title or the player was
     // opened from, which takes the focus back when it closes
     // (`returnsFocus`): by its row as well as its title, since a title can be
@@ -210,7 +210,7 @@ fun TvApp(
         }
         when (asked) {
             is TvRequest.Play -> {
-                val title = state.titles.firstOrNull { it.key == asked.titleKey }
+                val title = state.byKey[asked.titleKey]
                 val index = title?.seasons?.flatMap(SeasonRecord::episodes)?.indexOfFirst { it.linkId == asked.linkId } ?: -1
                 if (title != null && index >= 0) {
                     play(title, index)
@@ -491,8 +491,8 @@ private fun Page(
                     onMarkEpisodes = model::markEpisodes,
                     onOpenTitle = homeActions.onOpen,
                 ),
-                franchise = selectedTitle.franchise.mapNotNull { key -> state.titles.firstOrNull { it.key == key } },
-                moreLike = similar.mapNotNull { key -> state.titles.firstOrNull { it.key == key } },
+                franchise = selectedTitle.franchise.mapNotNull(state.byKey::get),
+                moreLike = similar.mapNotNull(state.byKey::get),
                 page = titlePage,
             )
         }
@@ -500,7 +500,7 @@ private fun Page(
             val browsed by produceState(emptyList<String>(), browsing, state.titles) {
                 value = model.browse(browsing)
             }
-            TvBrowse(browsing, browsed.mapNotNull { key -> state.titles.firstOrNull { it.key == key } }, homeActions)
+            TvBrowse(browsing, browsed.mapNotNull(state.byKey::get), homeActions)
         }
         else -> when (place) {
             Place.Home -> TvHome(state, homeActions, rows, homePage, heroKey, onHero)

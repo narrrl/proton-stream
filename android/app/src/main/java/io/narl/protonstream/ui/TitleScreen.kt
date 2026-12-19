@@ -177,6 +177,8 @@ internal fun TitleScreen(
     val downloads by produceState(emptyList<RetainedDownload>(), work) {
         value = withContext(Dispatchers.IO) { DownloadStateStore(context).records() }
     }
+    // Looked up per episode row: by share and link, not a scan per row.
+    val downloadsByEpisode = remember(downloads) { downloads.associateBy { it.shareId to it.linkId } }
 
     // On a tablet the page keeps a phone's reading width, centred: a Play
     // button and synopsis lines two thousand pixels wide are read by turning
@@ -518,9 +520,7 @@ internal fun TitleScreen(
                             episode = episode,
                             numbering = episode.numbering(shown.number, position),
                             position = position,
-                            download = downloads.firstOrNull {
-                                it.shareId == episode.shareId && it.linkId == episode.linkId
-                            },
+                            download = downloadsByEpisode[episode.shareId to episode.linkId],
                             playerReady = playerReady,
                             onPlay = { onPlay(playlist, playlist.indexOfFirst { it.linkId == episode.linkId }) },
                             onDownload = { DownloadCoordinator.enqueue(context, episode) },
