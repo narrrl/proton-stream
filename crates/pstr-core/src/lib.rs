@@ -15,6 +15,7 @@ pub mod chapters;
 pub mod config;
 pub mod discover;
 pub mod error;
+pub mod fixture;
 pub mod franchise;
 pub mod handoff;
 pub mod invite;

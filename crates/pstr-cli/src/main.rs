@@ -63,6 +63,18 @@ enum MetadataCommand {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Write a synthetic library into a catalog of its own, for measuring the
+    /// clients without a share. See `pstr_core::fixture`.
+    #[command(hide = true)]
+    Fixture {
+        /// How many titles.
+        #[arg(long, default_value_t = 1000)]
+        titles: usize,
+        /// The catalog file to write. Never the configured one: a synthetic
+        /// share in it would show up in the real library.
+        #[arg(long)]
+        into: std::path::PathBuf,
+    },
     /// Add a share by its full URL, including the `#password` fragment.
     Add {
         /// What to call it in the UI.
@@ -509,6 +521,15 @@ async fn run(runtime: std::sync::Arc<tokio::runtime::Runtime>) -> Result<()> {
             }
         }
 
+        Command::Fixture { titles, into } => {
+            anyhow::ensure!(
+                into != dirs.catalog_db(),
+                "refusing to write a synthetic library into the configured catalog"
+            );
+            let mut catalog = Catalog::open(&into).context("open catalog")?;
+            pstr_core::fixture::seed(&mut catalog, titles)?;
+            println!("{titles} synthetic titles written to {}", into.display());
+        }
         Command::List { share } => {
             let catalog = Catalog::open(&dirs.catalog_db()).context("open catalog")?;
             let files = match &share {
