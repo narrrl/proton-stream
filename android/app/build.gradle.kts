@@ -158,8 +158,9 @@ android {
     }
 
     // The minified path is what ships, and R8 breaks reflective UniFFI/JNA
-    // surfaces in ways no debug run can see. CI sets this to `release` and runs
-    // connectedAndroidTest against it; locally the default keeps builds fast.
+    // surfaces in ways no debug run can see. Set this to `release` to run
+    // connectedAndroidTest against it on a device or emulator; no workflow
+    // runs instrumented tests yet, and the default keeps local builds fast.
     testBuildType = providers.environmentVariable("ANDROID_TEST_BUILD_TYPE").orNull ?: "debug"
 
     lint {
