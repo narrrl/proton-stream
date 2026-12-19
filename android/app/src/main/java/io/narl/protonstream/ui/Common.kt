@@ -1,5 +1,10 @@
 package io.narl.protonstream.ui
 
+import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.input.InputMode
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -174,7 +179,13 @@ internal fun BrandTitle(title: String) {
 }
 
 @Composable
-internal fun EmptyState(title: String, body: String, action: Pair<String, () -> Unit>? = null) {
+internal fun EmptyState(
+    title: String,
+    body: String,
+    action: Pair<String, () -> Unit>? = null,
+    /** Give [action] the focus, for a remote: it is the one thing to do here. */
+    focusAction: Boolean = false,
+) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(Modifier.padding(horizontal = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             // Faint: the page is empty, not broken, and it is still this app's.
@@ -188,7 +199,15 @@ internal fun EmptyState(title: String, body: String, action: Pair<String, () -> 
                 modifier = Modifier.padding(top = 4.dp),
             )
             action?.let { (label, onClick) ->
-                AccentButton(onClick = onClick, modifier = Modifier.padding(top = 16.dp)) { Text(label) }
+                val first = remember { FocusRequester() }
+                AccentButton(
+                    onClick = onClick,
+                    modifier = Modifier.padding(top = 16.dp).focusRequester(first),
+                ) { Text(label) }
+                // Once the D-pad is what is in use: under touch, nothing holds
+                // the focus, and a remote's first press is what brings it in.
+                val keys = LocalInputModeManager.current.inputMode == InputMode.Keyboard
+                if (focusAction && keys) LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
             }
         }
     }

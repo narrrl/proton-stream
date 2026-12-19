@@ -116,7 +116,9 @@ The TV's assistant can search the library too: "search for Frieren on Proton Str
 found, and "play Frieren on Proton Stream" plays the title with that name from where you are, or
 shows the search when no single title has that name.
 
-Typing a share link on a remote is slow, so **Add share** on a TV shows a QR code instead:
+Typing a share link on a remote is slow, so **Add share** on a TV shows a QR code instead. With no
+shares yet, the Shares page opens on a large **Add a share from your phone** button, with the focus
+already on it:
 
 1. Point your phone's camera at it. A page opens in the phone's browser.
 2. Paste the share link there, with its custom password if it has one, and send it.
