@@ -369,3 +369,41 @@ final class PlayingEpisodeTests: XCTestCase {
         XCTAssertTrue(resolvePlaying([e1, e3], media: mediaKey(e2), lastKnown: e1).episodes.isEmpty)
     }
 }
+
+final class LibraryReadTests: XCTestCase {
+    private func arranged(_ revision: UInt64, _ query: String?) -> ArrangementRecord {
+        ArrangementRecord(tiles: [TileRecord(key: "t\(revision)", folded: 0)], shelves: [], revision: revision, query: query ?? "")
+    }
+
+    func testASearchOverTheTitlesAlreadyHeldDoesNotReadThemAgain() {
+        var titleReads = 0
+        let read = readLibrary(
+            search: "frieren", held: 4,
+            arrangement: { self.arranged(4, $0) },
+            titles: { titleReads += 1; return [] },
+            extras: { _ in SearchExtrasRecord(episodes: [], people: [], genres: [], revision: 4) },
+            revision: { 4 }
+        )
+        XCTAssertNil(read.titles)
+        XCTAssertEqual(titleReads, 0)
+        XCTAssertEqual(read.arrangement.query, "frieren")
+    }
+
+    func testACrawlLandingBetweenTheCallsIsReadAgainSoTheKeysMatchTheTitles() {
+        var revision: UInt64 = 5
+        var moved = false
+        let read = readLibrary(
+            search: nil, held: 5,
+            arrangement: { query in
+                let answer = self.arranged(revision, query)
+                if !moved { moved = true; revision = 6 }
+                return answer
+            },
+            titles: { [title("t\(revision)", [episode("e")])] },
+            extras: { _ in SearchExtrasRecord(episodes: [], people: [], genres: [], revision: revision) },
+            revision: { revision }
+        )
+        XCTAssertEqual(read.revision, 6)
+        XCTAssertEqual(read.titles?.map(\.key), ["t6"])
+    }
+}

@@ -400,6 +400,9 @@ pub struct SearchExtrasRecord {
     /// Directors and studios.
     pub people: Vec<FacetCountRecord>,
     pub genres: Vec<FacetCountRecord>,
+    /// The library these came from; see [`AndroidEngine::library_revision`].
+    #[uniffi(default = 0)]
+    pub revision: u64,
 }
 
 impl From<pstr_core::discover::Facet> for BrowseFacet {
@@ -472,6 +475,13 @@ pub struct ArrangementRecord {
     /// Empty while searching: a shelf of titles the search did not find reads
     /// as the search not working.
     pub shelves: Vec<ShelfRecord>,
+    /// The library the keys are into; see [`AndroidEngine::library_revision`].
+    /// A client holding titles of another revision fetches them again.
+    #[uniffi(default = 0)]
+    pub revision: u64,
+    /// The search this arrangement answers, as it was asked.
+    #[uniffi(default = "")]
+    pub query: String,
 }
 
 /// One flavour and accent resolved into colours, packed as `0xAARRGGBB`.
@@ -1330,7 +1340,9 @@ pub struct AndroidEngine {
     /// Clients carried over from a retired connection, for the next build.
     reusable_clients: Mutex<Option<BTreeMap<String, ShareClient>>>,
     /// The whole library as bridge records, behind the catalog's write counter.
-    library_cache: Mutex<Option<CachedLibrary>>,
+    library_cache: Mutex<Option<Arc<CachedLibrary>>>,
+    /// The last revision a rebuilt library was given.
+    library_revisions: AtomicU64,
     /// Advanced by [`AndroidEngine::stop_crawl`]; a crawl watching it stops.
     crawl_stop: tokio::sync::watch::Sender<u64>,
     /// Serializes offline publication with share removal cleanup.
@@ -1752,6 +1764,7 @@ impl AndroidEngine {
             connecting: tokio::sync::Mutex::new(()),
             reusable_clients: Mutex::new(None),
             library_cache: Mutex::new(None),
+            library_revisions: AtomicU64::new(0),
             crawl_stop: tokio::sync::watch::channel(0).0,
             share_publication: Mutex::new(()),
             share_generation: AtomicU64::new(0),
@@ -2333,6 +2346,14 @@ impl AndroidEngine {
         })
     }
 
+    /// Which build of the library [`AndroidEngine::library`] would return now:
+    /// it moves whenever anything a title record shows has changed, and only
+    /// then, so a client holding the titles of this revision need not fetch
+    /// them again.
+    pub fn library_revision(&self) -> Result<u64, BridgeError> {
+        self.with_library(|cached| cached.revision)
+    }
+
     /// The library grid for `search`, narrowed by `filter`, in `sort` order,
     /// each franchise folded into one tile when `grouped` — and the shelves
     /// above it. Keys into [`AndroidEngine::library`]'s titles, so the records
@@ -2402,6 +2423,8 @@ impl AndroidEngine {
                     })
                     .collect(),
                 shelves,
+                revision: cached.revision,
+                query: query.clone(),
             }
         })
     }
@@ -2447,6 +2470,7 @@ impl AndroidEngine {
                     .collect(),
                 people: facets(found.people),
                 genres: facets(found.genres),
+                revision: cached.revision,
             }
         })
     }
@@ -3438,12 +3462,19 @@ impl AndroidEngine {
         let list = pstr_core::mylist::load(&self.dirs).unwrap_or_default();
         let catalog = self.catalog.lock();
         let writes = catalog.writes();
-        if let Some(cached) = self.library_cache.lock().as_ref()
-            && cached.writes == writes
-            && cached.names == names
-            && cached.list == list
-        {
-            return Ok(read(cached));
+        let hit = self
+            .library_cache
+            .lock()
+            .as_ref()
+            .filter(|cached| {
+                cached.writes == writes && cached.names == names && cached.list == list
+            })
+            .cloned();
+        if let Some(cached) = hit {
+            // The snapshot is immutable: a search over it need not keep a
+            // write, or another reader, waiting on the catalog.
+            drop(catalog);
+            return Ok(read(&cached));
         }
 
         let files = catalog.all_files().map_err(BridgeError::from_display)?;
@@ -3504,7 +3535,8 @@ impl AndroidEngine {
             })
             .collect();
         let added = library.added_at(&first_seen);
-        let cached = CachedLibrary {
+        let cached = Arc::new(CachedLibrary {
+            revision: self.library_revisions.fetch_add(1, Ordering::Relaxed) + 1,
             writes,
             names,
             list,
@@ -3515,7 +3547,7 @@ impl AndroidEngine {
             offline: offline.into_keys().collect(),
             first_seen,
             guides,
-        };
+        });
         let answer = read(&cached);
         *self.library_cache.lock() = Some(cached);
         Ok(answer)
@@ -4417,6 +4449,10 @@ fn normalized_language(language: Option<String>) -> Option<String> {
 
 /// The library conversion, valid while the catalog has not been written to.
 struct CachedLibrary {
+    /// Which build of the library this is, counting up from 1 for the
+    /// engine's life: what a client compares to tell whether the titles it
+    /// holds are still these.
+    revision: u64,
     writes: u64,
     names: TitleNames,
     list: pstr_core::mylist::MyList,
@@ -5717,6 +5753,103 @@ mod tests {
                 ("Mushishi".to_string(), 1, Some("S01E02".to_string())),
             ]
         );
+    }
+
+    #[test]
+    fn the_library_revision_moves_with_what_a_title_shows_and_only_then() {
+        use pstr_core::catalog::CatalogNode;
+
+        let root = std::env::temp_dir().join(format!(
+            "pstr-android-revision-{}-{}",
+            std::process::id(),
+            super::now()
+        ));
+        let engine = AndroidEngine::new(
+            AndroidPaths {
+                config: root.join("config").to_string_lossy().into_owned(),
+                data: root.join("data").to_string_lossy().into_owned(),
+                cache: root.join("cache").to_string_lossy().into_owned(),
+            },
+            Box::<MemorySecrets>::default(),
+        )
+        .expect("engine");
+        let file = |link: &str, name: &str| CatalogNode {
+            share_id: "s".into(),
+            link_id: link.into(),
+            volume_id: "v".into(),
+            parent_link_id: None,
+            name: name.into(),
+            is_folder: false,
+            media_type: None,
+            size: None,
+            active_revision_id: None,
+            parsed: pstr_core::naming::parse(name),
+        };
+        engine
+            .catalog
+            .lock()
+            .replace_share(
+                "s",
+                &[file("a", "Show S01E01.mkv"), file("b", "Show S01E03.mkv")],
+            )
+            .expect("crawl");
+        let arrange = |search: Option<&str>| {
+            engine
+                .arrangement(
+                    search.map(str::to_owned),
+                    super::LibraryFilter::All,
+                    super::LibrarySort::Name,
+                    false,
+                )
+                .expect("arrange")
+        };
+
+        let first = engine.library_revision().expect("revision");
+        let snapshot = engine.library_cache.lock().clone().expect("cached");
+        // Searching, sorting and filtering read the same library.
+        assert_eq!(arrange(Some("show")).revision, first);
+        assert_eq!(arrange(Some("show")).query, "show");
+        assert_eq!(arrange(None).revision, first);
+        assert_eq!(
+            engine
+                .search_extras("show".into())
+                .expect("extras")
+                .revision,
+            first
+        );
+        let reused = engine.library_cache.lock().clone().expect("cached");
+        assert!(Arc::ptr_eq(&snapshot, &reused));
+
+        // Progress is on the record, so it is a new library.
+        engine
+            .save_watch_state("s".into(), "a".into(), 30.0, Some(1_400.0), false)
+            .expect("progress");
+        let watched = engine.library_revision().expect("revision");
+        assert!(watched > first);
+
+        // So is My List.
+        engine.set_on_list("show".into(), true).expect("list");
+        let listed = arrange(None).revision;
+        assert!(listed > watched);
+
+        // And a crawl that brings in an episode.
+        engine
+            .catalog
+            .lock()
+            .replace_share(
+                "s",
+                &[
+                    file("a", "Show S01E01.mkv"),
+                    file("c", "Show S01E02.mkv"),
+                    file("b", "Show S01E03.mkv"),
+                ],
+            )
+            .expect("crawl");
+        let crawled = engine.library_revision().expect("revision");
+        assert!(crawled > listed);
+        assert_eq!(engine.library_revision().expect("revision"), crawled);
+
+        let _ = std::fs::remove_dir_all(root);
     }
 }
 

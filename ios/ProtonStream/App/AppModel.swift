@@ -72,6 +72,11 @@ final class AppModel {
     var account = AccountUiState()
 
     @ObservationIgnored private var searchTask: Task<Void, Never>?
+    /// Which build of the library `titles` are; see `libraryRevision()`.
+    @ObservationIgnored private var revision: UInt64?
+    /// The library read begun last, which alone may publish: a slow search
+    /// for "a" finishing after the one for "ab" must not show its results.
+    @ObservationIgnored private var libraryReads = 0
     @ObservationIgnored private var started = false
     /// Launch and the first `.active` both ask; one crawl answers.
     @ObservationIgnored private var catchingUp = false
@@ -918,6 +923,9 @@ final class AppModel {
         let filter = filter
         let sort = sort
         let grouped = grouped
+        let held = revision
+        libraryReads += 1
+        let request = libraryReads
         do {
             let result = try await run { engine in
                 // Here rather than inside `library()`, which is read-only
@@ -926,8 +934,7 @@ final class AppModel {
                 _ = try engine.pruneOfflineFiles()
                 return Reloaded(
                     shares: try engine.shares(),
-                    titles: try engine.library(search: nil),
-                    arrangement: try engine.arrangement(search: query, filter: filter, sort: sort, grouped: grouped),
+                    library: try readLibrary(engine, filter: filter, sort: sort, grouped: grouped, search: query, held: held),
                     offline: try engine.offlineFiles(),
                     metadataSettings: try engine.metadataSettings(),
                     storage: try engine.storageUsage()
@@ -935,11 +942,10 @@ final class AppModel {
             }
             loading = false
             shares = result.shares
-            titles = result.titles
-            arrangement = result.arrangement
             offline = result.offline
             metadataSettings = result.metadataSettings
             storage = result.storage
+            if request == libraryReads { publish(result.library) }
         } catch {
             loading = false
             message = errorMessage(error)
@@ -951,20 +957,25 @@ final class AppModel {
         let filter = filter
         let sort = sort
         let grouped = grouped
+        let held = revision
+        libraryReads += 1
+        let request = libraryReads
         do {
-            let (titles, arrangement, extras) = try await run { engine in
-                (
-                    try engine.library(search: nil),
-                    try engine.arrangement(search: search, filter: filter, sort: sort, grouped: grouped),
-                    try search.map { try engine.searchExtras(search: $0) }
-                )
+            let read = try await run { engine in
+                try readLibrary(engine, filter: filter, sort: sort, grouped: grouped, search: search, held: held)
             }
-            self.titles = titles
-            self.arrangement = arrangement
-            self.searchExtras = extras
+            if request == libraryReads { publish(read) }
         } catch {
-            message = errorMessage(error)
+            if request == libraryReads { message = errorMessage(error) }
         }
+    }
+
+    /// Show what `readLibrary` read, keeping the titles held when it did not need new ones.
+    private func publish(_ read: LibraryRead) {
+        if let titles = read.titles { self.titles = titles }
+        revision = read.revision
+        arrangement = read.arrangement
+        searchExtras = read.extras
     }
 }
 
@@ -989,9 +1000,61 @@ final class BackgroundTask {
 
 private struct Reloaded: @unchecked Sendable {
     let shares: [ShareRecord]
-    let titles: [TitleRecord]
-    let arrangement: ArrangementRecord
+    let library: LibraryRead
     let offline: [OfflineRecord]
     let metadataSettings: MetadataSettingsRecord
     let storage: StorageUsageRecord
+}
+
+/// One consistent answer: an arrangement, the extras of the same search, and
+/// the titles they are keys into — or nil `titles` when the ones already held
+/// are those. Android's `LibraryRead`.
+struct LibraryRead: @unchecked Sendable {
+    let titles: [TitleRecord]?
+    let arrangement: ArrangementRecord
+    let extras: SearchExtrasRecord?
+    var revision: UInt64 { arrangement.revision }
+}
+
+/// Read the library for `search`, fetching the whole title list only when the
+/// library has moved past `held`, the revision of the titles already held. A
+/// crawl or a save landing between the calls makes them disagree; the read is
+/// then made again, so the keys never point into a different library.
+func readLibrary(
+    search: String?,
+    held: UInt64?,
+    arrangement: (String?) throws -> ArrangementRecord,
+    titles: () throws -> [TitleRecord],
+    extras: (String) throws -> SearchExtrasRecord,
+    revision: () throws -> UInt64
+) rethrows -> LibraryRead {
+    var have = held
+    var fetched: [TitleRecord]?
+    var read: LibraryRead?
+    for _ in 0..<3 {
+        let arranged = try arrangement(search)
+        if arranged.revision != have {
+            fetched = try titles()
+            have = arranged.revision
+        }
+        let found = try search.map(extras)
+        read = LibraryRead(titles: fetched, arrangement: arranged, extras: found)
+        let now = try revision()
+        if now == arranged.revision && (found == nil || found?.revision == now) { break }
+    }
+    return read!
+}
+
+/// `readLibrary` over the engine, arranged as the library is shown.
+private func readLibrary(
+    _ engine: AndroidEngine, filter: LibraryFilter, sort: LibrarySort, grouped: Bool, search: String?, held: UInt64?
+) throws -> LibraryRead {
+    try readLibrary(
+        search: search,
+        held: held,
+        arrangement: { try engine.arrangement(search: $0, filter: filter, sort: sort, grouped: grouped) },
+        titles: { try engine.library(search: nil) },
+        extras: { try engine.searchExtras(search: $0) },
+        revision: { try engine.libraryRevision() }
+    )
 }

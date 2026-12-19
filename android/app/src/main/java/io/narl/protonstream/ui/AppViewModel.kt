@@ -32,6 +32,7 @@ import kotlinx.coroutines.withContext
 import io.narl.protonstream.native.NativeRuntime
 import io.narl.protonstream.settings.SettingsStore
 import io.narl.protonstream.ui.theme.AppearanceState
+import uniffi.pstr_android.AndroidEngine
 import uniffi.pstr_android.ArrangementRecord
 import uniffi.pstr_android.BrowseFacet
 import uniffi.pstr_android.SearchExtrasRecord
@@ -70,6 +71,8 @@ data class AppUiState(
      * an episode it found, stays one the app can show.
      */
     val titles: List<TitleRecord> = emptyList(),
+    /** Which build of the library [titles] are; see `AndroidEngine.libraryRevision`. */
+    val revision: ULong? = null,
     /** What the search found besides titles; null with no search. */
     val searchExtras: SearchExtrasRecord? = null,
     /** The last few searches on this device, newest first. */
@@ -157,6 +160,8 @@ class AppViewModel(context: Context, private val workManager: WorkManager) : Vie
     private val appContext = context.applicationContext
     private val mutableState = MutableStateFlow(AppUiState())
     private val searchQuery = MutableStateFlow("")
+    /** The library read begun last, which alone may publish. */
+    private val libraryReads = LatestRequest()
     val state: StateFlow<AppUiState> = mutableState.asStateFlow()
     /** Launch and coming back both ask; one crawl answers. */
     private var catchingUp = false
@@ -218,7 +223,9 @@ class AppViewModel(context: Context, private val workManager: WorkManager) : Vie
             }
         }
         viewModelScope.launch {
-            searchQuery.debounce(300).distinctUntilChanged().collect { reloadLibrary(it) }
+            // Not the empty query the flow starts with: the first reload
+            // has read the whole library already.
+            searchQuery.drop(1).debounce(300).distinctUntilChanged().collect { reloadLibrary(it) }
         }
         viewModelScope.launch {
             runCatching { withContext(Dispatchers.IO) { NativeRuntime.engine().recentSearches() } }
@@ -1084,6 +1091,8 @@ class AppViewModel(context: Context, private val workManager: WorkManager) : Vie
 
     /** [reload], for a caller that goes on to read what it loaded. */
     private suspend fun reloadNow() {
+        val request = libraryReads.begin()
+        val current = mutableState.value
         runCatching {
             withContext(Dispatchers.IO) {
                 val engine = NativeRuntime.engine()
@@ -1091,12 +1100,10 @@ class AppViewModel(context: Context, private val workManager: WorkManager) : Vie
                 // and cached: a full reload is the one place that has
                 // already paid for a walk of the offline files.
                 engine.pruneOfflineFiles()
-                val current = mutableState.value
                 val query = current.query.takeIf(String::isNotBlank)
                 Reloaded(
                     engine.shares(),
-                    engine.library(null),
-                    engine.arrangement(query, current.filter, current.sort, current.grouped),
+                    readLibrary(engine.source(current), query, current.revision),
                     engine.offlineFiles(),
                     engine.metadataSettings(),
                     engine.storageUsage(),
@@ -1106,12 +1113,11 @@ class AppViewModel(context: Context, private val workManager: WorkManager) : Vie
                 mutableState.update { it.copy(
                     loading = false,
                     shares = result.shares,
-                    titles = result.titles,
-                    arrangement = result.arrangement,
                     offline = result.offline,
                     metadataSettings = result.metadataSettings,
                     storage = result.storage,
                 ) }
+                if (libraryReads.isLatest(request)) publish(result.library)
             }
             .onFailure { error ->
                 mutableState.update { it.copy(loading = false, message = error.reason) }
@@ -1119,20 +1125,28 @@ class AppViewModel(context: Context, private val workManager: WorkManager) : Vie
     }
 
     private suspend fun reloadLibrary(query: String) {
+        val request = libraryReads.begin()
         val current = mutableState.value
         runCatching {
             withContext(Dispatchers.IO) {
-                val engine = NativeRuntime.engine()
-                val search = query.takeIf(String::isNotBlank)
-                Triple(
-                    engine.library(null),
-                    engine.arrangement(search, current.filter, current.sort, current.grouped),
-                    search?.let(engine::searchExtras),
-                )
+                readLibrary(NativeRuntime.engine().source(current), query.takeIf(String::isNotBlank), current.revision)
             }
-        }.onSuccess { (titles, arrangement, extras) ->
-            mutableState.update { it.copy(titles = titles, arrangement = arrangement, searchExtras = extras) }
-        }.onFailure { error -> mutableState.update { it.copy(message = error.reason) } }
+        }.onSuccess { if (libraryReads.isLatest(request)) publish(it) }
+            .onFailure { error ->
+                if (libraryReads.isLatest(request)) mutableState.update { it.copy(message = error.reason) }
+            }
+    }
+
+    /** Show what [readLibrary] read, keeping the titles held when it did not need new ones. */
+    private fun publish(read: LibraryRead) {
+        mutableState.update {
+            it.copy(
+                titles = read.titles ?: it.titles,
+                revision = read.revision,
+                arrangement = read.arrangement,
+                searchExtras = read.extras,
+            )
+        }
     }
 
     private companion object {
@@ -1150,12 +1164,19 @@ class AppViewModel(context: Context, private val workManager: WorkManager) : Vie
 
 private data class Reloaded(
     val shares: List<ShareRecord>,
-    val titles: List<TitleRecord>,
-    val arrangement: ArrangementRecord,
+    val library: LibraryRead,
     val offline: List<OfflineRecord>,
     val metadataSettings: MetadataSettingsRecord,
     val storage: StorageUsageRecord,
 )
+
+/** The engine as [readLibrary] reads it, arranged the way [state] asks. */
+private fun AndroidEngine.source(state: AppUiState) = object : LibrarySource {
+    override fun arrangement(search: String?) = this@source.arrangement(search, state.filter, state.sort, state.grouped)
+    override fun titles() = this@source.library(null)
+    override fun extras(search: String) = this@source.searchExtras(search)
+    override fun revision() = this@source.libraryRevision()
+}
 
 private fun WorkManager.workInfosByTagFlow(tag: String) = callbackFlow {
     val work = getWorkInfosByTagLiveData(tag)
