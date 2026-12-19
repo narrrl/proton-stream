@@ -31,8 +31,8 @@ authors = ["Nils Pukropp <contact@narl.io>"]
 opt-level = 2
 
 [workspace.dependencies]
-proton-sdk = { version = "0.15.5" }
-proton-drive-rs = { version = "0.15.5" }
+proton-sdk = { version = "0.15.6" }
+proton-drive-rs = { version = "0.15.6" }
 # Axion, the self-hosted server, and its own API (`/axion/v1`). Only in a
 # build with the `axion` feature; the Proton build does not link it.
 axion-client = { version = "0.1.2" }

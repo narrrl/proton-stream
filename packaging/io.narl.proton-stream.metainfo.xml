@@ -106,6 +106,7 @@
         <p>Redesigned title pages and library, and accounts with post-quantum encryption.</p>
         <ul>
           <li>Accounts that turned on post-quantum encryption in Proton can sign in and open their folders again.</li>
+          <li>Videos start sooner: a file opens in one round trip, and its key takes less work to unlock.</li>
           <li>Proton's CAPTCHA finishes the sign-in on Windows, an email or SMS code works too, and the puzzle opens in the browser when its window cannot.</li>
           <li>The library is split into Home and All titles, and All titles can be shown as a list.</li>
           <li>Home leaves room for a whole Continue watching row under the banner.</li>

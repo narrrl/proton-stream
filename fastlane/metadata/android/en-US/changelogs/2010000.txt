@@ -2,7 +2,7 @@ Redesigned title pages and Home, and post-quantum accounts.
 
 - Account folders open again when post-quantum encryption is turned on.
 - Proton's email or SMS sign-in check works.
+- Videos start sooner.
 - Title pages open on their episodes, and the playing episode no longer changes when the library refreshes.
-- Continue watching sits above the bottom bar.
 - One download button shows every state, with a retry after a failure.
 - On a TV: a larger Play button, full poster names, and Back returns to where you were.
