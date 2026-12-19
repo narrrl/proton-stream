@@ -262,29 +262,35 @@ struct RootView: View {
                 browsed = []
             }
         }
-        if twoPane {
+        // One structure for both layouts, with the library always first in
+        // it: a rotation or a Split View resize that moves between one pane
+        // and two keeps the library's view, and so how far its grid was
+        // scrolled. Two branches rebuilt it, at the top, on every switch.
+        //
+        // On a phone the library stays underneath the title page rather than
+        // being rebuilt, so going back finds the grid scrolled where it was.
+        let covered = !twoPane && selected != nil
+        ZStack(alignment: .leading) {
             HStack(spacing: 0) {
-                library.frame(width: width * 0.45).environment(\.selectedTitle, selected?.key)
-                Rectangle().fill(scheme.outlineVariant).frame(width: 1).ignoresSafeArea()
-                Group {
-                    if let selected { titlePane(selected, twoPane: true) } else { EmptyState("Choose a title", "Its seasons and episodes open here.") }
-                }
-                .frame(maxWidth: .infinity)
-            }
-        } else {
-            // The library stays underneath the title page rather than being
-            // rebuilt, so going back finds the grid scrolled where it was.
-            ZStack {
                 library
-                    .opacity(selected == nil ? 1 : 0)
-                    .allowsHitTesting(selected == nil)
-                    .accessibilityHidden(selected != nil)
-                    .environment(\.libraryCovered, selected != nil)
-                if let selected {
-                    titlePane(selected, twoPane: false)
-                        .transition(.asymmetric(insertion: .move(edge: .trailing), removal: .opacity.combined(with: .scale(scale: 0.9))))
-                        .zIndex(1)
+                    .frame(width: twoPane ? width * 0.45 : width)
+                    .opacity(covered ? 0 : 1)
+                    .allowsHitTesting(!covered)
+                    .accessibilityHidden(covered)
+                    .environment(\.libraryCovered, covered)
+                    .environment(\.selectedTitle, twoPane ? selected?.key : nil)
+                if twoPane {
+                    Rectangle().fill(scheme.outlineVariant).frame(width: 1).ignoresSafeArea()
+                    Group {
+                        if let selected { titlePane(selected, twoPane: true) } else { EmptyState("Choose a title", "Its seasons and episodes open here.") }
+                    }
+                    .frame(maxWidth: .infinity)
                 }
+            }
+            if !twoPane, let selected {
+                titlePane(selected, twoPane: false)
+                    .transition(.asymmetric(insertion: .move(edge: .trailing), removal: .opacity.combined(with: .scale(scale: 0.9))))
+                    .zIndex(1)
             }
         }
     }

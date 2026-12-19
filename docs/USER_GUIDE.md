@@ -190,7 +190,8 @@ The page opens on the episodes, so the next one is on the first screen.
   tab, and opens a sheet over the page.
 - On a tablet held wide enough, the title's page opens beside the library rather than over it.
   The tile of the open title has a ring in the accent colour, so you can see where you are in
-  the library.
+  the library. Turning the tablet, or resizing the app beside another, keeps the library where it
+  was scrolled.
 
 An episode counts as watched once you have seen 90% of it.
 
