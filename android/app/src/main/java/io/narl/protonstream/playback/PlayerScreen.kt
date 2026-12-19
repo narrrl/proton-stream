@@ -230,6 +230,8 @@ fun PlayerScreen(
     onSaveProgress: (EpisodeRecord, Double, Double, Boolean) -> Unit,
     onMinimize: () -> Unit,
     onClose: () -> Unit,
+    /** The episode left the library while it played; said once, briefly. */
+    gone: Boolean = false,
 ) {
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
@@ -1057,6 +1059,8 @@ fun PlayerScreen(
             }
         }
 
+        GoneNotice(gone, Modifier.align(Alignment.TopCenter))
+
         playbackError?.let { message ->
             Column(
                 Modifier
@@ -1089,6 +1093,35 @@ fun PlayerScreen(
         }
     }
 }
+
+/**
+ * Says that the playing episode is no longer in the library, for a few
+ * seconds after it left. It keeps playing, but with no neighbours: without
+ * this, the missing next and previous look like a broken player.
+ */
+@Composable
+private fun GoneNotice(gone: Boolean, modifier: Modifier = Modifier) {
+    var showing by remember { mutableStateOf(false) }
+    LaunchedEffect(gone) {
+        showing = gone
+        if (gone) {
+            delay(GONE_NOTICE_MS)
+            showing = false
+        }
+    }
+    AnimatedVisibility(showing, modifier = modifier.padding(top = 24.dp), enter = fadeIn(), exit = fadeOut()) {
+        Text(
+            "No longer in the library. It plays on its own.",
+            color = MaterialTheme.colorScheme.onSurface,
+            style = MaterialTheme.typography.labelLarge,
+            modifier = Modifier
+                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f), MaterialTheme.shapes.small)
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+        )
+    }
+}
+
+private const val GONE_NOTICE_MS = 5_000L
 
 /** How long a stall lasts before the player offers to open the episode again. */
 private const val STALL_LIMIT_MS = 20_000L

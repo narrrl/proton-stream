@@ -171,6 +171,9 @@ The picture plays inside the app's window. Move the mouse to show the controls.
 - **Paused** for 5 seconds with the mouse still, the picture dims and shows what you are watching:
   the show's logo or name, the episode, and what it is about. Move the mouse to get the controls
   back.
+- **No longer in the library** shows for a few seconds on a phone, tablet or television when the
+  episode you are watching is removed from its share while it plays. It keeps playing to the
+  end, but on its own: there is no next or previous episode to go to.
 
 ### Keyboard
 

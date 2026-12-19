@@ -115,6 +115,9 @@ final class PlayerHost {
     private(set) var chapters = ChapterPlan(entries: [], creditsStart: nil)
     /// What stopped this episode, until the viewer dismisses it.
     var playbackError: String?
+    /// The open episode left the library while it played, and plays on its
+    /// own with no neighbours. Android's `PlayingEpisode.gone`.
+    private(set) var gone = false
     /// The stream is being opened: the share session, the revision and its
     /// block list, all before mpv has a byte. On an old iPad that is seconds
     /// of a black screen unless something says so.
@@ -184,10 +187,12 @@ final class PlayerHost {
         if self.title?.key == title.key, mediaKey(episodes[target]) == key, player?.endReason == nil {
             self.title = title
             self.episodes = episodes
+            gone = false
             minimized = false
             return
         }
         save()
+        gone = false
         self.title = title
         self.episodes = episodes
         self.index = target
@@ -208,6 +213,7 @@ final class PlayerHost {
         let resolved = resolvePlaying(fresh.playlist, media: current, lastKnown: episode)
         episodes = resolved.episodes
         index = resolved.index
+        gone = !resolved.episodes.isEmpty && !fresh.playlist.contains { mediaKey($0) == current }
     }
 
     func advance() {
@@ -245,6 +251,7 @@ final class PlayerHost {
         index = 0
         minimized = false
         playbackError = nil
+        gone = false
         opening = false
         chapters = ChapterPlan(entries: [], creditsStart: nil)
         OrientationLock.set(false)
