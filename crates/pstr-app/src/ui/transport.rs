@@ -165,7 +165,7 @@ pub fn mini(
                     painter.rect_stroke(
                         rect,
                         radius,
-                        egui::Stroke::new(2.0, theme::accent().gamma_multiply(hover)),
+                        egui::Stroke::new(2.0, theme::accent_ink().gamma_multiply(hover)),
                         egui::StrokeKind::Inside,
                     );
                 }

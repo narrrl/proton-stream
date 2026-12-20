@@ -496,8 +496,9 @@ private fun SettingsSubPage(
 private fun SettingsRail(open: SettingsPage, entries: Map<SettingsPage, FocusRequester>, pick: (SettingsPage) -> Unit) {
     Column(
         Modifier
-            .width(300.dp)
+            .width(248.dp)
             .fillMaxHeight()
+            .verticalScroll(rememberScrollState())
             .padding(vertical = 16.dp)
             .focusProperties { onEnter = { entries.getValue(open).requestFocus() } }
             .focusGroup()
@@ -511,6 +512,8 @@ private fun SettingsRail(open: SettingsPage, entries: Map<SettingsPage, FocusReq
                 leadingContent = { Icon(entry.icon, contentDescription = null) },
                 colors = ListItemDefaults.colors(
                     containerColor = if (chosen) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+                    headlineColor = if (chosen) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
+                    leadingIconColor = if (chosen) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
                 ),
                 modifier = Modifier
                     .focusRequester(entries.getValue(entry))
@@ -566,7 +569,7 @@ private fun SettingAction(
                 supportingColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f),
             )
         },
-        modifier = Modifier.clickable(enabled = enabled, onClick = onClick),
+        modifier = Modifier.focusHighlight(MaterialTheme.shapes.medium).clickable(enabled = enabled, onClick = onClick),
     )
 }
 

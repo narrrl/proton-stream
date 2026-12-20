@@ -142,6 +142,7 @@ internal fun EdgedButton(
     modifier = modifier,
     enabled = enabled,
     shape = Pill,
+    colors = ButtonDefaults.outlinedButtonColors(contentColor = LocalBrand.current.accentInk),
     content = content,
 )
 
@@ -156,6 +157,7 @@ internal fun QuietButton(
     modifier = modifier,
     enabled = enabled,
     shape = Pill,
+    colors = ButtonDefaults.textButtonColors(contentColor = LocalBrand.current.accentInk),
     content = content,
 )
 

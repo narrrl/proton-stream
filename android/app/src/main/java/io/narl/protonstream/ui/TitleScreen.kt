@@ -13,7 +13,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalDensity
 import kotlin.coroutines.cancellation.CancellationException
 import androidx.compose.foundation.clickable
@@ -22,6 +21,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import io.narl.protonstream.ui.theme.LocalBrand
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -207,7 +207,7 @@ internal fun TitleScreen(
         val side = ((maxWidth - READABLE_WIDTH) / 2).coerceAtLeast(0.dp)
         // Shallow: on a phone the picture said what the title was and then
         // took the first screen, and the episodes began below the fold.
-        val backdropHeight = minOf(maxWidth * 9f / 16f, maxHeight * 0.3f)
+        val backdropHeight = minOf(maxWidth * 9f / 16f, maxHeight * if (LocalDensity.current.fontScale > 1.3f) 0.18f else 0.28f)
         val list = rememberLazyListState()
         var mood by remember(title.key) { mutableStateOf<Color?>(null) }
         val veil = moodVeil(mood)
@@ -332,7 +332,12 @@ internal fun TitleScreen(
                     }
                     // Three actions and a menu: the rest are things done once
                     // to a title, not each time it is opened.
-                    Row(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                    FlowRow(
+                        Modifier.fillMaxWidth().padding(top = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        maxItemsInEachRow = if (LocalDensity.current.fontScale > 1.3f) 2 else 3,
+                    ) {
                         TitleAction(
                             if (title.onList) Icons.Default.Check else Icons.Default.Add,
                             "My List",
@@ -590,7 +595,7 @@ private fun TitleTabs(tab: TitleTab, onPick: (TitleTab) -> Unit, modifier: Modif
                 selected = entry == tab,
                 onClick = { onPick(entry) },
                 text = { Text(entry.label) },
-                selectedContentColor = MaterialTheme.colorScheme.primary,
+                selectedContentColor = LocalBrand.current.accentInk,
                 unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
@@ -623,7 +628,7 @@ private fun SeasonBar(
 ) {
     val season = title.seasons.getOrNull(seasonIndex)
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        if (title.seasons.size > SEASON_CHIPS) {
+        if (title.seasons.size > SEASON_CHIPS || LocalDensity.current.fontScale > 1.3f) {
             // A long-running show's row of chips is a scroll of its own; past a
             // handful it is a list to pick from.
             SeasonList(title.seasons, seasonIndex, onPick, Modifier.weight(1f))
@@ -815,12 +820,12 @@ private fun TitleBar(name: String, list: LazyListState, backdrop: Float, onBack:
                 .clip(CircleShape)
                 // A disc behind the arrow over the picture, gone once the bar
                 // is there to sit on.
-                .background(Color.Black.copy(alpha = 0.4f * (1f - solid))),
+                .background(Color.Black.copy(alpha = if (solid < 0.9f) 0.62f else 0f)),
         ) {
             Icon(
                 Icons.AutoMirrored.Filled.ArrowBack,
                 contentDescription = "Back to library",
-                tint = lerp(Color.White, scheme.onSurface, solid),
+                tint = if (solid < 0.9f) Color.White else scheme.onSurface,
             )
         }
         Text(
@@ -828,7 +833,7 @@ private fun TitleBar(name: String, list: LazyListState, backdrop: Float, onBack:
             style = MaterialTheme.typography.titleLarge,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f).padding(end = 16.dp).graphicsLayer { alpha = solid },
+            modifier = Modifier.weight(1f).padding(end = 16.dp).graphicsLayer { alpha = if (solid >= 0.9f) 1f else 0f },
         )
     }
 }
@@ -903,7 +908,7 @@ private fun FranchiseTile(title: TitleRecord, here: Boolean, onClick: () -> Unit
                 .clip(MaterialTheme.shapes.medium)
                 .then(
                     if (here) {
-                        Modifier.border(2.dp, MaterialTheme.colorScheme.primary, MaterialTheme.shapes.medium)
+                        Modifier.border(2.dp, LocalBrand.current.accentInk, MaterialTheme.shapes.medium)
                     } else {
                         Modifier
                     },

@@ -259,7 +259,7 @@ fn row(ui: &mut egui::Ui, art: &mut Art<'_>, found: &TitleMetadata) -> egui::Res
         ui.painter().rect_stroke(
             response.rect,
             egui::CornerRadius::same(theme::radius::SM),
-            egui::Stroke::new(1.5, theme::accent()),
+            egui::Stroke::new(1.5, theme::accent_ink()),
             egui::StrokeKind::Inside,
         );
     }

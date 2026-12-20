@@ -158,7 +158,7 @@ private struct ShareRow: View {
 
     var body: some View {
         HStack(spacing: 16) {
-            Image(systemName: "folder.badge.person.crop").font(.system(size: 20)).foregroundStyle(scheme.primary).frame(width: 24)
+            Image(systemName: "folder.badge.person.crop").font(.system(size: 20)).foregroundStyle(scheme.accentInk).frame(width: 24)
             VStack(alignment: .leading, spacing: 2) {
                 Text(share.name).textStyle(.bodyLarge, semibold: true).foregroundStyle(scheme.onSurface)
                 Text(share.fromAccount ? "Folder of your Drive"

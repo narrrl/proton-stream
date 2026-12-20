@@ -56,6 +56,7 @@ struct Scheme: Equatable {
     /// `background` as the bridge hands it over, for the shared colour work
     /// that takes it back — `Scheme.veil`.
     let backgroundArgb: UInt32
+    let accentInk: Color
     let primary: Color
     let onPrimary: Color
     let primaryContainer: Color
@@ -99,6 +100,7 @@ struct Scheme: Equatable {
     init(_ palette: PaletteRecord) {
         light = palette.light
         backgroundArgb = palette.background
+        accentInk = argb(palette.accentInk)
         primary = argb(palette.accent)
         onPrimary = argb(palette.onAccent)
         primaryContainer = argb(palette.accentDim)
@@ -184,11 +186,12 @@ let protonFallback = PaletteRecord(
     muted: 0xFFAA_A4BD,
     accent: 0xFF6D_4AFF,
     accentAlt: 0xFF6D_4AFF,
-    accentDim: 0xFF53_38C4,
+    accentDim: 0xFF41_2C9B,
+    accentInk: 0xFFA3_95FF,
     onAccent: 0xFFF4_F2FA,
-    danger: 0xFFE0_5561,
+    danger: 0xFFE5_858B,
     elevated: 0xFF3A_324B,
-    dangerDim: 0xFF7F_2F38,
+    dangerDim: 0xFF82_4A4F,
     highlight: 0xFFD6_9B77,
     light: false
 )

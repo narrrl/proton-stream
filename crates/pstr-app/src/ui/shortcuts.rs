@@ -80,7 +80,7 @@ pub fn show(ctx: &egui::Context) -> bool {
                                 theme::Role::Label
                                     .rich(*key)
                                     .monospace()
-                                    .color(theme::accent()),
+                                    .color(theme::accent_ink()),
                             );
                             ui.label(theme::Role::Body.rich(*what));
                             ui.end_row();

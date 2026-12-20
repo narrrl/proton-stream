@@ -21,7 +21,7 @@ struct ProtonButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .textStyle(.labelLarge)
-            .lineLimit(1)
+            .lineLimit(expand ? 2 : 1)
             .padding(.horizontal, kind == .quiet ? 12 : 24)
             .frame(maxWidth: expand ? .infinity : nil)
             // 40pt drawn, inside the 48pt a finger is given.
@@ -34,7 +34,7 @@ struct ProtonButtonStyle: ButtonStyle {
                         .strokeBorder(enabled ? scheme.outline : scheme.onSurface.opacity(0.12))
                 }
             }
-            .opacity(configuration.isPressed ? 0.8 : 1)
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
             .contentShape(Rectangle())
             .padding(.vertical, 4)
     }
@@ -45,7 +45,7 @@ struct ProtonButtonStyle: ButtonStyle {
         case .accent: return scheme.onPrimary
         case .tonal: return scheme.onSecondaryContainer
         case .glass: return scheme.onBackground
-        case .edged, .quiet: return scheme.primary
+        case .edged, .quiet: return scheme.accentInk
         }
     }
 

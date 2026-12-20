@@ -104,7 +104,7 @@ internal val WIDE_WIDTH = 248.dp
 private val CARD_SHAPE = RoundedCornerShape(CORNER.dp)
 
 /** How much a focused card grows: noticeable, without hiding its neighbours. */
-private const val FOCUSED_SCALE = 1.08f
+private const val FOCUSED_SCALE = 1.05f
 
 /**
  * The outline a focused card wears: the accent, solid, standing off the card,
@@ -202,20 +202,18 @@ internal fun PosterCard(
         }
         // The name in full once the card has the focus, running across if it
         // is wider than the card, with what tells it from a title of a
-        // similar name — its year and size — on a line of its own. That line
-        // is kept, empty, under every other card, so moving the focus never
-        // shifts the rows.
+        // similar name — its year and size — on a line of its own. Keep the caption visible before focus, too.
         Text(
             title.displayName,
             style = MaterialTheme.typography.labelLarge,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier
-                .padding(top = 8.dp)
+                .padding(top = 12.dp)
                 .then(if (focused) Modifier.basicMarquee(initialDelayMillis = MARQUEE_DELAY_MS) else Modifier),
         )
         Text(
-            if (focused) title.caption() else "",
+            title.caption(),
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
@@ -282,7 +280,7 @@ internal fun EpisodeCard(
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 8.dp),
+            modifier = Modifier.padding(top = 12.dp).then(if (focused) Modifier.basicMarquee(initialDelayMillis = MARQUEE_DELAY_MS) else Modifier),
         )
         Text(
             caption,
@@ -418,8 +416,8 @@ internal fun BoxScope.PageBackdrop(title: TitleRecord?, height: Float = 0.8f) {
             .fillMaxHeight(height),
     ) {
         title?.let { Backdrop(it, Modifier.fillMaxSize()) }
-        Box(Modifier.fillMaxSize().background(horizontalScrim(background, to = 0.7f)))
-        Box(Modifier.fillMaxSize().background(verticalScrim(background, from = 0.4f)))
+        Box(Modifier.fillMaxSize().background(horizontalScrim(background, from = 0.32f, to = 0.89f)))
+        Box(Modifier.fillMaxSize().background(verticalScrim(background, from = 0.25f, to = 0.78f)))
     }
 }
 

@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -42,7 +41,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Button
 import androidx.tv.material3.ExperimentalTvMaterial3Api
-import androidx.tv.material3.FilterChip
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import io.narl.protonstream.ui.AppUiState
@@ -96,6 +94,7 @@ internal fun TvHome(
     page: LazyListState,
     heroKey: () -> String?,
     onHero: (String) -> Unit,
+    catalog: Boolean = false,
 ) {
     val resumable = remember(state.titles) { continueWatching(state.titles) }
     val byKey = state.byKey
@@ -130,17 +129,17 @@ internal fun TvHome(
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val across = postersAcross(maxWidth)
-        TvHero(heroKey, byKey, fallback)
+        if (!catalog) TvHero(heroKey, byKey, fallback)
         Column(Modifier.fillMaxSize()) {
-            Spacer(Modifier.fillMaxHeight(HERO_SHARE))
+            if (!catalog) Spacer(Modifier.fillMaxHeight(HERO_SHARE))
             ScrollsTo(ROW_LEAD) {
                 LazyColumn(
                     state = page,
                     modifier = Modifier.fillMaxWidth().weight(1f),
-                    contentPadding = PaddingValues(bottom = TV_TOP),
+                    contentPadding = PaddingValues(top = if (catalog) TV_TOP else 0.dp, bottom = TV_TOP),
                     verticalArrangement = Arrangement.spacedBy(PAGE_SPACING),
                 ) {
-                    if (resumable.isNotEmpty()) {
+                    if (!catalog && resumable.isNotEmpty()) {
                         item(key = "continue") {
                             CardRow("Continue watching", state = rows("continue")) {
                                 items(resumable, key = { "${it.episode.shareId}/${it.episode.linkId}" }) { entry ->
@@ -162,7 +161,7 @@ internal fun TvHome(
                     }
                     // Only over the whole library: under a filter, a shelf of titles
                     // the rows below are hiding reads as the filter not working.
-                    if (state.filter == LibraryFilter.ALL) {
+                    if (!catalog && state.filter == LibraryFilter.ALL) {
                         shelves.forEach { (label, titles) ->
                             item(key = "shelf-$label") {
                                 CardRow(label, state = rows("shelf-$label")) {
@@ -180,14 +179,11 @@ internal fun TvHome(
                         }
                     }
                     item(key = "all-heading") {
-                        Column(Modifier.padding(horizontal = TV_SIDE).padding(top = 8.dp)) {
-                            Text("All titles", style = MaterialTheme.typography.titleMedium)
-                            Row(
-                                Modifier.padding(top = 8.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                LibraryFilter.entries.forEach { filter ->
-                                    FilterChip(
+                        Column(Modifier.padding(top = 8.dp)) {
+                            Text("All titles", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = TV_SIDE))
+                            TvFilterRow {
+                                items(LibraryFilter.entries, key = { it.name }) { filter ->
+                                    TvFilterChip(
                                         selected = filter == state.filter,
                                         onClick = { actions.onFilter(filter) },
                                     ) { Text(filter.label()) }
@@ -340,7 +336,7 @@ private fun BoxScope.TvHero(heroKey: () -> String?, byKey: Map<String, TitleReco
     val shown = if (hero.key == wanted.key) wanted else hero
     PageBackdrop(shown)
     Column(Modifier.fillMaxSize()) {
-        HeroText(shown, Modifier.fillMaxHeight(HERO_SHARE))
+        HeroText(wanted, Modifier.fillMaxHeight(HERO_SHARE))
     }
 }
 
@@ -350,7 +346,12 @@ private fun HeroText(title: TitleRecord, modifier: Modifier = Modifier) {
         modifier.fillMaxWidth(HERO_TEXT_WIDTH).padding(start = TV_SIDE, top = TV_TOP, end = 16.dp, bottom = 8.dp),
         verticalArrangement = Arrangement.Bottom,
     ) {
-        TitleName(title, Modifier.height(HERO_LOGO))
+        Text(
+            title.displayName,
+            style = MaterialTheme.typography.headlineMedium,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
         Text(
             copperStar(heroLine(title)),
             style = MaterialTheme.typography.bodyMedium,
@@ -419,12 +420,11 @@ internal fun TvMessage(heading: String, body: String?, action: Pair<String, () -
 private const val HERO_SETTLE_MS = 300L
 
 /** The share of the screen the title in front takes, above the rows. */
-private const val HERO_SHARE = 0.44f
+private const val HERO_SHARE = 0.40f
 
 /** How far across the synopsis runs, leaving the picture clear to its right. */
-private const val HERO_TEXT_WIDTH = 0.55f
+private const val HERO_TEXT_WIDTH = 0.60f
 
-private val HERO_LOGO = 60.dp
 private val GRID_GAP = 20.dp
 
 /** The home page's gap between its rows and headings. */

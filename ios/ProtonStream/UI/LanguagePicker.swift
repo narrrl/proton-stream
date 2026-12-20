@@ -107,7 +107,7 @@ private struct LanguageSheet: View {
             HStack(spacing: 16) {
                 Image(systemName: selected ? "largecircle.fill.circle" : "circle")
                     .font(.system(size: 20))
-                    .foregroundStyle(selected ? scheme.primary : scheme.onSurfaceVariant)
+                    .foregroundStyle(selected ? scheme.accentInk : scheme.onSurfaceVariant)
                 Text(name).textStyle(.bodyLarge).foregroundStyle(scheme.onSurface)
                 Spacer()
             }

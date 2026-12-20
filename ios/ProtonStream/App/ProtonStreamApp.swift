@@ -24,7 +24,7 @@ struct ProtonStreamApp: App {
                 .environment(model)
                 .environment(\.scheme, scheme)
                 .preferredColorScheme(scheme.colorScheme)
-                .tint(scheme.primary)
+                .tint(scheme.accentInk)
                 .font(.inter(.bodyLarge))
                 .background(scheme.background.ignoresSafeArea())
                 .task { await appearance.load() }

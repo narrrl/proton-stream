@@ -10,6 +10,14 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.onRoot
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.unit.Density
 import androidx.test.core.app.ApplicationProvider
 import androidx.work.testing.WorkManagerTestInitHelper
@@ -74,16 +82,22 @@ class ScreenshotTest {
 
     private fun captureLight(name: String, content: @Composable () -> Unit) {
         AppearanceState.apply(PROTON_LIGHT)
-        capture(name, content)
+        capture(name, content = content)
     }
 
-    private fun capture(name: String, content: @Composable () -> Unit) {
+    private fun capture(name: String, focus: String? = null, content: @Composable () -> Unit) {
         compose.setContent {
             ProtonStreamTheme {
                 CompositionLocalProvider(LocalArtworkLoading provides false) {
                     Surface(color = MaterialTheme.colorScheme.background) { content() }
                 }
             }
+        }
+        if (focus != null) {
+            val filter = compose.onNodeWithText(focus)
+            filter.requestFocus()
+            compose.waitForIdle()
+            filter.assertIsFocused().assertIsSelected()
         }
         compose.onRoot().captureRoboImage("src/test/screenshots/$name.png")
     }
@@ -108,6 +122,26 @@ class ScreenshotTest {
     @Config(qualifiers = RobolectricDeviceQualifiers.Television1080p)
     fun `the television's home`() = capture("tv-home") {
         TvTheme { TvHome(MATCHED, TV_ACTIONS, { LazyListState() }, LazyListState(), { null }, {}) }
+    }
+
+    @OptIn(ExperimentalComposeUiApi::class)
+    private fun selectedFilter(name: String) = capture(name, focus = "All") {
+        val modes = LocalInputModeManager.current
+        LaunchedEffect(Unit) { modes.requestInputMode(InputMode.Keyboard) }
+        TvTheme {
+            TvHome(MATCHED, TV_ACTIONS, { LazyListState() }, LazyListState(), { null }, {}, catalog = true)
+        }
+    }
+
+    @Test
+    @Config(qualifiers = RobolectricDeviceQualifiers.Television1080p)
+    fun `the current TV category stays readable under focus`() = selectedFilter("tv-filter-focused")
+
+    @Test
+    @Config(qualifiers = RobolectricDeviceQualifiers.Television1080p)
+    fun `the current TV category stays readable under focus in light mode`() {
+        AppearanceState.apply(PROTON_LIGHT)
+        selectedFilter("tv-filter-focused-light")
     }
 
     @Test
@@ -270,14 +304,15 @@ class ScreenshotTest {
             cardHover = 0xFFE3DEEDu,
             border = 0xFFE3DEEDu,
             text = 0xFF1B1340u,
-            muted = 0xFF615970u,
+            muted = 0xFF5D556Bu,
             accent = 0xFF6D4AFFu,
-            accentAlt = 0xFFB65BD6u,
-            accentDim = 0xFFCBC4FDu,
+            accentAlt = 0xFF6D4AFFu,
+            accentDim = 0xFFDAD5FDu,
+            accentInk = 0xFF573ACFu,
             onAccent = 0xFFFAF9FCu,
-            danger = 0xFFB42339u,
+            danger = 0xFFA92035u,
             elevated = 0xFFD4CCE1u,
-            dangerDim = 0xFFE9D8DCu,
+            dangerDim = 0xFFE7D8DBu,
             highlight = 0xFFB47456u,
             light = true,
         )

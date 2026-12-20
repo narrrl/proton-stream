@@ -257,7 +257,7 @@ class TvTest {
 
     @OptIn(ExperimentalComposeUiApi::class)
     @Test
-    fun `a focused poster names its title in full with its size without moving the row`() {
+    fun `poster captions stay visible as focus moves without changing row height`() {
         val one = io.narl.protonstream.titleRecord("one", io.narl.protonstream.episodeRecord("e1"), name = "Cowboy Bebop")
         val two = io.narl.protonstream.titleRecord(
             "two",
@@ -283,7 +283,7 @@ class TvTest {
         compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.OnLongClick))[1].requestFocus()
         compose.waitForIdle()
         compose.onNode(hasText("2 episodes")).assertExists()
-        compose.onNode(hasText("1 episode")).assertDoesNotExist()
+        compose.onNode(hasText("1 episode")).assertExists()
         assertEquals(before, compose.onNodeWithTag("two").getBoundsInRoot().height)
         assertEquals(before, compose.onNodeWithTag("one").getBoundsInRoot().height)
     }

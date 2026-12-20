@@ -414,7 +414,7 @@ private struct AppearancePicker: View {
     @State private var swatches: [AccentChoice: Color] = [:]
 
     private static let accents: [AccentChoice] = [.mauve, .pink, .sky, .pinkSky, .lavender, .blue, .teal, .peach, .copper, .red]
-    private static let flavors: [FlavorChoice] = [.proton, .protonLight, .mocha, .macchiato, .frappe, .latte, .persona5]
+    private static let flavors: [FlavorChoice] = [.proton, .protonLight, .mocha, .macchiato, .frappe, .latte]
     private static let names: [TitleNamesChoice] = [.library, .english, .romaji]
 
     var body: some View {
@@ -541,7 +541,6 @@ private extension FlavorChoice {
         case .frappe: "Catppuccin Frappé"
         case .macchiato: "Catppuccin Macchiato"
         case .mocha: "Catppuccin Mocha"
-        case .persona5: "Persona 5"
         }
     }
 }

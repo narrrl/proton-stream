@@ -42,6 +42,7 @@ class SchemeRolesTest {
         accent = 0xFF191A1Bu,
         accentAlt = 0xFF1C1D1Eu,
         accentDim = 0xFF1F2021u,
+        accentInk = 0xFFA48BFFu,
         onAccent = 0xFF222324u,
         danger = 0xFF252627u,
         elevated = 0xFF28292Au,

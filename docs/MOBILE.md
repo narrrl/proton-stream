@@ -81,6 +81,8 @@ The app appears in the TV launcher and has a layout of its own for the TV, made 
   it: **Continue watching**, then the same rows as on the phone (new episodes, **My List**, what
   was added, and so on), and every title with the same filters as on the phone. The row you are on
   moves up under the top, and the card you are on stays at the left.
+- Choose **All titles** in the left menu to go straight to the filters and posters.
+  The filled category stays selected as you move the focus ring. Press **OK** to change it.
 - A title's page opens with **Play** (or **Resume**, with the minutes left) ready, so **OK**
   starts it. **Down** from it goes straight to that episode in the list, however far down the
   season it is. Move up from there for the season chips, down for the rest of the season and for

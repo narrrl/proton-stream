@@ -340,7 +340,6 @@ pub enum FlavorChoice {
     Frappe,
     Macchiato,
     Mocha,
-    Persona5,
 }
 
 /// The one strong colour. The shared `pstr_core::appearance::Accent`.
@@ -514,6 +513,7 @@ pub struct PaletteRecord {
     pub accent: u32,
     pub accent_alt: u32,
     pub accent_dim: u32,
+    pub accent_ink: u32,
     pub on_accent: u32,
     pub danger: u32,
     /// One step further from the page than `card_hover`.
@@ -4556,7 +4556,6 @@ fn appearance_record(appearance: Appearance) -> AppearanceRecord {
             Flavor::Frappe => FlavorChoice::Frappe,
             Flavor::Macchiato => FlavorChoice::Macchiato,
             Flavor::Mocha => FlavorChoice::Mocha,
-            Flavor::Persona5 => FlavorChoice::Persona5,
         },
         accent: match appearance.accent {
             Accent::Mauve => AccentChoice::Mauve,
@@ -4622,7 +4621,6 @@ fn appearance_choice(record: AppearanceRecord) -> Appearance {
             FlavorChoice::Frappe => Flavor::Frappe,
             FlavorChoice::Macchiato => Flavor::Macchiato,
             FlavorChoice::Mocha => Flavor::Mocha,
-            FlavorChoice::Persona5 => Flavor::Persona5,
         },
         accent: match record.accent {
             AccentChoice::Mauve => Accent::Mauve,
@@ -4667,6 +4665,7 @@ fn palette_record(record: &AppearanceRecord) -> PaletteRecord {
         accent: palette.accent.argb(),
         accent_alt: palette.accent_alt.argb(),
         accent_dim: palette.accent_dim.argb(),
+        accent_ink: palette.accent_ink.argb(),
         on_accent: palette.on_accent.argb(),
         danger: palette.danger.argb(),
         elevated: elevated.argb(),

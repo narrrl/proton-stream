@@ -226,29 +226,24 @@ fn grid_line(
     actions: &mut Vec<Action>,
 ) {
     let search = search.trim();
-    ui.horizontal(|ui| {
-        ui::section(
-            ui,
-            &if search.is_empty() {
-                plural(count, "title")
-            } else {
-                format!("{} matching {search:?}", plural(count, "title"))
-            },
-        );
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            shelf_controls(ui, view, actions);
-            if is_arranged(view) {
-                ui.add_space(theme::space::M);
-                if ui
-                    .button("Reset")
-                    .on_hover_text("Every title, franchises folded, in the default order")
-                    .clicked()
-                {
-                    actions.push(Action::ResetShelf);
-                }
-            }
-        });
+    let heading = if search.is_empty() {
+        plural(count, "title")
+    } else {
+        format!("{} matching {search:?}", plural(count, "title"))
+    };
+    ui.horizontal_wrapped(|ui| {
+        ui::section(ui, &heading);
+        if is_arranged(view)
+            && ui
+                .button("Reset")
+                .on_hover_text("Every title, franchises folded, in the default order")
+                .clicked()
+        {
+            actions.push(Action::ResetShelf);
+        }
     });
+    ui.add_space(theme::space::XS);
+    ui.horizontal_wrapped(|ui| shelf_controls(ui, view, actions));
 }
 
 /// Whether the grid is filtered, sorted or grouped otherwise than it opens.
@@ -457,7 +452,7 @@ fn featured_from<'a>(
 }
 
 /// The tallest the banner grows, on a large display.
-const HERO_MAX: f32 = 620.0;
+const HERO_MAX: f32 = 520.0;
 /// The shortest: a strip with the name, the episode and Resume, and no
 /// synopsis.
 const HERO_STRIP: f32 = 240.0;
@@ -474,8 +469,10 @@ const DEFAULT_BELOW: f32 = 260.0;
 /// most visits open the page. Without one, it is a share of the `window`.
 fn hero_height(window: f32, viewport: f32, below: Option<f32>) -> f32 {
     match below {
-        Some(below) => (viewport - below).clamp(HERO_STRIP, HERO_MAX),
-        None => (window * 0.56).clamp(320.0, HERO_MAX),
+        Some(below) => (viewport - below)
+            .min(viewport * 0.50)
+            .clamp(HERO_STRIP, HERO_MAX),
+        None => (window * 0.50).clamp(320.0, HERO_MAX),
     }
 }
 
@@ -693,7 +690,7 @@ fn backdrop(
     if !art.has_wide_art(title)
         && let Some((poster, pstr_core::metadata::ArtShape::Portrait)) = art.poster(title)
     {
-        const INSET: f32 = 40.0;
+        const INSET: f32 = ui::PAGE_MARGIN.x;
         let height = rect.height() - 2.0 * INSET - 40.0;
         let size = egui::vec2(height * 2.0 / 3.0, height);
         let at = egui::Rect::from_min_size(
@@ -882,15 +879,37 @@ fn dots(
     picked
 }
 
-/// The filter pills, the order and the grouping, at the right of the grid's
-/// heading.
+/// Keep filters and density together. Wrap before sort and grouping as a pair.
 fn shelf_controls(ui: &mut egui::Ui, view: &LibraryView, actions: &mut Vec<Action>) {
-    // Right to left: the layout first, so it ends up last.
+    if ui.available_width() < 1100.0 {
+        egui::ComboBox::from_id_salt("library-filter")
+            .selected_text(view.filter.label())
+            .show_ui(ui, |ui| {
+                for filter in Filter::ALL {
+                    if ui
+                        .selectable_label(filter == view.filter, filter.label())
+                        .clicked()
+                    {
+                        actions.push(Action::SetShelf(filter, view.sort));
+                    }
+                }
+            });
+    } else {
+        let filters = Filter::ALL.map(|filter| (filter, filter.label()));
+        if let Some(filter) = ui::widgets::segmented(ui, view.filter, &filters) {
+            actions.push(Action::SetShelf(filter, view.sort));
+        }
+    }
+    ui.add_space(theme::space::M);
     let layouts = [(Density::Grid, "Grid"), (Density::List, "List")];
     if let Some(density) = ui::widgets::segmented(ui, view.density, &layouts) {
         actions.push(Action::SetDensity(density));
     }
-    ui.add_space(theme::space::S);
+    if ui.available_rect_before_wrap().width() < 240.0 {
+        ui.end_row();
+    } else {
+        ui.add_space(theme::space::S);
+    }
     let sort = egui::ComboBox::from_id_salt("library-sort")
         .selected_text(view.sort.label())
         .width(150.0)
@@ -929,11 +948,6 @@ fn shelf_controls(ui: &mut egui::Ui, view: &LibraryView, actions: &mut Vec<Actio
         .changed()
     {
         actions.push(Action::SetGrouped(grouped));
-    }
-    ui.add_space(theme::space::L);
-    let filters = Filter::ALL.map(|filter| (filter, filter.label()));
-    if let Some(filter) = ui::widgets::segmented(ui, view.filter, &filters) {
-        actions.push(Action::SetShelf(filter, view.sort));
     }
 }
 
@@ -1085,6 +1099,8 @@ fn grid(
     let (minimum, aspect) = tile_shape(tiles);
     let grid = ui::columns_of(ui.available_width(), minimum);
     let row_height = ui::card_height(grid.width, aspect);
+    // Leave room above the first row for the raised poster and focus ring.
+    ui.add_space(theme::space::M);
     for (row, chunk) in titles.chunks(grid.columns).enumerate() {
         // A row scrolled out of view is only its height. Laying it out anyway
         // costs a subtitle and an artwork lookup per card per frame, and while
@@ -1537,6 +1553,33 @@ mod tests {
     }
 
     #[test]
+    fn catalog_controls_stay_within_narrow_and_wide_windows() {
+        let ctx = egui::Context::default();
+        theme::install_fonts(&ctx);
+        theme::apply(&ctx, Default::default());
+        let mut view = LibraryView::default();
+        view.filter = Filter::Unwatched;
+        view.sort = Sort::Recent;
+        for width in [360.0, 480.0, 640.0, 1024.0, 1100.0, 1440.0] {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(width, 720.0),
+                )),
+                ..Default::default()
+            };
+            let _ = ctx.run_ui(input, |ui| {
+                grid_line(ui, &view, 67, "", &mut Vec::new());
+                assert!(
+                    ui.min_rect().right() <= width + 1.0,
+                    "{width}: {:?}",
+                    ui.min_rect()
+                );
+            });
+        }
+    }
+
+    #[test]
     fn reset_is_offered_only_once_the_grid_is_arranged_otherwise() {
         let mut view = LibraryView::default();
         assert!(!is_arranged(&view));
@@ -1549,8 +1592,8 @@ mod tests {
 
     #[test]
     fn the_banner_leaves_room_for_a_whole_continue_watching_row() {
-        // 700 high, 260 of it the row: the banner takes the 440 left.
-        assert_eq!(hero_height(760.0, 700.0, Some(260.0)), 440.0);
+        // The banner uses at most half the viewport, even with room to spare.
+        assert_eq!(hero_height(760.0, 700.0, Some(260.0)), 350.0);
         // A tall window still stops at the banner's full height.
         assert_eq!(hero_height(1440.0, 1380.0, Some(260.0)), HERO_MAX);
     }
@@ -1562,7 +1605,7 @@ mod tests {
 
     #[test]
     fn without_anything_to_resume_the_banner_is_a_share_of_the_window() {
-        assert_eq!(hero_height(1000.0, 940.0, None), 560.0);
+        assert_eq!(hero_height(1000.0, 940.0, None), 500.0);
         assert_eq!(hero_height(400.0, 340.0, None), 320.0);
     }
 

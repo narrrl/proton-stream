@@ -249,7 +249,7 @@ fn palette_card(ui: &mut egui::Ui, appearance: Appearance, flavor: Flavor) -> eg
         );
 
         let ring = if selected {
-            egui::Stroke::new(2.0, theme::accent())
+            egui::Stroke::new(2.0, theme::accent_ink())
         } else {
             egui::Stroke::new(
                 1.0,

@@ -27,6 +27,7 @@ struct TitleView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.scheme) private var scheme
     @Environment(\.openURL) private var openURL
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var showMatch = false
     @State private var downloading: DownloadRequest?
     @State private var overviewOpen = false
@@ -76,7 +77,7 @@ struct TitleView: View {
             // On a tablet the page keeps a phone's reading width, centred. The
             // backdrop still spans the window, but no taller than about half.
             let side = max((geometry.size.width - readableWidth) / 2, 0)
-            let backdropHeight = min(geometry.size.width * 9 / 16, geometry.size.height * 0.55)
+            let backdropHeight = min(geometry.size.width * 9 / 16, geometry.size.height * (typeSize >= .xLarge ? 0.18 : 0.28))
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 8) {
                     backdrop(height: backdropHeight + geometry.safeAreaInsets.top, barFrom: backdropHeight - 2 * titleBarHeight)
@@ -192,11 +193,11 @@ struct TitleView: View {
             Button(action: onBack) {
                 Image(systemName: "chevron.backward")
                     .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(solid > 0.5 ? scheme.onSurface : .white)
+                    .foregroundStyle(solid >= 0.9 ? scheme.onSurface : .white)
                     .frame(width: 40, height: 40)
                     // A disc behind the arrow over the picture, gone once the
                     // bar is there to sit on.
-                    .background(.black.opacity(0.4 * (1 - solid)), in: Circle())
+                    .background(.black.opacity(solid < 0.9 ? 0.62 : 0), in: Circle())
                     .frame(width: 48, height: 48)
             }
             .accessibilityLabel("Back to library")
@@ -205,13 +206,12 @@ struct TitleView: View {
                 .textStyle(.titleLarge)
                 .foregroundStyle(scheme.onSurface)
                 .lineLimit(1)
-                .opacity(solid)
+                .opacity(solid >= 0.9 ? 1 : 0)
                 .padding(.trailing, 16)
             Spacer(minLength: 0)
         }
         .frame(height: titleBarHeight)
         .background(scheme.surfaceContainer.opacity(solid).ignoresSafeArea(edges: .top))
-        .animation(.easeOut(duration: 0.15), value: solid > 0.5)
     }
 
     @ViewBuilder private func heading(playlist: [EpisodeRecord], nextUp: Int, upNext: EpisodeRecord?) -> some View {
@@ -246,7 +246,10 @@ struct TitleView: View {
             .padding(.top, 16)
             // Three actions and a menu: the rest are done once to a title,
             // not each time it is opened.
-            HStack(spacing: 0) {
+            LazyVGrid(
+                columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: typeSize >= .xLarge ? 2 : 4),
+                spacing: 8
+            ) {
                 TitleAction(icon: title.onList ? "checkmark" : "plus", label: "My List") {
                     model.setOnList(title, !title.onList)
                 }
@@ -496,7 +499,7 @@ struct TitleView: View {
 
     private func seasonChips(season: SeasonRecord?, side: CGFloat) -> some View {
         HStack(spacing: 0) {
-            if title.seasons.count > seasonChipsMax {
+            if title.seasons.count > seasonChipsMax || typeSize >= .xLarge {
                 // A long-running show's row of chips is a scroll of its own;
                 // past a handful it is a list to pick from.
                 Menu {
@@ -513,7 +516,7 @@ struct TitleView: View {
                     .textStyle(.labelLarge)
                     .foregroundStyle(scheme.onSecondaryContainer)
                     .padding(.horizontal, 12)
-                    .frame(height: 32)
+                    .frame(minHeight: 44)
                     .background(scheme.secondaryContainer, in: RoundedRectangle(cornerRadius: Corner.standard))
                 }
                 Spacer(minLength: 0)
@@ -559,7 +562,7 @@ struct FilterChip: View {
                 Text(label).textStyle(.labelLarge)
             }
             .padding(.horizontal, 12)
-            .frame(height: 32)
+            .frame(minHeight: 44)
             .foregroundStyle(selected ? scheme.onSecondaryContainer : scheme.onSurfaceVariant)
             .background(selected ? scheme.secondaryContainer : .clear, in: RoundedRectangle(cornerRadius: Corner.standard))
             .overlay {
@@ -583,7 +586,7 @@ private struct FranchiseTile: View {
                 .aspectRatio(2 / 3, contentMode: .fit)
                 .clipShape(RoundedRectangle(cornerRadius: Corner.standard))
                 .overlay {
-                    if here { RoundedRectangle(cornerRadius: Corner.standard).strokeBorder(scheme.primary, lineWidth: 2) }
+                    if here { RoundedRectangle(cornerRadius: Corner.standard).strokeBorder(scheme.accentInk, lineWidth: 2) }
                 }
             Text(title.displayName).textStyle(.labelMedium, semibold: here).foregroundStyle(scheme.onSurface)
                 .lineLimit(2).padding(.top, 6)
@@ -623,7 +626,7 @@ private struct TitleAction: View {
         Button(action: action) {
             VStack(spacing: 4) {
                 Image(systemName: icon).font(.system(size: 22))
-                Text(label).textStyle(.labelMedium).lineLimit(1)
+                Text(label).textStyle(.labelMedium).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
             }
             .foregroundStyle(scheme.onSurface)
             .padding(.vertical, 8)

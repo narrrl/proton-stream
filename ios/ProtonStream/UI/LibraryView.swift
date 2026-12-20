@@ -52,6 +52,20 @@ func resumable(_ titles: [TitleRecord]) -> [Resumable] {
     .map { $0 }
 }
 
+struct LibraryLayout {
+    let gutter: CGFloat
+    let posterWidth: CGFloat
+
+    init(_ size: UserInterfaceSizeClass?, _ type: DynamicTypeSize) {
+        gutter = size == .regular ? 24 : 16
+        posterWidth = size == .regular || type >= .xLarge ? 136 : 108
+    }
+
+    static func bannerHeight(_ height: CGFloat, hasResume: Bool) -> CGFloat {
+        min(max(height * (hasResume ? 0.50 : 0.55), 320), 520)
+    }
+}
+
 struct LibraryView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.scheme) private var scheme
@@ -78,6 +92,10 @@ struct LibraryView: View {
     // Search is an icon until it is wanted: a permanent field above the
     // library spent a band of every visit on something used in few of them.
     @SceneStorage("library.searching") private var searching = false
+    @SceneStorage("library.catalog") private var catalog = false
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.dynamicTypeSize) private var typeSize
+    private var layout: LibraryLayout { LibraryLayout(sizeClass, typeSize) }
     @State private var collapsed = false
     /// How far the bar over the banner has filled in, from clear to solid.
     @State private var reveal = BarReveal()
@@ -86,14 +104,22 @@ struct LibraryView: View {
     /// actions, in `ink` or the scheme's own.
     private func bar(solid: CGFloat, ink: Color?) -> some View {
         HStack(spacing: 0) {
-            Text("Library")
+            Text(catalog ? "All titles" : "Library")
                 .textStyle(.titleLarge)
                 .foregroundStyle(scheme.onSurface)
-                .padding(.leading, 16)
+                .padding(.leading, layout.gutter)
+                .lineLimit(1)
                 .opacity(solid)
             Spacer()
+            if !model.titles.isEmpty {
+                IconButton(catalog ? "house" : "square.grid.2x2", catalog ? "Home" : "All titles", tint: ink) {
+                    catalog.toggle()
+                    collapsed = false
+                    reveal.set(0)
+                }
+            }
             IconButton("magnifyingglass", "Search library", tint: ink) { searching = true }
-            ArrangeMenu(sort: model.sort, grouped: model.grouped, onArrange: model.arrange)
+            ArrangeMenu(sort: model.sort, grouped: model.grouped, onArrange: model.arrange, tint: ink)
             // Pull to refresh is the gesture; the icon stays for a viewer who
             // does not know it.
             IconButton("arrow.clockwise", "Refresh", tint: ink, enabled: !model.refreshing) { model.refresh() }
@@ -107,7 +133,7 @@ struct LibraryView: View {
         let resumable = index.resumable
         let browsing = model.query.trimmingCharacters(in: .whitespaces).isEmpty
         // No banner over search results, so nothing to pick for one.
-        let featured = browsing ? featuredTitles(index.pictured, resumable) : []
+        let featured = browsing && !catalog ? featuredTitles(index.pictured, resumable) : []
         // With a banner, the bar lies over it, clear, and fills in as the
         // banner scrolls away; without one, the large title folds into the bar
         // as the grid scrolls.
@@ -129,9 +155,8 @@ struct LibraryView: View {
                 // White over the banner's own scrim, then the page's ink once
                 // the bar has filled in.
                 RevealingBar(reveal: reveal) { solid in
-                    bar(solid: solid, ink: solid > 0.5 ? nil : .white)
-                        .background(scheme.surfaceContainer.opacity(solid).ignoresSafeArea(edges: .top))
-                        .animation(.easeOut(duration: 0.15), value: solid > 0.5)
+                    bar(solid: solid >= 0.75 ? 1 : 0, ink: solid >= 0.75 ? nil : .white)
+                        .background((solid >= 0.75 ? scheme.surfaceContainer : Color.black.opacity(0.56)).ignoresSafeArea(edges: .top))
                 }
             }
         }
@@ -226,7 +251,7 @@ struct LibraryView: View {
                 if !featured.isEmpty {
                     FeaturedBanner(titles: featured, resumable: resumable, onPlay: onResume, onOpen: onTitle)
                         // Edge to edge, out of the grid's margin.
-                        .padding(.horizontal, -16)
+                        .padding(.horizontal, -layout.gutter)
                         .background {
                             GeometryReader { geometry in
                                 Color.clear.onChange(of: geometry.frame(in: .named("library")).minY) { _, top in
@@ -239,7 +264,7 @@ struct LibraryView: View {
                         .onDisappear { reveal.set(1) }
                         .onAppear { reveal.set(0) }
                 } else if !searching {
-                    Text("Library")
+                    Text(catalog ? "All titles" : "Library")
                         .textStyle(.headlineMedium)
                         .foregroundStyle(scheme.onSurface)
                         .background {
@@ -250,13 +275,13 @@ struct LibraryView: View {
                             }
                         }
                 }
-                if browsing, !model.metadataSettings.enabled, !offerDismissed {
+                if browsing, !catalog, !model.metadataSettings.enabled, !offerDismissed {
                     MetadataOfferCard(onOpenSettings: onOpenSettings) {
                         offerDismissed = true
                         SettingsStore().metadataOfferDismissed = true
                     }
                 }
-                if browsing && !resumable.isEmpty {
+                if browsing && !catalog && !resumable.isEmpty {
                     VStack(alignment: .leading, spacing: 10) {
                         Text("Continue watching").textStyle(.titleMedium).foregroundStyle(scheme.onSurface)
                         ScrollView(.horizontal, showsIndicators: false) {
@@ -274,7 +299,7 @@ struct LibraryView: View {
                 // Only over the whole library: under a filter, a shelf of
                 // titles the grid below is hiding reads as the filter not
                 // working.
-                if browsing && model.filter == .all {
+                if browsing && !catalog && model.filter == .all {
                     ForEach(shelves) { shelf in
                         VStack(alignment: .leading, spacing: 10) {
                             Text(shelf.label).textStyle(.titleMedium).foregroundStyle(scheme.onSurface)
@@ -291,7 +316,7 @@ struct LibraryView: View {
                             }
                         }
                     }
-                    if !resumable.isEmpty || !shelves.isEmpty {
+                    if !catalog && (!resumable.isEmpty || !shelves.isEmpty) {
                         Text("All titles").textStyle(.titleMedium).foregroundStyle(scheme.onSurface).padding(.top, 8)
                     }
                 }
@@ -318,7 +343,7 @@ struct LibraryView: View {
                     }
                 }
                 // Posters, three across on a phone.
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 108), spacing: 12, alignment: .top)], spacing: 16) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: layout.posterWidth), spacing: 12, alignment: .top)], spacing: 16) {
                     ForEach(tiles) { tile in
                         PosterTile(title: tile.title, folded: tile.folded)
                             .tapAndHold { onTitle(tile.title) } onHold: { longPressed { menuFor = tile.title } }
@@ -327,10 +352,11 @@ struct LibraryView: View {
             }
             // No room above a banner: it starts under the status bar, and the
             // bar lies over it.
-            .padding(EdgeInsets(top: featured.isEmpty ? 8 : 0, leading: 16, bottom: 24, trailing: 16))
+            .padding(EdgeInsets(top: featured.isEmpty ? 8 : 0, leading: layout.gutter, bottom: 24, trailing: layout.gutter))
         }
         .ignoresSafeArea(edges: featured.isEmpty ? [] : .top)
         .coordinateSpace(name: "library")
+        .id(catalog)
         .refreshable { await model.crawlNow(nil) }
         .scrollDismissesKeyboard(.immediately)
     }
@@ -411,6 +437,7 @@ private struct ArrangeMenu: View {
     let sort: LibrarySort
     let grouped: Bool
     let onArrange: (LibrarySort, Bool) -> Void
+    var tint: Color? = nil
     @Environment(\.scheme) private var scheme
 
     var body: some View {
@@ -432,7 +459,7 @@ private struct ArrangeMenu: View {
             Image(systemName: "arrow.up.arrow.down")
                 .font(.system(size: 20))
                 .frame(width: 48, height: 48)
-                .foregroundStyle(scheme.onSurfaceVariant)
+                .foregroundStyle(tint ?? scheme.onSurfaceVariant)
         }
         .accessibilityLabel("Sort library")
     }
@@ -539,9 +566,12 @@ struct MenuRow: View {
 /// The grid's shape before the catalog has answered: posters and their two
 /// lines of text as blocks, so the page does not jump when the titles land.
 private struct LibrarySkeleton: View {
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.dynamicTypeSize) private var typeSize
+    private var layout: LibraryLayout { LibraryLayout(sizeClass, typeSize) }
     var body: some View {
         ScrollView {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 108), spacing: 12)], spacing: 16) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: layout.posterWidth), spacing: 12)], spacing: 16) {
                 ForEach(0 ..< 18, id: \.self) { _ in
                     VStack(alignment: .leading, spacing: 0) {
                         Skeleton().aspectRatio(2 / 3, contentMode: .fit).clipShape(RoundedRectangle(cornerRadius: Corner.standard))
@@ -552,7 +582,7 @@ private struct LibrarySkeleton: View {
                     }
                 }
             }
-            .padding(EdgeInsets(top: 8, leading: 16, bottom: 24, trailing: 16))
+            .padding(EdgeInsets(top: 8, leading: layout.gutter, bottom: 24, trailing: layout.gutter))
         }
         .scrollDisabled(true)
     }
@@ -671,7 +701,7 @@ private struct FeaturedBanner: View {
         .tabViewStyle(.page(indexDisplayMode: .never))
         // Most of a phone's first screen, but never so much of an iPad's that
         // nothing under it shows.
-        .containerRelativeFrame(.vertical) { height, _ in min(max(height * 0.62, 360), 620) }
+        .containerRelativeFrame(.vertical) { height, _ in LibraryLayout.bannerHeight(height, hasResume: !resumable.isEmpty) }
         .overlay(alignment: .bottom) {
             if titles.count > 1 {
                 HStack(spacing: 6) {
@@ -705,6 +735,8 @@ private struct FeaturedBanner: View {
 /// One title on the banner: its art, its veil, and what it is, from the
 /// bottom up.
 private struct FeaturedPage: View {
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.dynamicTypeSize) private var typeSize
     let title: TitleRecord
     let resume: Resumable?
     let onPlay: (Int) -> Void
@@ -733,8 +765,8 @@ private struct FeaturedPage: View {
                     RemoteLogo(title.logoUrl, title.displayName, maxWidth: 260, maxHeight: 88) { name }
                         .padding(.bottom, 8)
                 }
-                Text(copperStar(factLine, scheme.highlight)).textStyle(.bodySmall).foregroundStyle(scheme.onBackground.opacity(0.8))
-                if let overview = title.overview {
+                Text(copperStar(factLine, scheme.highlight)).textStyle(.bodySmall).foregroundStyle(scheme.onBackground).lineLimit(1)
+                if resume == nil, typeSize < .xLarge, let overview = title.overview {
                     Text(overview.trimmingCharacters(in: .whitespacesAndNewlines))
                         .textStyle(.bodySmall).foregroundStyle(scheme.onBackground.opacity(0.8)).lineLimit(2).padding(.top, 6)
                 }
@@ -743,7 +775,14 @@ private struct FeaturedPage: View {
                         Label(resume?.episode.resumeAt != nil ? "Resume" : "Play", systemImage: "play.fill")
                     }
                     .buttonStyle(.accent)
-                    Button(action: onOpen) { Label("More info", systemImage: "info.circle") }.buttonStyle(.glass)
+                    Button(action: onOpen) {
+                        ViewThatFits(in: .horizontal) {
+                            Label("More info", systemImage: "info.circle").fixedSize()
+                            Image(systemName: "info.circle")
+                        }
+                    }
+                    .buttonStyle(.glass)
+                    .accessibilityLabel("More info")
                     // The icon alone: a third labelled button does not fit a
                     // phone's row.
                     Button { model.setOnList(title, !title.onList) } label: {
@@ -764,7 +803,8 @@ private struct FeaturedPage: View {
                 }
             }
             .frame(maxWidth: 560, alignment: .leading)
-            .padding(EdgeInsets(top: 0, leading: 16, bottom: 28, trailing: 16))
+            .padding(.horizontal, LibraryLayout(sizeClass, typeSize).gutter)
+            .padding(.bottom, 28)
         }
         .animation(Motion.arrive, value: mood)
         .clipped()
@@ -838,7 +878,7 @@ struct PosterTile: View {
                 .clipShape(RoundedRectangle(cornerRadius: Corner.standard))
                 .overlay {
                     if selected == title.key {
-                        RoundedRectangle(cornerRadius: Corner.standard).strokeBorder(scheme.primary, lineWidth: 3)
+                        RoundedRectangle(cornerRadius: Corner.standard).strokeBorder(scheme.accentInk, lineWidth: 3)
                     }
                 }
                 .overlay(alignment: .topTrailing) {
@@ -865,7 +905,7 @@ struct PosterTile: View {
                     }
                 }
             Text(title.displayName).textStyle(.bodyMedium, semibold: true).foregroundStyle(scheme.onSurface)
-                .lineLimit(2).padding(.top, 6)
+                .lineLimit(2, reservesSpace: true).padding(.top, 6)
             // Two lines, not one: at a large text size "2023 · 7 episodes"
             // does not fit a poster's width.
             Text(title.caption).textStyle(.bodySmall).foregroundStyle(scheme.onSurfaceVariant).lineLimit(2)
@@ -928,6 +968,9 @@ extension TitleRecord: Identifiable {
 /// Every title sharing a genre, a studio or a director: what a chip on a title
 /// page opens. Android's `BrowseScreen`, the desktop's `library::browse`.
 struct BrowseView: View {
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.dynamicTypeSize) private var typeSize
+    private var layout: LibraryLayout { LibraryLayout(sizeClass, typeSize) }
     let facet: BrowseFacet
     let titles: [TitleRecord]
     let onBack: () -> Void
@@ -947,14 +990,14 @@ struct BrowseView: View {
                         Text("\(facetKind(facet: facet)) · \(titles.count == 1 ? "1 title" : "\(titles.count) titles")")
                             .textStyle(.bodyMedium)
                             .foregroundStyle(scheme.onSurfaceVariant)
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 108), spacing: 12, alignment: .top)], spacing: 16) {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: layout.posterWidth), spacing: 12, alignment: .top)], spacing: 16) {
                             ForEach(titles, id: \.key) { title in
                                 PosterTile(title: title)
                                     .tapAndHold { onTitle(title) }
                             }
                         }
                     }
-                    .padding(EdgeInsets(top: 8, leading: 16, bottom: 24, trailing: 16))
+                    .padding(EdgeInsets(top: 8, leading: layout.gutter, bottom: 24, trailing: layout.gutter))
                 }
             }
         }

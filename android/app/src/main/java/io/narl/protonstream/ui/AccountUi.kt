@@ -1,5 +1,6 @@
 package io.narl.protonstream.ui
 
+import io.narl.protonstream.ui.theme.LocalBrand
 import io.narl.protonstream.native.reason
 import android.annotation.SuppressLint
 import android.os.Handler
@@ -111,7 +112,7 @@ internal fun AccountCard(
                 headlineContent = { Text(state.username, fontWeight = FontWeight.SemiBold) },
                 supportingContent = { Text(syncLine(account, System.currentTimeMillis())) },
                 leadingContent = {
-                    Icon(Icons.Default.AccountCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    Icon(Icons.Default.AccountCircle, contentDescription = null, tint = LocalBrand.current.accentInk)
                 },
                 trailingContent = {
                     Box {
@@ -506,7 +507,7 @@ private fun DriveRow(
                 icon,
                 contentDescription = null,
                 tint = if (onClick != null) {
-                    MaterialTheme.colorScheme.primary
+                    LocalBrand.current.accentInk
                 } else {
                     MaterialTheme.colorScheme.onSurfaceVariant
                 },

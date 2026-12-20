@@ -97,7 +97,7 @@ pub fn toggle(ui: &mut egui::Ui, on: &mut bool, text: &str) -> egui::Response {
             (track.left() + TRACK.y / 2.0)..=(track.right() - TRACK.y / 2.0),
             t,
         );
-        let ink = theme::muted().lerp_to_gamma(Color32::WHITE, t);
+        let ink = theme::muted().lerp_to_gamma(theme::on_accent(), t);
         painter.circle_filled(egui::pos2(knob, track.center().y), TRACK.y / 2.0 - 3.0, ink);
 
         if response.has_focus() {
@@ -351,7 +351,10 @@ pub fn download_button(ui: &mut egui::Ui, glyph: DownloadGlyph) -> egui::Respons
             })
             .collect();
         if points.len() > 1 {
-            painter.add(egui::Shape::line(points, Stroke::new(2.0, theme::accent())));
+            painter.add(egui::Shape::line(
+                points,
+                Stroke::new(2.0, theme::accent_ink()),
+            ));
         }
     };
     match glyph {
@@ -397,7 +400,7 @@ pub fn download_button(ui: &mut egui::Ui, glyph: DownloadGlyph) -> egui::Respons
                     c + Vec2::new(-1.5, 3.5),
                     c + Vec2::new(5.0, -3.5),
                 ],
-                Stroke::new(2.0, theme::accent().lerp_to_gamma(ink, hover)),
+                Stroke::new(2.0, theme::accent_ink().lerp_to_gamma(ink, hover)),
             );
         }
     }

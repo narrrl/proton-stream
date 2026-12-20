@@ -19,11 +19,12 @@ internal val FlavorFallback = PaletteRecord(
     muted = 0xFFBFB5BCu,
     accent = 0xFFFF5CAAu,
     accentAlt = 0xFFFF5CAAu,
-    accentDim = 0xFFC44682u,
+    accentDim = 0xFF9A3666u,
+    accentInk = 0xFFFF88BBu,
     onAccent = 0xFF0C0B0Cu,
-    danger = 0xFFFF7896u,
+    danger = 0xFFFF8CA4u,
     elevated = 0xFF464045u,
-    dangerDim = 0xFF914354u,
+    dangerDim = 0xFF914E5Cu,
     highlight = 0xFFC9CCD3u,
     light = false,
 )
@@ -38,5 +39,4 @@ internal fun FlavorChoice.label() = when (this) {
     FlavorChoice.FRAPPE -> "Catppuccin Frappé"
     FlavorChoice.MACCHIATO -> "Catppuccin Macchiato"
     FlavorChoice.MOCHA -> "Catppuccin Mocha"
-    FlavorChoice.PERSONA5 -> "Persona 5"
 }

@@ -17,6 +17,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
@@ -57,6 +58,8 @@ import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.NavigationDrawer
 import androidx.tv.material3.NavigationDrawerItem
+import androidx.tv.material3.NavigationDrawerItemDefaults
+import androidx.compose.foundation.shape.CircleShape
 import androidx.tv.material3.Text
 import androidx.work.WorkManager
 import io.narl.protonstream.TvRequest
@@ -83,6 +86,7 @@ import uniffi.pstr_android.TitleRecord
 /** Where the drawer goes. Search has a place of its own: there is no bar to put an icon in. */
 private enum class Place(val label: String, val icon: ImageVector) {
     Home("Home", Icons.Default.Home),
+    Catalog("All titles", Icons.Default.VideoLibrary),
     Search("Search", Icons.Default.Search),
     History("History", Icons.Default.History),
     Downloads("Downloads", Icons.Default.Download),
@@ -161,6 +165,7 @@ fun TvApp(
     val rowStates = remember { mutableMapOf<String, LazyListState>() }
     val rows = { key: String -> rowStates.getOrPut(key) { LazyListState() } }
     val homePage = rememberLazyListState()
+    val catalogPage = rememberLazyListState()
     val titlePage = remember(selectedTitleKey) { LazyListState() }
 
     val selectedTitle = selectedTitleKey?.let(state.byKey::get)
@@ -349,9 +354,12 @@ fun TvApp(
                                 .selectableGroup(),
                             verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
                         ) {
+                            val ring = focusBorder(CircleShape)
                             Place.entries.forEach { item ->
                                 NavigationDrawerItem(
-                                    modifier = if (item == place) Modifier.focusRequester(current) else Modifier,
+                                    colors = drawerColors(),
+                                    border = NavigationDrawerItemDefaults.border(focusedBorder = ring, focusedSelectedBorder = ring),
+                                    modifier = (if (item == place) Modifier.focusRequester(current) else Modifier).tvHover(),
                                     selected = place == item && selectedTitle == null && browsing == null,
                                     onClick = {
                                         place = item
@@ -389,7 +397,7 @@ fun TvApp(
                                 playerReady = playerHost != null,
                                 homeActions = homeActions,
                                 rows = rows,
-                                homePage = homePage,
+                                homePage = if (place == Place.Catalog) catalogPage else homePage,
                                 titlePage = titlePage,
                                 heroKey = { heroKey },
                                 onHero = { heroKey = it },
@@ -475,7 +483,7 @@ private fun Page(
 ) {
     val state by model.state.collectAsState()
     // The phone's pages, which draw their own bars, inside the overscan margin.
-    val phonePage = Modifier.padding(end = TV_SIDE, top = TV_TOP)
+    val phonePage = Modifier.padding(start = TV_SIDE - 16.dp, end = TV_SIDE - 16.dp, top = TV_TOP)
     val phonePadding = PaddingValues(bottom = TV_TOP)
     when {
         selectedTitle != null -> {
@@ -504,7 +512,15 @@ private fun Page(
             TvBrowse(browsing, browsed.mapNotNull(state.byKey::get), homeActions)
         }
         else -> when (place) {
-            Place.Home -> TvHome(state, homeActions, rows, homePage, heroKey, onHero)
+            Place.Home, Place.Catalog -> TvHome(
+                state,
+                homeActions,
+                rows,
+                homePage,
+                heroKey,
+                onHero,
+                catalog = place == Place.Catalog,
+            )
             Place.Search -> TvSearch(
                 state,
                 model::search,

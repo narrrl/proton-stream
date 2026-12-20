@@ -434,7 +434,7 @@ fn cast_row(
                     ui.painter().circle_stroke(
                         tile.inner.center(),
                         SIZE / 2.0,
-                        egui::Stroke::new(2.0, theme::accent()),
+                        egui::Stroke::new(2.0, theme::accent_ink()),
                     );
                 }
                 if response.clicked() {
@@ -1029,7 +1029,7 @@ fn description(ui: &mut egui::Ui, found: &TitleMetadata, key: &str, actions: &mu
                 egui::Label::new(
                     theme::Role::Caption
                         .rich(if open { "Less" } else { "More" })
-                        .color(theme::accent()),
+                        .color(theme::accent_ink()),
                 )
                 .sense(egui::Sense::click()),
             );

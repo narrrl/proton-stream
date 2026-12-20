@@ -57,7 +57,7 @@ the share links people send you, on Linux, Windows, Android, Android TV and iOS.
 - **Downloads** of an episode, a season or a show, to play offline.
 - **Android 11+ and Android TV** with Material 3, background audio and new-episode
   notifications; **iOS 17+** as a SwiftUI port for SideStore and AltStore.
-- **Themes:** the Proton suite's dark and light palettes, four Catppuccin flavours and Persona 5,
+- **Themes:** the Proton suite's dark and light palettes and four Catppuccin flavours,
   each with ten accents.
 - **Full keyboard control** on the desktop, and the `pstr` command line.
 

@@ -40,7 +40,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.ExperimentalTvMaterial3Api
-import androidx.tv.material3.FilterChip
 import androidx.tv.material3.Icon
 import androidx.tv.material3.IconButton
 import androidx.tv.material3.ListItem
@@ -178,11 +177,11 @@ internal fun TvSearch(
                 if (!searched) {
                     if (state.recentSearches.isNotEmpty()) {
                         item(key = "recent") {
-                            Column(Modifier.padding(horizontal = TV_SIDE)) {
-                                Text("Recent searches", style = MaterialTheme.typography.titleMedium)
-                                Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    state.recentSearches.forEach { recent ->
-                                        FilterChip(selected = false, onClick = { onSearch(recent) }) { Text(recent) }
+                            Column {
+                                Text("Recent searches", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = TV_SIDE))
+                                TvFilterRow {
+                                    items(state.recentSearches) { recent ->
+                                        TvFilterChip(selected = false, onClick = { onSearch(recent) }) { Text(recent) }
                                     }
                                 }
                             }
@@ -256,11 +255,11 @@ private fun androidx.compose.foundation.lazy.LazyListScope.facets(
 ) {
     if (found.isEmpty()) return
     item(key = "facets-$heading") {
-        Column(Modifier.padding(horizontal = TV_SIDE)) {
-            Text(heading, style = MaterialTheme.typography.titleMedium)
-            Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                found.take(FACETS_SHOWN).forEach { facet ->
-                    FilterChip(selected = false, onClick = { onBrowse(facet.facet) }) {
+        Column {
+            Text(heading, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = TV_SIDE))
+            TvFilterRow {
+                items(found.take(FACETS_SHOWN)) { facet ->
+                    TvFilterChip(selected = false, onClick = { onBrowse(facet.facet) }) {
                         Text("${facet.facet.label} · ${facet.count}")
                     }
                 }

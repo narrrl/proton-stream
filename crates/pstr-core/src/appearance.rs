@@ -9,8 +9,7 @@
 use crate::config::{AppDirs, read_json, write_json};
 use crate::error::Result;
 
-/// A palette family: the suite's two, Catppuccin's four, and one borrowed from
-/// a menu screen; the Axion build adds Axion's two.
+/// Proton and Catppuccin palettes, plus Axion's pair in that build.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Flavor {
@@ -34,12 +33,10 @@ pub enum Flavor {
     Frappe,
     Macchiato,
     Mocha,
-    /// Black, white and one loud red — the Persona 5 menus.
-    Persona5,
 }
 
 /// How many flavours this build has: Axion's two only in the Axion build.
-const FLAVORS: usize = if cfg!(feature = "axion") { 9 } else { 7 };
+const FLAVORS: usize = if cfg!(feature = "axion") { 8 } else { 6 };
 
 impl Flavor {
     /// Every flavour, in the order a settings page lists them: the build's
@@ -55,7 +52,6 @@ impl Flavor {
         Self::Macchiato,
         Self::Frappe,
         Self::Latte,
-        Self::Persona5,
     ];
 
     pub fn label(self) -> &'static str {
@@ -70,7 +66,6 @@ impl Flavor {
             Self::Frappe => "Catppuccin Frappé",
             Self::Macchiato => "Catppuccin Macchiato",
             Self::Mocha => "Catppuccin Mocha",
-            Self::Persona5 => "Persona 5",
         }
     }
 
@@ -86,7 +81,6 @@ impl Flavor {
             Self::Frappe => "Dark, warm, the lowest contrast of the three",
             Self::Macchiato => "Dark, between Frappé and Mocha",
             Self::Mocha => "Dark, the deepest of Catppuccin's three",
-            Self::Persona5 => "Black and white with one loud red — pick the Red accent for it",
         }
     }
 
@@ -129,10 +123,7 @@ pub enum Accent {
     /// The suite's copper, the metal behind every icon in it. On a
     /// Catppuccin flavour, its peach taken towards its red.
     Copper,
-    /// The flavour's warning colour, used on purpose. Every flavour has one
-    /// because everything here needs a colour for a failure, and in
-    /// [`Flavor::Persona5`] it is the point of the palette rather than an
-    /// afterthought.
+    /// The flavour's warning colour.
     Red,
 }
 
@@ -363,10 +354,21 @@ pub fn worst_contrast(from: Rgb, to: Rgb, ink: Rgb) -> f32 {
         .fold(f32::INFINITY, f32::min)
 }
 
-/// The least contrast the app will accept between a label and the fill under
-/// it: WCAG AA for large text, which is what wears the accent — button labels,
-/// a tab, a play glyph, never body copy.
+/// Minimum for graphical highlights. Normal labels require 4.5:1.
 pub const MIN_CONTRAST: f32 = 3.0;
+const LABEL_CONTRAST: f32 = 4.5;
+
+/// Move ink towards the theme's reading colour only as far as necessary.
+fn readable(ink: Rgb, target: Rgb, surfaces: &[Rgb]) -> Rgb {
+    (0..=32)
+        .map(|i| mix(ink, target, i as f32 / 32.0))
+        .find(|color| {
+            surfaces
+                .iter()
+                .all(|bg| contrast(*color, *bg) >= LABEL_CONTRAST)
+        })
+        .unwrap_or(target)
+}
 
 /// The colour a picture leaves behind: its pixels averaged, with the vivid
 /// ones counting for more. `None` for a picture with nothing opaque in it.
@@ -471,6 +473,8 @@ pub struct Palette {
     /// The accent taken down into the background, for a pressed control and for
     /// selection behind text.
     pub accent_dim: Rgb,
+    /// Accent for labels and focus outlines on neutral surfaces.
+    pub accent_ink: Rgb,
     /// Ink that stays readable on top of the accent. Chosen by the accent's
     /// luminance, because Catppuccin's dark flavours have *pale* accents and
     /// white-on-pastel is not readable at 13 px.
@@ -504,7 +508,6 @@ struct Ramp {
     lavender: Rgb,
     teal: Rgb,
     peach: Rgb,
-    yellow: Rgb,
     red: Rgb,
     light: bool,
 }
@@ -540,7 +543,6 @@ const PROTON: Ramp = Ramp {
     lavender: rgb(0xa48bff),
     teal: rgb(0x3fd6b8),
     peach: rgb(0xff9a4d),
-    yellow: rgb(0xffd166),
     red: rgb(0xe05561),
     light: false,
 };
@@ -562,7 +564,6 @@ const PROTON_LIGHT: Ramp = Ramp {
     lavender: rgb(0x7b5cf0),
     teal: rgb(0x0f8f7a),
     peach: rgb(0xd9711c),
-    yellow: rgb(0xb7860b),
     red: rgb(0xb42339),
     light: true,
 };
@@ -587,7 +588,6 @@ const AXION: Ramp = Ramp {
     lavender: rgb(0xb79cff),
     teal: rgb(0x3fd6b8),
     peach: rgb(0xff9a4d),
-    yellow: rgb(0xf2b65e),
     red: rgb(0xff7896),
     light: false,
 };
@@ -609,7 +609,6 @@ const AXION_LIGHT: Ramp = Ramp {
     lavender: rgb(0x7b5cf0),
     teal: rgb(0x0f8f7a),
     peach: rgb(0xd9711c),
-    yellow: rgb(0x8c5200),
     red: rgb(0xc11c46),
     light: true,
 };
@@ -662,7 +661,6 @@ const LATTE: Ramp = Ramp {
     lavender: rgb(0x7287fd),
     teal: rgb(0x179299),
     peach: rgb(0xfe640b),
-    yellow: rgb(0xdf8e1d),
     red: rgb(0xd20f39),
     light: true,
 };
@@ -682,7 +680,6 @@ const FRAPPE: Ramp = Ramp {
     lavender: rgb(0xbabbf1),
     teal: rgb(0x81c8be),
     peach: rgb(0xef9f76),
-    yellow: rgb(0xe5c890),
     red: rgb(0xe78284),
     light: false,
 };
@@ -702,7 +699,6 @@ const MACCHIATO: Ramp = Ramp {
     lavender: rgb(0xb7bdf8),
     teal: rgb(0x8bd5ca),
     peach: rgb(0xf5a97f),
-    yellow: rgb(0xeed49f),
     red: rgb(0xed8796),
     light: false,
 };
@@ -722,36 +718,7 @@ const MOCHA: Ramp = Ramp {
     lavender: rgb(0xb4befe),
     teal: rgb(0x94e2d5),
     peach: rgb(0xfab387),
-    yellow: rgb(0xf9e2af),
     red: rgb(0xf38ba8),
-    light: false,
-};
-
-/// Persona 5's menus: black, white, and a red that is not asking permission.
-///
-/// The three colours that matter are `crust`/`base` (black), `text` (white) and
-/// `red` — everything between them is that same red bled into the black, which
-/// is what keeps a card from reading as grey furniture in a palette that has no
-/// grey in it. The other hues exist because an accent can be any of them; they
-/// are pushed to full saturation to sit on a black page, which is the one thing
-/// this palette has in common with [`PROTON`].
-const PERSONA5: Ramp = Ramp {
-    base: rgb(0x0a0708),
-    mantle: rgb(0x140d0f),
-    crust: rgb(0x000000),
-    surface0: rgb(0x1d1215),
-    surface1: rgb(0x33191d),
-    subtext0: rgb(0xb59a9d),
-    text: rgb(0xf5f2f2),
-    pink: rgb(0xff2e63),
-    mauve: rgb(0xb13bd6),
-    sky: rgb(0x2ec7ff),
-    blue: rgb(0x2f5ee0),
-    lavender: rgb(0xa07bff),
-    teal: rgb(0x12c2a0),
-    peach: rgb(0xff7a1a),
-    yellow: rgb(0xffc400),
-    red: rgb(0xe60012),
     light: false,
 };
 
@@ -768,7 +735,6 @@ impl Ramp {
             Flavor::Frappe => FRAPPE,
             Flavor::Macchiato => MACCHIATO,
             Flavor::Mocha => MOCHA,
-            Flavor::Persona5 => PERSONA5,
         }
     }
 
@@ -816,9 +782,10 @@ impl Palette {
         muted: PROTON.subtext0,
         accent: PROTON.mauve,
         accent_alt: PROTON.mauve,
-        accent_dim: rgb(0x5338c4),
+        accent_dim: rgb(0x412c9b),
+        accent_ink: rgb(0xa395ff),
         on_accent: PROTON.text,
-        danger: PROTON.red,
+        danger: rgb(0xe5858b),
         highlight: COPPER_LIT,
         light: false,
     };
@@ -837,10 +804,11 @@ impl Palette {
         muted: AXION.subtext0,
         accent: AXION.mauve,
         accent_alt: AXION.mauve,
-        accent_dim: rgb(0xc44682),
+        accent_dim: rgb(0x9a3666),
+        accent_ink: rgb(0xff88bb),
         // White does not hold on the magenta; the page's ink does.
         on_accent: AXION.crust,
-        danger: AXION.red,
+        danger: rgb(0xff8ca4),
         highlight: CHROME_LIT,
         light: false,
     };
@@ -890,10 +858,38 @@ impl Palette {
             ramp.crust
         };
         let ink_light = if ramp.light { ramp.base } else { ramp.text };
-        let on_accent = if worst_contrast(accent, accent_alt, ink_light) >= MIN_CONTRAST {
-            ink_light
-        } else {
-            ink_dark
+        let white = rgb(0xffffff);
+        let (accent_alt, on_accent) = [ink_light, ink_dark, white, Rgb::BLACK]
+            .into_iter()
+            .find(|&ink| worst_contrast(accent, accent_alt, ink) >= LABEL_CONTRAST)
+            .map(|ink| (accent_alt, ink))
+            .unwrap_or_else(|| {
+                // A gradient can cross the point where its two ends require
+                // opposite inks. Shorten it until one ink covers both ends.
+                let ink = if contrast(accent, white) >= LABEL_CONTRAST {
+                    white
+                } else {
+                    Rgb::BLACK
+                };
+                let end = (0..=32)
+                    .map(|i| mix(accent_alt, accent, i as f32 / 32.0))
+                    .find(|&end| worst_contrast(accent, end, ink) >= LABEL_CONTRAST)
+                    .unwrap_or(accent);
+                (end, ink)
+            });
+        let surfaces = [
+            ramp.base,
+            ramp.mantle,
+            ramp.surface0,
+            ramp.surface1,
+            mix(ramp.surface0, ramp.surface1, 2.0),
+        ];
+        let ink = |color| {
+            readable(
+                color,
+                if ramp.light { Rgb::BLACK } else { white },
+                &surfaces,
+            )
         };
 
         Self {
@@ -904,25 +900,25 @@ impl Palette {
             card_hover: ramp.surface1,
             border: ramp.surface1,
             text: ramp.text,
-            muted: ramp.subtext0,
+            muted: ink(ramp.subtext0),
             accent,
             accent_alt,
             // Behind text, so it is the accent taken most of the way back to
             // the page: a selection in a saturated hue is a selection nobody
             // can read through.
-            accent_dim: mix(accent, ramp.base, if ramp.light { 0.55 } else { 0.45 }),
+            accent_dim: readable(mix(accent, ramp.base, 0.68), ramp.base, &[ramp.text]),
+            accent_ink: ink(accent),
             on_accent,
-            danger: ramp.red,
-            highlight: match appearance.flavor {
+            danger: ink(ramp.red),
+            highlight: ink(match appearance.flavor {
                 Flavor::Proton => COPPER_LIT,
                 Flavor::ProtonLight => COPPER,
                 #[cfg(feature = "axion")]
                 Flavor::Axion => CHROME_LIT,
                 #[cfg(feature = "axion")]
                 Flavor::AxionLight => CHROME,
-                Flavor::Persona5 => ramp.yellow,
                 _ => deepen(ramp.peach),
-            },
+            }),
             light: ramp.light,
         }
     }
@@ -1058,7 +1054,7 @@ mod tests {
     #[cfg(not(feature = "axion"))]
     #[test]
     fn the_proton_build_lists_only_its_own_flavours() {
-        assert_eq!(Flavor::ALL.len(), 7);
+        assert_eq!(Flavor::ALL.len(), 6);
         assert_eq!(Flavor::ALL[0], Flavor::Proton);
         // A file the Axion build wrote does not name a flavour here.
         assert!(serde_json::from_str::<Flavor>(r#""axion""#).is_err());
@@ -1067,7 +1063,7 @@ mod tests {
     #[cfg(feature = "axion")]
     #[test]
     fn the_axion_build_lists_axion_first_and_keeps_the_rest() {
-        assert_eq!(Flavor::ALL.len(), 9);
+        assert_eq!(Flavor::ALL.len(), 8);
         assert_eq!(&Flavor::ALL[..2], &[Flavor::Axion, Flavor::AxionLight]);
         assert!(Flavor::ALL.contains(&Flavor::Proton));
         assert!(Flavor::ALL.iter().all(
@@ -1122,6 +1118,40 @@ mod tests {
     }
 
     #[test]
+    fn every_neutral_surface_supports_labels_and_focus() {
+        for flavor in Flavor::ALL {
+            for accent in Accent::ALL {
+                let p = Palette::resolve(Appearance {
+                    flavor,
+                    accent,
+                    ..Appearance::default()
+                });
+                assert!(contrast(p.accent_dim, p.text) >= LABEL_CONTRAST);
+                let badge_ink = if p.light { rgb(0xffffff) } else { p.background };
+                assert!(
+                    contrast(p.highlight, badge_ink) >= LABEL_CONTRAST,
+                    "{flavor:?} badge"
+                );
+                assert!(contrast(p.accent, p.on_accent) >= LABEL_CONTRAST);
+                for bg in [
+                    p.background,
+                    p.surface,
+                    p.card,
+                    p.card_hover,
+                    mix(p.card, p.card_hover, 2.0),
+                ] {
+                    for ink in [p.muted, p.accent_ink, p.danger] {
+                        assert!(
+                            contrast(bg, ink) >= LABEL_CONTRAST,
+                            "{flavor:?} {accent:?} {bg:?} {ink:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn every_flavour_and_accent_resolves_to_readable_ink() {
         for flavor in Flavor::ALL {
             for accent in Accent::ALL {
@@ -1133,7 +1163,7 @@ mod tests {
                 });
                 let ratio = worst_contrast(palette.accent, palette.accent_alt, palette.on_accent);
                 assert!(
-                    ratio >= MIN_CONTRAST,
+                    ratio >= LABEL_CONTRAST,
                     "{flavor:?}/{accent:?}: contrast {ratio:.2}",
                 );
             }
@@ -1154,19 +1184,15 @@ mod tests {
     }
 
     #[test]
-    fn persona_5_is_black_with_that_red_in_it() {
-        let palette = Palette::resolve(Appearance {
-            flavor: Flavor::Persona5,
+    fn a_retired_palette_preserves_other_saved_choices() {
+        let saved = Appearance {
             accent: Accent::Red,
-            gradients: false,
+            gradients: true,
             ..Appearance::default()
-        });
-        assert_eq!(palette.accent, PERSONA5.red);
-        assert!(!palette.light);
-        // Black enough that the artwork is the brightest thing on the page:
-        // darker than the palette this app shipped with, which is the other
-        // near-black one.
-        assert!(luminance(palette.background) < luminance(PROTON.base));
+        };
+        let mut value = serde_json::to_value(saved).unwrap();
+        value["flavor"] = "persona5".into();
+        assert_eq!(serde_json::from_value::<Appearance>(value).unwrap(), saved);
     }
 
     #[test]

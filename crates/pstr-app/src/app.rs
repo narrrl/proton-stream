@@ -2476,15 +2476,16 @@ impl App {
         search: &mut String,
         focus_search: bool,
     ) {
+        let on_library = matches!(
+            self.page,
+            Page::Library | Page::Title(_) | Page::Browse { .. }
+        );
+        let compact = ui.available_width() < 840.0;
         ui.horizontal(|ui| {
-            ui.add_space(theme::space::XS);
-            ui::brand(ui, 26.0);
-            ui.add_space(theme::space::XL);
-
-            let on_library = matches!(
-                self.page,
-                Page::Library | Page::Title(_) | Page::Browse { .. }
-            );
+            if !compact {
+                ui::brand(ui, 26.0);
+                ui.add_space(theme::space::XL);
+            }
             let active = self
                 .downloads
                 .iter()
@@ -2503,17 +2504,35 @@ impl App {
                 format!("Downloads ({active})")
             };
             let pages = NAV;
-            let clicked = ui::tabs(
-                ui,
-                ui.id().with("nav"),
-                &[
-                    ("Library", on_library),
-                    ("History", self.page == Page::History),
-                    ("Shares", self.page == Page::Shares),
-                    (&downloads, self.page == Page::Downloads),
-                    ("Settings", self.page == Page::Settings),
-                ],
-            );
+            let destinations = [
+                ("Library", on_library),
+                ("History", self.page == Page::History),
+                ("Shares", self.page == Page::Shares),
+                (&downloads, self.page == Page::Downloads),
+                ("Settings", self.page == Page::Settings),
+            ];
+            let clicked = if compact {
+                let current = destinations
+                    .iter()
+                    .find(|(_, active)| *active)
+                    .map_or(crate::APP_NAME, |(label, _)| *label);
+                ui.menu_button(
+                    format!("{current}  {}", egui_phosphor::regular::CARET_DOWN),
+                    |ui| {
+                        for (i, (label, selected)) in destinations.iter().enumerate() {
+                            if ui.selectable_label(*selected, *label).clicked() {
+                                ui.close();
+                                return Some(i);
+                            }
+                        }
+                        None
+                    },
+                )
+                .inner
+                .flatten()
+            } else {
+                ui::tabs(ui, &destinations)
+            };
             if let Some(index) = clicked {
                 actions.push(Action::Goto(pages[index].clone()));
             }
@@ -2546,27 +2565,31 @@ impl App {
                 {
                     actions.push(Action::Crawl(None));
                 }
-
-                if on_library && !self.library.is_empty() {
-                    ui.add_space(theme::space::M);
-                    if ui::search_field(ui, search, focus_search, &self.engine.recent_searches()) {
-                        self.engine.remember_search(None);
-                    }
-                    // Beside the search, which reaches past both: what it
-                    // finds shows under the bar whichever is picked.
-                    if self.page == Page::Library && ui::library::has_home(&self.view) {
-                        ui.add_space(theme::space::XL);
-                        let views = [
-                            (LibraryMode::Home, "Home"),
-                            (LibraryMode::All, "All titles"),
-                        ];
-                        if let Some(mode) = ui::widgets::segmented(ui, self.view.mode, &views) {
-                            actions.push(Action::SetLibraryMode(mode));
-                        }
-                    }
-                }
             });
         });
+
+        if on_library && !self.library.is_empty() {
+            ui.add_space(theme::space::XS);
+            ui.horizontal_wrapped(|ui| {
+                if self.page == Page::Library && ui::library::has_home(&self.view) {
+                    let views = [
+                        (LibraryMode::Home, "Home"),
+                        (LibraryMode::All, "All titles"),
+                    ];
+                    if let Some(mode) = ui::widgets::segmented(ui, self.view.mode, &views) {
+                        actions.push(Action::SetLibraryMode(mode));
+                    }
+                }
+                if ui.available_rect_before_wrap().width() < 320.0
+                    && ui.max_rect().width() > ui.available_rect_before_wrap().width()
+                {
+                    ui.end_row();
+                }
+                if ui::search_field(ui, search, focus_search, &self.engine.recent_searches()) {
+                    self.engine.remember_search(None);
+                }
+            });
+        }
     }
 }
 
@@ -2819,7 +2842,7 @@ impl eframe::App for App {
                     .flatten(),
             };
 
-            const NAV_MARGIN: egui::Vec2 = egui::vec2(14.0, 8.0);
+            const NAV_MARGIN: egui::Vec2 = egui::vec2(12.0, 8.0);
             // Around the bar rather than inside it: the bar floats over the
             // page, a rounded slab with the page showing at its ends.
             const NAV_FLOAT: egui::Margin = egui::Margin {

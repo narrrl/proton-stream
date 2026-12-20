@@ -82,11 +82,12 @@ object AppearanceState {
  * whole container with it.
  */
 @Immutable
-data class Brand(val highlight: Color, val onHighlight: Color)
+data class Brand(val accentInk: Color, val highlight: Color, val onHighlight: Color)
 
 val LocalBrand = staticCompositionLocalOf { brandOf(FlavorFallback) }
 
 internal fun brandOf(palette: PaletteRecord) = Brand(
+    accentInk = color(palette.accentInk),
     highlight = color(palette.highlight),
     onHighlight = if (palette.light) Color.White else color(palette.background),
 )
@@ -245,11 +246,12 @@ internal val ProtonFallback = PaletteRecord(
     muted = 0xFFAAA4BDu,
     accent = 0xFF6D4AFFu,
     accentAlt = 0xFF6D4AFFu,
-    accentDim = 0xFF5338C4u,
+    accentDim = 0xFF412C9Bu,
+    accentInk = 0xFFA395FFu,
     onAccent = 0xFFF4F2FAu,
-    danger = 0xFFE05561u,
+    danger = 0xFFE5858Bu,
     elevated = 0xFF3A324Bu,
-    dangerDim = 0xFF7F2F38u,
+    dangerDim = 0xFF824A4Fu,
     highlight = 0xFFD69B77u,
     light = false,
 )

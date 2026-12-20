@@ -234,6 +234,24 @@ final class LanguagePickerTests: XCTestCase {
     }
 }
 
+final class LibraryLayoutTests: XCTestCase {
+    func testWideWindowsAndLargeTextLeaveMoreSpaceForPosters() {
+        let phone = LibraryLayout(.compact, .large)
+        let large = LibraryLayout(.compact, .accessibility1)
+        let tablet = LibraryLayout(.regular, .large)
+        XCTAssertEqual(phone.gutter, 16)
+        XCTAssertEqual(large.gutter, phone.gutter)
+        XCTAssertEqual(tablet.gutter, 24)
+        XCTAssertGreaterThan(large.posterWidth, phone.posterWidth)
+        XCTAssertEqual(tablet.posterWidth, large.posterWidth)
+    }
+
+    func testTheBannerLeavesRoomToResume() {
+        XCTAssertEqual(LibraryLayout.bannerHeight(800, hasResume: true), 400)
+        XCTAssertEqual(LibraryLayout.bannerHeight(1400, hasResume: false), 520)
+    }
+}
+
 final class ThemeTests: XCTestCase {
     /// The same mapping as Android's `schemeOf`: a role that drifted to a
     /// different palette colour on one client is the two clients disagreeing.
@@ -243,6 +261,7 @@ final class ThemeTests: XCTestCase {
         XCTAssertEqual(scheme.primary, argb(palette.accent))
         XCTAssertEqual(scheme.onPrimary, argb(palette.onAccent))
         XCTAssertEqual(scheme.secondary, argb(palette.accentAlt))
+        XCTAssertEqual(scheme.accentInk, argb(palette.accentInk))
         XCTAssertEqual(scheme.secondaryContainer, argb(palette.accentDim))
         XCTAssertEqual(scheme.tertiary, argb(palette.accentAlt))
         XCTAssertEqual(scheme.background, argb(palette.background))

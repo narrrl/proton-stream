@@ -1,6 +1,18 @@
 # Design tokens
 
-What the desktop and Android clients agree on, and where each one keeps its copy.
+The desktop, Android, Android TV and iOS clients share the palette resolved in Rust.
+
+## Interaction and spacing
+
+- Use `accent` with `on_accent` for filled actions. Use `accent_ink` for foreground
+  accents and focus outlines against the page, cards and raised surfaces.
+- Pair `accent_dim` with `text` for selection. On TV, keep that pair while focused
+  and draw the focus outline outside it. Pressed controls switch both colours together.
+- Text pairs target 4.5:1 contrast. Graphical indicators target 3:1. Check both dark
+  and light palettes and the two ends of a gradient before using it behind text.
+- Library gutters are 16 on phones and 24 on wide layouts and desktop. TV reserves
+  48 dp horizontally and 27 dp vertically. Use 12 between mobile posters and reserve
+  two title lines so the captions align. Only artwork extends through the gutter.
 
 ## The suite
 
@@ -32,7 +44,7 @@ it, not a mix of its own.
 
 In this repository the dark set is the **Proton** palette and the light set
 **Proton Light** (`pstr_core::appearance`). Copper is the palette's
-`highlight`, which every palette has: Catppuccin's peach, Persona 5's yellow.
+`highlight`, which every palette has: for example Catppuccin's peach.
 
 Colour needs no spec: `pstr_core::appearance` resolves one `Palette` and both
 clients read it, so a flavour is right in both places or wrong in both. The rest
@@ -201,7 +213,7 @@ already adapts. Neither uses a tint to say "raised".
 Transitions on the desktop go through `Context::animate_*`: wall-clock driven,
 frame-rate independent, no state held by the caller. Durations come from
 `theme::motion`: `PRESS` 0.05 s, `HOVER` 0.12 s, `STATE` 0.15 s (a switch, the
-tab pill's travel, a page change), `FADE` 0.18 s (player chrome, toasts) and
+a page change), `FADE` 0.18 s (player chrome, toasts) and
 `ARRIVE` 0.24 s (artwork over its placeholder). A hand-driven transition eases
 with `motion::ease_out`. Compose's defaults are close enough that nothing here
 overrides them.

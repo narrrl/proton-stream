@@ -612,6 +612,7 @@ pub struct Palette {
     /// The accent taken down into the background, for a pressed control and for
     /// selection behind text.
     pub accent_dim: Color32,
+    pub accent_ink: Color32,
     /// Ink that stays readable on top of the accent.
     pub on_accent: Color32,
     pub danger: Color32,
@@ -646,6 +647,7 @@ impl Palette {
             accent: color(palette.accent),
             accent_alt: color(palette.accent_alt),
             accent_dim: color(palette.accent_dim),
+            accent_ink: color(palette.accent_ink),
             on_accent: color(palette.on_accent),
             danger: color(palette.danger),
             highlight: color(palette.highlight),
@@ -698,6 +700,9 @@ pub fn muted() -> Color32 {
 pub fn accent() -> Color32 {
     palette().accent
 }
+pub fn accent_ink() -> Color32 {
+    palette().accent_ink
+}
 pub fn accent_dim() -> Color32 {
     palette().accent_dim
 }
@@ -746,7 +751,7 @@ pub fn focus_ring(painter: &egui::Painter, rect: Rect, corner_radius: impl Into<
     painter.rect_stroke(
         rect.expand(4.0),
         corner_radius + 4,
-        Stroke::new(2.0, palette.accent),
+        Stroke::new(2.0, palette.accent_ink),
         egui::StrokeKind::Inside,
     );
 }
@@ -779,7 +784,7 @@ pub fn accent_fill(
 }
 
 /// The accent as a shape rather than paint, for the one caller that has to
-/// draw it *behind* something already laid out: the pill that slides between
+/// draw it *behind* something already laid out: the pill behind
 /// the tabs in the navigation bar, whose position is only known once every tab
 /// has been placed.
 pub fn accent_shape(
@@ -1046,7 +1051,7 @@ pub fn apply(ctx: &egui::Context, appearance: Appearance) {
     visuals.override_text_color = Some(palette.text);
     visuals.selection.bg_fill = palette.accent_dim;
     visuals.selection.stroke = Stroke::new(1.0, palette.text);
-    visuals.hyperlink_color = palette.accent;
+    visuals.hyperlink_color = palette.accent_ink;
 
     let radius = CornerRadius::same(radius::SM);
     visuals.widgets.noninteractive.bg_fill = palette.surface;
@@ -1061,7 +1066,7 @@ pub fn apply(ctx: &egui::Context, appearance: Appearance) {
     visuals.widgets.hovered.bg_fill = palette.card_hover;
     visuals.widgets.hovered.weak_bg_fill = palette.card_hover;
     visuals.widgets.hovered.corner_radius = radius;
-    visuals.widgets.hovered.bg_stroke = Stroke::new(1.0, palette.accent);
+    visuals.widgets.hovered.bg_stroke = Stroke::new(1.0, palette.accent_ink);
 
     visuals.widgets.active.bg_fill = palette.accent_dim;
     visuals.widgets.active.weak_bg_fill = palette.accent_dim;
@@ -1070,7 +1075,7 @@ pub fn apply(ctx: &egui::Context, appearance: Appearance) {
     // visuals, so this stroke is the focus ring of every stock button, chip
     // and selectable label — the hand-drawn ones call `focus_ring`. egui's
     // default is a hairline nobody sees on a dark page.
-    visuals.widgets.active.bg_stroke = Stroke::new(2.0, palette.accent);
+    visuals.widgets.active.bg_stroke = Stroke::new(2.0, palette.accent_ink);
 
     // Both, not just the active one: a menu or a tooltip that opens while the
     // platform is mid-way through telling us its theme should not flash the

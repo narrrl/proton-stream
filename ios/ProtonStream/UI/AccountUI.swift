@@ -15,7 +15,7 @@ struct AccountCard: View {
                 if case let .signedIn(username) = state {
                     VStack(alignment: .leading, spacing: 0) {
                         HStack(spacing: 16) {
-                            Image(systemName: "person.crop.circle.fill").font(.system(size: 22)).foregroundStyle(scheme.primary)
+                            Image(systemName: "person.crop.circle.fill").font(.system(size: 22)).foregroundStyle(scheme.accentInk)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(username).textStyle(.bodyLarge, semibold: true).foregroundStyle(scheme.onSurface)
                                 TimelineView(.periodic(from: .now, by: 30)) { context in
@@ -372,7 +372,7 @@ private struct DriveRow: View {
         Button { open?() } label: {
             HStack(spacing: 16) {
                 Image(systemName: icon).font(.system(size: 20))
-                    .foregroundStyle(open != nil ? scheme.primary : scheme.onSurfaceVariant).frame(width: 24)
+                    .foregroundStyle(open != nil ? scheme.accentInk : scheme.onSurfaceVariant).frame(width: 24)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(name).textStyle(.bodyLarge).foregroundStyle(scheme.onSurface).lineLimit(2)
                     if let detail { Text(detail).textStyle(.bodyMedium).foregroundStyle(scheme.onSurfaceVariant) }

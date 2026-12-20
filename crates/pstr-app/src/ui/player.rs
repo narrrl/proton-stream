@@ -777,7 +777,7 @@ fn countdown_ring(painter: &egui::Painter, center: egui::Pos2, radius: f32, left
         .collect();
     painter.add(egui::Shape::line(
         points,
-        egui::Stroke::new(3.0, theme::accent()),
+        egui::Stroke::new(3.0, theme::accent_ink()),
     ));
 }
 

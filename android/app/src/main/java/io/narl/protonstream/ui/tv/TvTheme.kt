@@ -7,7 +7,27 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Shape
+import androidx.tv.material3.Border
+import androidx.compose.foundation.border
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.tv.material3.ExperimentalTvMaterial3Api
+import androidx.tv.material3.FilterChip
+import androidx.tv.material3.FilterChipDefaults
+import androidx.tv.material3.NavigationDrawerItemDefaults
+import io.narl.protonstream.ui.theme.LocalBrand
 import androidx.tv.material3.ColorScheme
 import androidx.tv.material3.LocalContentColor
 import androidx.tv.material3.MaterialTheme
@@ -29,7 +49,8 @@ import androidx.compose.material3.LocalContentColor as PhoneContentColor
 @Composable
 internal fun TvTheme(content: @Composable () -> Unit) {
     val phone = PhoneTheme.colorScheme
-    val scheme = remember(phone) { tvColors(phone) }
+    val ring = LocalBrand.current.accentInk
+    val scheme = remember(phone, ring) { tvColors(phone, ring) }
     // tv-material's own sizes, which are drawn for ten feet away, in Inter:
     // its default is the platform font, and the television would otherwise be
     // the one screen of the app, and of the suite, not set in it.
@@ -47,7 +68,7 @@ internal fun TvTheme(content: @Composable () -> Unit) {
     }
 }
 
-private fun tvColors(c: PhoneColorScheme): ColorScheme = if (c.background.luminance() > 0.5f) {
+private fun tvColors(c: PhoneColorScheme, ring: Color): ColorScheme = if (c.background.luminance() > 0.5f) {
     lightColorScheme(
         primary = c.primary,
         onPrimary = c.onPrimary,
@@ -67,7 +88,7 @@ private fun tvColors(c: PhoneColorScheme): ColorScheme = if (c.background.lumina
         inverseOnSurface = c.inverseOnSurface,
         error = c.error,
         onError = c.onError,
-        border = c.primary,
+        border = ring,
         borderVariant = c.outlineVariant,
         scrim = c.scrim,
     )
@@ -91,7 +112,7 @@ private fun tvColors(c: PhoneColorScheme): ColorScheme = if (c.background.lumina
         inverseOnSurface = c.inverseOnSurface,
         error = c.error,
         onError = c.onError,
-        border = c.primary,
+        border = ring,
         borderVariant = c.outlineVariant,
         scrim = c.scrim,
     )
@@ -116,5 +137,81 @@ private fun tvType(): Typography {
         labelLarge = t.labelLarge.inter(),
         labelMedium = t.labelMedium.inter(),
         labelSmall = t.labelSmall.inter(),
+    )
+}
+
+/** Leave a full ring of clear space at both ends and between neighbours. */
+@Composable
+internal fun TvFilterRow(content: LazyListScope.() -> Unit) {
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = TV_SIDE, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        content = content,
+    )
+}
+
+/** Pointer hover leaves the selected fill and the remote's focus untouched. */
+@Composable
+internal fun Modifier.tvHover(shape: Shape = CircleShape): Modifier {
+    val source = remember { MutableInteractionSource() }
+    val hovered = source.collectIsHoveredAsState().value
+    return hoverable(source).then(
+        if (hovered) Modifier.border(2.dp, MaterialTheme.colorScheme.onSurface, shape) else Modifier,
+    )
+}
+
+/** Selection stays filled while focus travels independently around the controls. */
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+internal fun TvFilterChip(selected: Boolean, onClick: () -> Unit, label: @Composable () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(8.dp)
+    val ring = focusBorder(shape)
+    FilterChip(
+        modifier = Modifier.tvHover(shape),
+        shape = FilterChipDefaults.shape(shape = shape),
+        selected = selected,
+        onClick = onClick,
+        colors = FilterChipDefaults.colors(
+            containerColor = c.surface,
+            contentColor = c.onSurface,
+            selectedContainerColor = c.secondaryContainer,
+            selectedContentColor = c.onSecondaryContainer,
+            focusedContainerColor = c.surfaceVariant,
+            focusedContentColor = c.onSurface,
+            focusedSelectedContainerColor = c.secondaryContainer,
+            focusedSelectedContentColor = c.onSecondaryContainer,
+            pressedContainerColor = c.primary,
+            pressedContentColor = c.onPrimary,
+            pressedSelectedContainerColor = c.primary,
+            pressedSelectedContentColor = c.onPrimary,
+        ),
+        border = FilterChipDefaults.border(
+            border = Border.None,
+            selectedBorder = Border.None,
+            focusedBorder = ring,
+            focusedSelectedBorder = ring,
+        ),
+        scale = FilterChipDefaults.scale(focusedScale = 1f, focusedSelectedScale = 1f),
+    ) { label() }
+}
+
+@Composable
+internal fun drawerColors() = with(MaterialTheme.colorScheme) {
+    val c = this
+    NavigationDrawerItemDefaults.colors(
+        containerColor = c.surface,
+        contentColor = c.onSurface,
+        selectedContainerColor = c.secondaryContainer,
+        selectedContentColor = c.onSecondaryContainer,
+        focusedContainerColor = c.surfaceVariant,
+        focusedContentColor = c.onSurface,
+        focusedSelectedContainerColor = c.secondaryContainer,
+        focusedSelectedContentColor = c.onSecondaryContainer,
+        pressedContainerColor = c.primary,
+        pressedContentColor = c.onPrimary,
+        pressedSelectedContainerColor = c.primary,
+        pressedSelectedContentColor = c.onPrimary,
+        inactiveContentColor = c.onSurfaceVariant,
     )
 }

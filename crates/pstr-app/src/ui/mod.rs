@@ -249,7 +249,7 @@ impl Art<'_> {
 
 /// The central panel's margin around every page. Anything drawn edge to edge —
 /// the library's banner, the title page's band — reaches past it.
-pub const PAGE_MARGIN: egui::Vec2 = egui::vec2(18.0, 12.0);
+pub const PAGE_MARGIN: egui::Vec2 = egui::vec2(24.0, 16.0);
 
 /// The texture key of a title's cover, beside [`Art::of`]'s, which is the
 /// title key itself.
@@ -472,7 +472,7 @@ pub fn search_field(
     recent: &[String],
 ) -> bool {
     let id = egui::Id::new("library-search");
-    let width = 240.0;
+    let width = ui.max_rect().width().clamp(100.0, 320.0);
     let height = ui.spacing().interact_size.y;
     let (outer, _) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
     let has_focus = ui.memory(|memory| memory.has_focus(id));
@@ -485,7 +485,10 @@ pub fn search_field(
     ui.painter().rect_stroke(
         outer,
         radius,
-        Stroke::new(1.0, theme::card_hover().lerp_to_gamma(theme::accent(), lit)),
+        Stroke::new(
+            1.0,
+            theme::card_hover().lerp_to_gamma(theme::accent_ink(), lit),
+        ),
         egui::StrokeKind::Inside,
     );
 
@@ -647,7 +650,7 @@ pub fn empty_state(ui: &mut egui::Ui, heading: &str, body: &str) {
 /// taken back.
 pub fn danger_button(ui: &mut egui::Ui, text: &str) -> egui::Response {
     ui.add(
-        egui::Button::new(egui::RichText::new(text).color(theme::on_accent()))
+        egui::Button::new(egui::RichText::new(text).color(theme::background()))
             .fill(theme::danger()),
     )
 }
@@ -736,16 +739,8 @@ enum Fill {
     Glass,
 }
 
-/// A row of tabs with one accent pill that slides between them.
-///
-/// Drawn as a row rather than a tab at a time because the pill has to be
-/// painted *behind* labels whose positions are not known until they have been
-/// laid out, and because a pill that moves has to be one pill: a per-tab fill
-/// can only ever cross-fade, which reads as two things blinking rather than one
-/// thing travelling.
-///
-/// Returns the index that was clicked, if any.
-pub fn tabs(ui: &mut egui::Ui, id: egui::Id, items: &[(&str, bool)]) -> Option<usize> {
+/// Keep selection and its contrasting label together, even during a page change.
+pub fn tabs(ui: &mut egui::Ui, items: &[(&str, bool)]) -> Option<usize> {
     // Reserved now, filled in below: everything drawn after this lands on top
     // of it whatever it turns out to be.
     let pill = ui.painter().add(egui::Shape::Noop);
@@ -763,18 +758,7 @@ pub fn tabs(ui: &mut egui::Ui, id: egui::Id, items: &[(&str, bool)]) -> Option<u
     }
 
     if let Some(target) = selected {
-        // Interpolating the edges rather than the centre and the width keeps
-        // the pill from overshooting when it moves between tabs of different
-        // lengths — both edges arrive at the same time.
-        let ctx = ui.ctx();
-        let left =
-            ctx.animate_value_with_time(id.with("left"), target.left(), theme::motion::STATE);
-        let right =
-            ctx.animate_value_with_time(id.with("right"), target.right(), theme::motion::STATE);
-        let rect = Rect::from_min_max(
-            egui::pos2(left, target.top()),
-            egui::pos2(right, target.bottom()),
-        );
+        let rect = target;
         ui.painter().set(
             pill,
             theme::accent_shape(ui.ctx(), rect, CornerRadius::same(theme::radius::PILL)),
@@ -837,6 +821,13 @@ fn filled(ui: &mut egui::Ui, text: &str, fill: Fill, extra: Vec2) -> egui::Respo
     );
     let lift = 0.10 * hover * (1.0 - press) - 0.14 * press;
 
+    // Keep hover and press overlays away from the contrast threshold.
+    let lift = if matches!(fill, Fill::Accent | Fill::Ink) {
+        let c = theme::on_accent();
+        if c.r() > 128 { -lift.abs() } else { lift.abs() }
+    } else {
+        lift
+    };
     let ink = match fill {
         Fill::Accent => {
             theme::accent_fill(ui.painter(), rect, radius, lift);
@@ -1150,7 +1141,7 @@ pub fn card(ui: &mut egui::Ui, card: Card<'_>) -> egui::Response {
         painter.rect_stroke(
             image_rect,
             radius,
-            Stroke::new(2.0, theme::accent().gamma_multiply(hover)),
+            Stroke::new(2.0, theme::accent_ink().gamma_multiply(hover)),
             egui::StrokeKind::Inside,
         );
     }
@@ -1171,14 +1162,13 @@ pub fn card(ui: &mut egui::Ui, card: Card<'_>) -> egui::Response {
     let mut job = egui::text::LayoutJob::simple(
         card.name.to_string(),
         theme::Role::Body.font(),
-        // Towards white as the pointer arrives, so the name lifts with the
-        // border rather than staying put while everything around it moves.
-        theme::text().lerp_to_gamma(Color32::WHITE, hover),
+        theme::text(),
         width,
     );
     job.wrap.max_rows = 2;
     job.wrap.overflow_character = Some('…');
     let name = painter.layout_job(job);
+    let clipped = name.elided;
     let name_height = name.size().y;
     painter.galley(text_rect.min, name, theme::text());
     painter.text(
@@ -1189,6 +1179,11 @@ pub fn card(ui: &mut egui::Ui, card: Card<'_>) -> egui::Response {
         theme::muted(),
     );
 
+    let response = if clipped {
+        response.on_hover_text(card.name)
+    } else {
+        response
+    };
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 

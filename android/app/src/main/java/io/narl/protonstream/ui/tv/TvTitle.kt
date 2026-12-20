@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -51,9 +52,10 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Button
+import androidx.tv.material3.ButtonDefaults
+import androidx.compose.foundation.shape.CircleShape
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
-import androidx.tv.material3.FilterChip
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.OutlinedButton
@@ -148,7 +150,7 @@ internal fun TvTitle(
                             Text(
                                 text,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.primary,
+                                color = MaterialTheme.colorScheme.border,
                                 modifier = Modifier.padding(top = 4.dp),
                             )
                         }
@@ -173,16 +175,28 @@ internal fun TvTitle(
                         // The secondary buttons on a wash of the page rather than
                         // bare: the row runs out over the artwork, and an outline
                         // alone left "Watched" white on a white sky.
+                        val scheme = MaterialTheme.colorScheme
                         val quiet = OutlinedButtonDefaults.colors(
+                            contentColor = scheme.onSurface,
+                            focusedContainerColor = scheme.onSurface,
+                            focusedContentColor = scheme.surface,
                             containerColor = MaterialTheme.colorScheme.surface.copy(alpha = QUIET_BUTTON_ALPHA),
                         )
-                        Row(
-                            Modifier.padding(top = 20.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                        FlowRow(
+                            Modifier.padding(top = 20.dp, end = TV_SIDE),
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(16.dp),
+                            itemVerticalAlignment = Alignment.CenterVertically,
                         ) {
                             Button(
                                 onClick = { actions.onPlay(nextUp) },
+                                colors = ButtonDefaults.colors(
+                                    containerColor = scheme.primary,
+                                    contentColor = scheme.onPrimary,
+                                    focusedContainerColor = scheme.primary,
+                                    focusedContentColor = scheme.onPrimary,
+                                ),
+                                border = ButtonDefaults.border(focusedBorder = focusBorder(CircleShape)),
                                 enabled = playerReady && playlist.isNotEmpty(),
                                 contentPadding = PaddingValues(horizontal = 32.dp, vertical = 16.dp),
                                 modifier = Modifier
@@ -250,12 +264,9 @@ internal fun TvTitle(
                 }
                 if (title.seasons.size > 1) {
                     item(key = "seasons") {
-                        Row(
-                            Modifier.padding(start = TV_SIDE, top = 24.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            title.seasons.forEachIndexed { index, it ->
-                                FilterChip(selected = index == seasonIndex, onClick = { seasonIndex = index }) {
+                        TvFilterRow {
+                            itemsIndexed(title.seasons) { index, it ->
+                                TvFilterChip(selected = index == seasonIndex, onClick = { seasonIndex = index }) {
                                     Text(it.label)
                                 }
                             }
@@ -393,7 +404,7 @@ private fun EpisodeLine(
                     Icon(
                         Icons.Default.CheckCircle,
                         contentDescription = "Watched",
-                        tint = MaterialTheme.colorScheme.primary,
+                        tint = MaterialTheme.colorScheme.border,
                         modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).size(20.dp),
                     )
                 }

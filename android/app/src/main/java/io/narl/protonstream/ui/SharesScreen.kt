@@ -1,5 +1,6 @@
 package io.narl.protonstream.ui
 
+import io.narl.protonstream.ui.theme.LocalBrand
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.material3.CircularProgressIndicator
@@ -327,7 +328,7 @@ private fun ShareRow(
             Icon(
                 Icons.Default.FolderShared,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
+                tint = LocalBrand.current.accentInk,
             )
         },
         trailingContent = {

@@ -20,7 +20,8 @@ show it once.
 On a computer the library has two views, picked with **Home** and **All titles** next to the
 search box. **Home** has the banner, Continue watching and the shelves, and ends with a button to
 every title. **All titles** opens straight on the grid, with the count, filters, sort order and
-grouping in a line that stays at the top while you scroll. **Reset** in that line shows every
+grouping above the grid. In narrow windows, the active page opens a navigation menu
+and the filters collapse into a dropdown. **Reset** shows every
 title again in the default order. **Grid** and **List** at the end of the line switch between
 covers and a list with one line per title: a small cover, the name, how many episodes and how far
 you are. The list shows many more titles at once, for finding one by name. The library opens on
@@ -59,8 +60,10 @@ shelf appears, the library shows every title and offers no switch.
   genre with at least three titles. On a shelf, a show that is still airing says when its next
   episode is out, for example **Ep 8 · in 2 d**.
 - **All titles** is the full grid. Choose a filter and a sort order above it. On a phone, tablet
-  or TV it follows the shelves on the same page. On a phone, once the filters have scrolled
-  away, the bar at the top names the one you picked; tap it to show every title again.
+  or TV it also follows the shelves on Home. To skip the shelves, use the library icon beside
+  Search on Android or the grid icon on iPhone and iPad. The house icon brings Home back.
+  On Android TV, choose **All titles** in the side menu. The filled filter shows the current
+  category, and the outline shows where the remote will act.
 
 On a TV, the poster with the focus shows its whole name, and under it the year and the number of
 episodes, so two titles with nearly the same name can be told apart.
@@ -340,7 +343,7 @@ The **Proton account** section on this page is where you sign in. See
 **Appearance**
 
 - **Palette:** Proton (the default, plum-black like Proton Drive and Proton Gallery), Proton
-  Light, Catppuccin Latte, Frappé, Macchiato and Mocha, or Persona 5.
+  Light, Catppuccin Latte, Frappé, Macchiato and Mocha.
 - **Accent:** Mauve (the suite's violet), Pink, Sky, Pink → Sky, Lavender, Blue, Teal, Peach,
   Copper or Red. **Gradient accent** shades it darker across a button or a bar, and is off
   by default; only Pink → Sky runs from one colour into another.

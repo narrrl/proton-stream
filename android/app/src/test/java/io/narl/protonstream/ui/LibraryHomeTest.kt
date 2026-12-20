@@ -10,6 +10,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import androidx.work.testing.WorkManagerTestInitHelper
@@ -77,8 +78,24 @@ class LibraryHomeTest {
 
     @Test
     fun `without anything to resume the banner is a share of the screen`() {
-        assertEquals(496.dp, bannerHeight(screen = 800.dp, viewport = 720.dp, below = null, television = false))
+        assertEquals(440.dp, bannerHeight(screen = 800.dp, viewport = 720.dp, below = null, television = false))
         assertEquals(440.dp, bannerHeight(screen = 800.dp, viewport = 720.dp, below = 240.dp, television = true))
+    }
+
+    @Test
+    fun `the catalog shortcut skips the shelves and home restores them`() {
+        compose.setContent {
+            ProtonStreamTheme {
+                CompositionLocalProvider(LocalArtworkLoading provides false) {
+                    LibraryScreen(ScreenshotTest.MATCHED, {}, { _, _ -> }, {}, {}, { _, _ -> }, { _, _ -> }, PaddingValues())
+                }
+            }
+        }
+        compose.onNodeWithContentDescription("All titles").performClick()
+        compose.onNodeWithText("Series").assertIsDisplayed()
+        compose.onNodeWithText("Continue watching").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Home").performClick()
+        compose.onNodeWithText("Continue watching").assertIsDisplayed()
     }
 
     @Test

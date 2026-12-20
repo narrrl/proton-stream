@@ -4,7 +4,7 @@ import android.content.res.Configuration
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
+import io.narl.protonstream.ui.theme.LocalBrand
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
@@ -80,7 +80,7 @@ fun Modifier.focusHighlight(
 ): Modifier = composed {
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(if (focused && grow) FOCUS_SCALE else 1f, label = "focus scale")
-    val outline = MaterialTheme.colorScheme.primary
+    val outline = LocalBrand.current.accentInk
     this
         .zIndex(if (focused) 1f else 0f)
         .graphicsLayer {

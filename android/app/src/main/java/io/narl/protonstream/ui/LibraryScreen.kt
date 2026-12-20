@@ -25,7 +25,6 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
@@ -39,6 +38,8 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -101,7 +102,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
@@ -259,31 +259,36 @@ internal fun LibraryScreen(
     // With a banner, the bar lies over it, clear, and fills in as the banner
     // scrolls away; without one, the large title folds into the bar as the
     // grid scrolls and comes back only at the top.
-    val overBanner = !searching && !state.loading && state.query.isBlank() && featured.isNotEmpty()
+    var catalog by rememberSaveable { mutableStateOf(false) }
+    BackHandler(enabled = catalog && !searching) { catalog = false }
+    val overBanner = !catalog && !searching && !state.loading && state.query.isBlank() && featured.isNotEmpty()
     val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-    val grid = rememberLazyGridState()
+    val homeGrid = rememberLazyGridState()
+    val catalogGrid = rememberLazyGridState()
+    val grid = if (catalog) catalogGrid else homeGrid
     // The filter chips scroll away with the heading over the grid; past it, the
     // bar says what the grid is filtered by, and one tap shows everything again.
     val filterOutOfSight by remember(grid) {
         derivedStateOf { grid.layoutInfo.visibleItemsInfo.none { it.key == "library-heading" } }
     }
     val actions: @Composable RowScope.() -> Unit = {
-        if (state.filter != LibraryFilter.ALL && state.query.isBlank() && filterOutOfSight) {
-            InputChip(
-                selected = true,
-                onClick = { onFilter(LibraryFilter.ALL) },
-                label = { Text(state.filter.label()) },
-                trailingIcon = { Icon(Icons.Default.Close, contentDescription = "Show every title", Modifier.size(18.dp)) },
-            )
+        if (state.titles.isNotEmpty()) {
+            IconButton(onClick = { catalog = !catalog }) {
+                Icon(if (catalog) Icons.Default.Home else Icons.Default.VideoLibrary, if (catalog) "Home" else "All titles")
+            }
         }
         IconButton(onClick = { searching = true }) {
             Icon(Icons.Default.Search, contentDescription = "Search library")
         }
         ArrangeMenu(state.sort, state.grouped, onArrange)
-        // Pull to refresh is the gesture; the icon stays for a viewer who
-        // does not know it.
-        IconButton(onClick = onRefresh, enabled = !state.refreshing) {
-            Icon(Icons.Default.Refresh, contentDescription = "Refresh")
+        if (state.filter != LibraryFilter.ALL && state.query.isBlank() && filterOutOfSight) {
+            IconButton(onClick = { onFilter(LibraryFilter.ALL) }) {
+                Icon(Icons.Default.Close, contentDescription = "Show every title")
+            }
+        } else {
+            IconButton(onClick = onRefresh, enabled = !state.refreshing) {
+                Icon(Icons.Default.Refresh, contentDescription = "Refresh")
+            }
         }
     }
     Box(Modifier.fillMaxSize()) {
@@ -292,7 +297,15 @@ internal fun LibraryScreen(
                 SearchBar(state.query, onSearch, closeSearch)
             } else if (!overBanner) {
                 LargeTopAppBar(
-                    title = { BrandTitle("Library") },
+                    title = {
+                        BrandTitle(
+                            when {
+                                state.filter != LibraryFilter.ALL && filterOutOfSight -> state.filter.label()
+                                catalog -> "All titles"
+                                else -> "Library"
+                            },
+                        )
+                    },
                     actions = actions,
                     colors = pageBarColors(),
                     scrollBehavior = scroll,
@@ -336,7 +349,8 @@ internal fun LibraryScreen(
                         onTitleMenu = { menuFor = it },
                         onResumeMenu = { menuResume = it },
                         onFilter = onFilter,
-                        metadataOffer = if (state.metadataSettings.enabled || offerDismissed) {
+                        catalog = catalog,
+                        metadataOffer = if (catalog || state.metadataSettings.enabled || offerDismissed) {
                             null
                         } else {
                             MetadataOffer(onOpenSettings) {
@@ -352,7 +366,7 @@ internal fun LibraryScreen(
                 }
             }
         }
-        if (overBanner) BarOverBanner(grid, actions)
+        if (overBanner) BarOverBanner(grid, state.filter, actions)
     }
     menuFor?.let { title ->
         val playlist = title.seasons.flatMap(SeasonRecord::episodes)
@@ -405,7 +419,7 @@ internal fun LibraryScreen(
 /**
  * The grid's order, and whether a franchise is one tile or one per title —
  * the same choices the desktop offers beside its grid, behind one icon here
- * because a phone's bar has room for three.
+ * to leave room for search and the catalog shortcut.
  */
 @Composable
 private fun ArrangeMenu(sort: LibrarySort, grouped: Boolean, onArrange: (LibrarySort, Boolean) -> Unit) {
@@ -540,6 +554,20 @@ private fun MenuScope.MenuRow(icon: ImageVector, label: String, onClick: () -> U
     )
 }
 
+private class LibraryLayout(val gutter: Dp, val columns: GridCells)
+
+@Composable
+private fun libraryLayout(): LibraryLayout {
+    val wide = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() >= 600.dp }
+    val largeText = LocalDensity.current.fontScale > 1.3f
+    return remember(wide, largeText) {
+        LibraryLayout(
+            gutter = if (wide) 24.dp else 16.dp,
+            columns = GridCells.Adaptive(if (wide || largeText) 136.dp else 108.dp),
+        )
+    }
+}
+
 @Composable
 private fun LibraryGrid(
     state: AppUiState,
@@ -549,6 +577,7 @@ private fun LibraryGrid(
     onTitleMenu: (TitleRecord) -> Unit,
     onResumeMenu: (Resumable) -> Unit,
     onFilter: (LibraryFilter) -> Unit = {},
+    catalog: Boolean,
     metadataOffer: MetadataOffer? = null,
     featured: List<TitleRecord> = emptyList(),
     grid: LazyGridState = rememberLazyGridState(),
@@ -575,6 +604,7 @@ private fun LibraryGrid(
     val viewport by remember(grid) { derivedStateOf { grid.layoutInfo.viewportSize.height } }
     var offerHeight by remember { mutableIntStateOf(0) }
     var resumeHeight by remember { mutableIntStateOf(0) }
+    val layout = libraryLayout()
     val screenHeight = with(density) { LocalWindowInfo.current.containerSize.height.toDp() }
     val bannerHeight = with(density) {
         bannerHeight(
@@ -591,14 +621,14 @@ private fun LibraryGrid(
     // Posters, three across on a phone. Cropped backdrops at full width fitted
     // two titles to a screen, which is a library read one row at a time.
     LazyVerticalGrid(
-        columns = GridCells.Adaptive(108.dp),
+        columns = layout.columns,
         modifier = Modifier.fillMaxSize(),
         state = grid,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(GRID_GAP),
         // No room above a banner: it starts under the status bar, and the bar
         // lies over it.
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = if (featured.isEmpty()) 8.dp else 0.dp, bottom = 24.dp),
+        contentPadding = PaddingValues(start = layout.gutter, end = layout.gutter, top = if (featured.isEmpty()) 8.dp else 0.dp, bottom = 24.dp),
     ) {
         if (featured.isNotEmpty()) {
             item(key = "featured", span = { GridItemSpan(maxLineSpan) }) {
@@ -609,7 +639,7 @@ private fun LibraryGrid(
                     onPlay = onResume,
                     onOpen = onTitle,
                     onSetOnList = onSetOnList,
-                    modifier = Modifier.bleed(16.dp),
+                    modifier = Modifier.bleed(layout.gutter),
                 )
             }
         }
@@ -622,7 +652,7 @@ private fun LibraryGrid(
                 Box(Modifier.onSizeChanged { offerHeight = it.height }) { MetadataOfferCard(metadataOffer) }
             }
         }
-        if (state.query.isBlank() && resumable.isNotEmpty()) {
+        if (!catalog && state.query.isBlank() && resumable.isNotEmpty()) {
             item(key = "continue-watching", span = { GridItemSpan(maxLineSpan) }) {
                 Column(Modifier.onSizeChanged { resumeHeight = it.height }) {
                     Text("Continue watching", style = MaterialTheme.typography.titleMedium)
@@ -645,7 +675,7 @@ private fun LibraryGrid(
             // Only over the whole library: under a filter, a shelf of titles
             // the grid below is hiding reads as the filter not working. The
             // bridge leaves them out too; this covers the frame before it.
-            shelves.takeIf { state.filter == LibraryFilter.ALL }.orEmpty().forEach { shelf ->
+            shelves.takeIf { !catalog && state.filter == LibraryFilter.ALL }.orEmpty().forEach { shelf ->
                 item(key = "shelf-${shelf.label}", span = { GridItemSpan(maxLineSpan) }) {
                     Column {
                         Text(shelf.label, style = MaterialTheme.typography.titleMedium)
@@ -671,7 +701,7 @@ private fun LibraryGrid(
             }
             item(key = "library-heading", span = { GridItemSpan(maxLineSpan) }) {
                 Column {
-                    if (resumable.isNotEmpty() || shelves.isNotEmpty()) {
+                    if (!catalog && (resumable.isNotEmpty() || shelves.isNotEmpty())) {
                         Text("All titles", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
                     }
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -793,12 +823,13 @@ private fun RecentSearches(recent: List<String>, onPick: (String) -> Unit, onFor
  */
 @Composable
 private fun LibrarySkeleton() {
+    val layout = libraryLayout()
     LazyVerticalGrid(
-        columns = GridCells.Adaptive(108.dp),
+        columns = layout.columns,
         modifier = Modifier.fillMaxSize(),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
+        contentPadding = PaddingValues(start = layout.gutter, end = layout.gutter, top = 8.dp, bottom = 24.dp),
         userScrollEnabled = false,
     ) {
         items(SKELETON_TILES) {
@@ -832,7 +863,7 @@ private val GRID_GAP = 16.dp
 internal val BANNER_STRIP = 320.dp
 
 /** The banner's height, at most: on a tablet, more of it is only more picture. */
-internal val BANNER_MAX = 620.dp
+internal val BANNER_MAX = 520.dp
 
 /**
  * How tall the library's banner is on a [screen] this high.
@@ -846,8 +877,8 @@ internal val BANNER_MAX = 620.dp
  */
 internal fun bannerHeight(screen: Dp, viewport: Dp?, below: Dp?, television: Boolean): Dp = when {
     television -> screen * 0.55f
-    viewport != null && below != null -> (viewport - below).coerceIn(BANNER_STRIP, BANNER_MAX)
-    else -> (screen * 0.62f).coerceIn(360.dp, BANNER_MAX)
+    viewport != null && below != null -> minOf(viewport - below, screen * 0.50f).coerceIn(BANNER_STRIP, BANNER_MAX)
+    else -> (screen * 0.55f).coerceIn(360.dp, BANNER_MAX)
 }
 
 /** How long one title takes to give way to the next: the desktop's `TURN`. */
@@ -890,7 +921,7 @@ private fun Modifier.bleed(horizontal: Dp): Modifier = layout { measurable, cons
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun BarOverBanner(grid: LazyGridState, actions: @Composable RowScope.() -> Unit) {
+private fun BarOverBanner(grid: LazyGridState, filter: LibraryFilter, actions: @Composable RowScope.() -> Unit) {
     val reveal = with(LocalDensity.current) { BAR_REVEAL.toPx() }
     val solid by remember(grid) {
         derivedStateOf {
@@ -898,7 +929,7 @@ private fun BarOverBanner(grid: LazyGridState, actions: @Composable RowScope.() 
         }
     }
     val scheme = MaterialTheme.colorScheme
-    val ink = lerp(Color.White, scheme.onSurface, solid)
+    val ink = if (solid < 0.75f) Color.White else scheme.onSurface
     TopAppBar(
         // The mark stays over the picture, the way a streaming app signs its
         // home page; the page's name arrives with the bar.
@@ -906,14 +937,16 @@ private fun BarOverBanner(grid: LazyGridState, actions: @Composable RowScope.() 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 BrandMark(28.dp)
                 Text(
-                    "Library",
-                    modifier = Modifier.padding(start = 10.dp).graphicsLayer { alpha = solid },
+                    if (filter == LibraryFilter.ALL) "Library" else filter.label(),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(start = 10.dp).graphicsLayer { alpha = if (solid >= 0.75f || filter != LibraryFilter.ALL) 1f else 0f },
                 )
             }
         },
         actions = actions,
         colors = TopAppBarDefaults.topAppBarColors(
-            containerColor = scheme.surfaceContainer.copy(alpha = solid),
+            containerColor = if (solid < 0.75f) Color.Black.copy(alpha = 0.56f) else scheme.surfaceContainer,
             titleContentColor = ink,
             actionIconContentColor = ink,
         ),
@@ -1011,9 +1044,11 @@ private fun FeaturedPage(
     var mood by remember(title.key) { mutableStateOf<Color?>(null) }
     val background = MaterialTheme.colorScheme.background
     val veil = moodVeil(mood)
+    val gutter = libraryLayout().gutter
     val ink = MaterialTheme.colorScheme.onBackground
     // A logo is lettering made for dark art, white as often as not; over a
     // light palette's veil it is gone, so the light palette keeps the name.
+    val compact = LocalDensity.current.fontScale > 1.2f
     val dark = background.luminance() < 0.5f
     Box(
         Modifier
@@ -1030,10 +1065,10 @@ private fun FeaturedPage(
         // the page it hands over to. They used to be one five-stop ramp, which
         // banded and put a muddy tint across the middle of the art.
         Box(Modifier.fillMaxSize().background(verticalScrim(Color.Black.copy(alpha = 0.45f), to = 0.25f, solidAtTop = true)))
-        Box(Modifier.fillMaxSize().background(verticalScrim(veil, from = 0.35f, to = 0.85f)))
+        Box(Modifier.fillMaxSize().background(verticalScrim(veil, from = 0.15f, to = 0.65f)))
         Box(Modifier.fillMaxSize().background(verticalScrim(background, from = 0.85f, to = 1f)))
         Column(
-            Modifier.align(Alignment.BottomStart).widthIn(max = 560.dp).padding(start = 16.dp, end = 16.dp, bottom = 28.dp),
+            Modifier.align(Alignment.BottomStart).widthIn(max = 560.dp).padding(start = gutter, end = gutter, bottom = 28.dp),
         ) {
             if (dark) {
                 RemoteLogo(
@@ -1052,9 +1087,11 @@ private fun FeaturedPage(
                     ).joinToString("  ·  ").ifEmpty { title.caption() },
                 ),
                 style = MaterialTheme.typography.bodySmall,
-                color = ink.copy(alpha = 0.8f),
+                color = ink,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
-            title.overview?.let {
+            title.overview?.takeUnless { compact || resume != null }?.let {
                 Text(
                     it.trim(),
                     style = MaterialTheme.typography.bodySmall,
@@ -1071,9 +1108,11 @@ private fun FeaturedPage(
                     Text(if (resume?.episode?.resumeAt != null) "Resume" else "Play")
                 }
                 TonalButton(onClick = onOpen, glass = ink) {
-                    Icon(Icons.Default.Info, contentDescription = null)
-                    Spacer(Modifier.width(6.dp))
-                    Text("More info")
+                    Icon(Icons.Default.Info, contentDescription = if (compact) "More info" else null)
+                    if (!compact) {
+                        Spacer(Modifier.width(6.dp))
+                        Text("More info")
+                    }
                 }
                 ListButton(title.onList, onSetOnList, compact = true, glass = ink)
             }
@@ -1204,7 +1243,7 @@ private fun PosterTile(
                     .clip(MaterialTheme.shapes.medium)
                     .then(
                         if (chosen == true) {
-                            Modifier.border(3.dp, MaterialTheme.colorScheme.primary, MaterialTheme.shapes.medium)
+                            Modifier.border(3.dp, LocalBrand.current.accentInk, MaterialTheme.shapes.medium)
                         } else {
                             Modifier
                         },
@@ -1250,6 +1289,7 @@ private fun PosterTile(
             title.displayName,
             style = MaterialTheme.typography.bodyMedium,
             fontWeight = FontWeight.SemiBold,
+            minLines = 2,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
@@ -1333,12 +1373,13 @@ internal fun BrowseScreen(
             }
             return@Column
         }
+        val layout = libraryLayout()
         LazyVerticalGrid(
-            columns = GridCells.Adaptive(108.dp),
+            columns = layout.columns,
             modifier = Modifier.fillMaxSize().padding(padding),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
+            contentPadding = PaddingValues(start = layout.gutter, end = layout.gutter, top = 8.dp, bottom = 24.dp),
         ) {
             item(key = "count", span = { GridItemSpan(maxLineSpan) }) {
                 Text(

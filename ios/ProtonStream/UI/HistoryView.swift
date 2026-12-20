@@ -74,7 +74,7 @@ struct HistoryView: View {
                         ForEach(days, id: \.day) { day in
                             Text(dayHeading(day.day, today: Date()))
                                 .textStyle(.titleSmall)
-                                .foregroundStyle(scheme.primary)
+                                .foregroundStyle(scheme.accentInk)
                                 .padding(EdgeInsets(top: 20, leading: 16, bottom: 4, trailing: 16))
                             ForEach(day.rows) { entry in
                                 HistoryRow(

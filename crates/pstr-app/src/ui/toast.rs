@@ -226,7 +226,7 @@ fn card(ui: &mut egui::Ui, toast: &Toast) -> Pressed {
                                 theme::Role::Label
                                     .rich(*label)
                                     .strong()
-                                    .color(theme::accent()),
+                                    .color(theme::accent_ink()),
                             )
                             .frame(false),
                         )
