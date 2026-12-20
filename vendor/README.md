@@ -32,7 +32,7 @@ The change in each copy:
   its default features, as aws-lc-rs takes it.
 - `Cargo.lock`, `.cargo_vcs_info.json` and `Cargo.toml.orig` removed.
 
-## pgp 0.21.0
+## pgp 0.23.0
 
 Unlocking a Proton node key runs an iterated and salted S2K: the salt and
 passphrase, repeated to tens of megabytes, go through SHA-256. rPGP feeds

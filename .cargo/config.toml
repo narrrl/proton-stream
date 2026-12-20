@@ -12,4 +12,4 @@
 [patch.crates-io]
 sha2 = { path = "vendor/sha2-0.10.9" }
 sha2_011 = { package = "sha2", path = "vendor/sha2-0.11.0" }
-pgp = { path = "vendor/pgp-0.21.0" }
+pgp = { path = "vendor/pgp-0.23.0" }

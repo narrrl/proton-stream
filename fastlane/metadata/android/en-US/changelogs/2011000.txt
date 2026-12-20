@@ -1,0 +1,7 @@
+A library that fits every screen, and a security update.
+
+- A shortcut straight to All titles, on phones, tablets and TV.
+- Title pages and Home leave more room for large text.
+- Labels, links and focus outlines are easier to read in every theme. Persona 5 is retired; it falls back to the default theme.
+- On a TV, the selected category stays filled as the focus moves.
+- The OpenPGP library is updated for three security advisories.
