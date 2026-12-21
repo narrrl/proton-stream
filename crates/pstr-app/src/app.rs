@@ -2481,6 +2481,12 @@ impl App {
             Page::Library | Page::Title(_) | Page::Browse { .. }
         );
         let compact = ui.available_width() < 840.0;
+        let mut searched = false;
+        let mut viewed = false;
+        let views = on_library
+            && !self.library.is_empty()
+            && self.page == Page::Library
+            && ui::library::has_home(&self.view);
         ui.horizontal(|ui| {
             if !compact {
                 ui::brand(ui, 26.0);
@@ -2536,42 +2542,84 @@ impl App {
             if let Some(index) = clicked {
                 actions.push(Action::Goto(pages[index].clone()));
             }
+            // The library's Home and All titles after the tabs, as the
+            // Library tab's own choice, while the search box still fits on
+            // the right.
+            if views && !compact && ui.available_width() >= VIEWS_IN_BAR + SEARCH_IN_BAR + 48.0 {
+                ui.add_space(theme::space::XL);
+                let choices = [
+                    (LibraryMode::Home, "Home"),
+                    (LibraryMode::All, "All titles"),
+                ];
+                if let Some(mode) = ui::widgets::segmented(ui, self.view.mode, &choices) {
+                    actions.push(Action::SetLibraryMode(mode));
+                }
+                viewed = true;
+            }
 
+            // From the right: Refresh, or a spinner in its place while
+            // something runs, then the search box, then what is running. One
+            // row: the search on a line of its own under the tabs left the
+            // bar two rows tall with one short box on the second.
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.add_space(theme::space::XS);
-                if self.crawling {
-                    if ui
-                        .small_button("Stop")
-                        .on_hover_text("Stop listing; shares already listed are still stored")
-                        .clicked()
-                    {
-                        actions.push(Action::StopCrawl);
-                    }
-                    ui.add(egui::Spinner::new().size(16.0));
-                    ui.label(ui::muted(crawl_label(&self.crawl_progress)));
-                } else if self.matching {
-                    ui.add(egui::Spinner::new().size(16.0));
-                    ui.label(ui::muted("matching"));
-                } else if self.connecting {
-                    ui.add(egui::Spinner::new().size(16.0));
-                    ui.label(ui::muted("connecting"));
+                let busy = self.crawling || self.matching || self.connecting;
+                // The same square either way, so the search box beside it
+                // does not move when a crawl starts or ends.
+                let slot = egui::vec2(32.0, ui.spacing().interact_size.y);
+                if busy {
+                    ui.allocate_ui_with_layout(
+                        slot,
+                        egui::Layout::centered_and_justified(egui::Direction::LeftToRight),
+                        |ui| ui.add(egui::Spinner::new().size(16.0)),
+                    );
                 } else if ui
-                    .button(format!(
-                        "{}  Refresh",
-                        egui_phosphor::regular::ARROW_CLOCKWISE
-                    ))
-                    .on_hover_text("Re-crawl every share")
+                    .add_sized(
+                        slot,
+                        egui::Button::new(egui_phosphor::regular::ARROW_CLOCKWISE),
+                    )
+                    .on_hover_text("Refresh: list every share again")
                     .clicked()
                 {
                     actions.push(Action::Crawl(None));
                 }
+                if on_library && !self.library.is_empty() && ui.available_width() >= SEARCH_IN_BAR {
+                    ui.add_space(theme::space::S);
+                    if ui::search_field(ui, search, focus_search, &self.engine.recent_searches()) {
+                        self.engine.remember_search(None);
+                    }
+                    searched = true;
+                }
+                // What is running, left of the box, and only where it fits:
+                // squeezed, it ran over the tabs.
+                if busy && ui.available_width() >= 200.0 {
+                    ui.add_space(theme::space::M);
+                    if self.crawling {
+                        if ui
+                            .small_button("Stop")
+                            .on_hover_text("Stop listing; shares already listed are still stored")
+                            .clicked()
+                        {
+                            actions.push(Action::StopCrawl);
+                        }
+                        ui.label(ui::muted(crawl_label(&self.crawl_progress)));
+                    } else if self.matching {
+                        ui.label(ui::muted("matching"));
+                    } else {
+                        ui.label(ui::muted("connecting"));
+                    }
+                }
             });
         });
 
-        if on_library && !self.library.is_empty() {
+        // A second row only for what the first has no room for: the library's
+        // Home and All titles, and the search box in a narrow window.
+        let views = views && !viewed;
+        let search_below = on_library && !self.library.is_empty() && !searched;
+        if views || search_below {
             ui.add_space(theme::space::XS);
             ui.horizontal_wrapped(|ui| {
-                if self.page == Page::Library && ui::library::has_home(&self.view) {
+                if views {
                     let views = [
                         (LibraryMode::Home, "Home"),
                         (LibraryMode::All, "All titles"),
@@ -2580,18 +2628,26 @@ impl App {
                         actions.push(Action::SetLibraryMode(mode));
                     }
                 }
-                if ui.available_rect_before_wrap().width() < 320.0
-                    && ui.max_rect().width() > ui.available_rect_before_wrap().width()
-                {
-                    ui.end_row();
-                }
-                if ui::search_field(ui, search, focus_search, &self.engine.recent_searches()) {
-                    self.engine.remember_search(None);
+                if search_below {
+                    if ui.available_rect_before_wrap().width() < 320.0
+                        && ui.max_rect().width() > ui.available_rect_before_wrap().width()
+                    {
+                        ui.end_row();
+                    }
+                    if ui::search_field(ui, search, focus_search, &self.engine.recent_searches()) {
+                        self.engine.remember_search(None);
+                    }
                 }
             });
         }
     }
 }
+
+/// The room the search box needs to sit in the top bar's first row, beside
+/// Refresh; with less it goes to a row of its own.
+const SEARCH_IN_BAR: f32 = 340.0;
+/// The room Home and All titles need after the tabs.
+const VIEWS_IN_BAR: f32 = 180.0;
 
 impl eframe::App for App {
     /// The page colour, not eframe's near-black: the floating nav bar leaves

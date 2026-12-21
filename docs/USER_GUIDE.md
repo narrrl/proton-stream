@@ -17,8 +17,8 @@ The app has five pages, in the bar at the top: **Library**, **History**, **Share
 The library shows every title from every share in one place. Two shares that hold the same show
 show it once.
 
-On a computer the library has two views, picked with **Home** and **All titles** next to the
-search box. **Home** has the banner, Continue watching and the shelves, and ends with a button to
+On a computer the library has two views, picked with **Home** and **All titles** after the
+tabs at the top (under them in a narrow window). **Home** has the banner, Continue watching and the shelves, and ends with a button to
 every title. **All titles** opens straight on the grid, with the count, filters, sort order and
 grouping above the grid. In narrow windows, the active page opens a navigation menu
 and the filters collapse into a dropdown. **Reset** shows every
@@ -95,7 +95,7 @@ The titles it finds come after these. Click the empty search box to see your las
 searches. A search is kept only when you open something it found. **Clear recent searches**
 removes the list. The list stays on this device and does not sync.
 
-**Refresh** (or **F5**) reads every share again. The app also does this by itself when a share
+**Refresh**, the round arrow at the top right (or **F5**), reads every share again. The app also does this by itself when a share
 has not been read for 6 hours. A folder from your own Drive is read again sooner: while the app
 is open it checks whether anything in the folder changed, every 2 minutes on desktop and every 5
 on Android and iOS, so a new episode shows up a few minutes after it is uploaded. Public links
@@ -134,7 +134,7 @@ top.
 
 - **Resume S01E03 · 12:04** continues where you stopped. **Start over** plays the episode from
   the beginning.
-- **Download show** keeps every episode on this device. See [Downloads](#downloads).
+- **Download show** (**Download film** on a film) keeps every episode on this device. See [Downloads](#downloads).
 - **More** holds **Change match…** (or **Match…**), **Trailer** and **More on AniList** (or
   TVmaze, or TMDB). **Change match…** opens the matcher, where you choose which AniList, TVmaze
   or TMDB entry the title is. Each result names the site it came from. Use it when the app
@@ -143,8 +143,10 @@ top.
 - In a window about 1,150 points wide or wider, the page is two columns: the picture, the name,
   the buttons, the description, the franchise and the cast on the left, and the seasons and
   their episodes on the right. Each column scrolls on its own, and the list opens on the episode
-  that plays next. In a narrower window it is one page, as before.
-- Each season has **Mark season watched** and **Download season**. A show with more than five
+  that plays next. The season buttons stay at the top of the list while it scrolls. In a
+  narrower window it is one page, as before.
+- Each season has **Mark season watched** and **Download season**. A film, or any title that is
+  a single file, has neither: the buttons under its name do the same. A show with more than five
   seasons lists them in a drop-down instead of a row of buttons.
 - With posters and descriptions on, a chip under the name says where the show stands: **Airing**
   with the day the next episode comes out, **Finished**, **Upcoming**, **On hiatus** or
