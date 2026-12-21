@@ -1,0 +1,1 @@
+A tidier title page and top bar in the desktop app. Nothing changes on Android.

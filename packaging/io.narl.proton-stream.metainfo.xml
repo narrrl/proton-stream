@@ -101,6 +101,19 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="2.11.1" date="2026-12-21">
+      <description>
+        <p>A tidier title page and top bar on the desktop.</p>
+        <ul>
+          <li>The top bar is one row: the search box and Refresh sit beside the tabs, and Home and All titles follow the tabs.</li>
+          <li>In a wide window, the picture behind the left column fades out at its edge, and the episodes start after a gap instead of against it.</li>
+          <li>The left column takes the room a wide window has to spare, and the episode list's scroll bar sits next to it.</li>
+          <li>The season buttons stay at the top of the episode list while it scrolls.</li>
+          <li>A film no longer shows "1 episode" and season buttons, and its button says Download film.</li>
+          <li>The arrows of a row of posters sit beside the posters, not under them.</li>
+        </ul>
+      </description>
+    </release>
     <release version="2.11.0" date="2026-12-20">
       <description>
         <p>A library that fits every screen, and a security update to the encryption library.</p>
