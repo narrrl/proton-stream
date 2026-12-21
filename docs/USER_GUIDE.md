@@ -95,7 +95,9 @@ The titles it finds come after these. Click the empty search box to see your las
 searches. A search is kept only when you open something it found. **Clear recent searches**
 removes the list. The list stays on this device and does not sync.
 
-**Refresh**, the round arrow at the top right (or **F5**), reads every share again. The app also does this by itself when a share
+**Refresh**, the round arrow at the top right (or **F5**), reads every share again. While it reads, a pill left of the search box on desktop
+says how far it has got, and its **✕** stops the reading; shares it already read stay. The
+app also does this by itself when a share
 has not been read for 6 hours. A folder from your own Drive is read again sooner: while the app
 is open it checks whether anything in the folder changed, every 2 minutes on desktop and every 5
 on Android and iOS, so a new episode shows up a few minutes after it is uploaded. Public links

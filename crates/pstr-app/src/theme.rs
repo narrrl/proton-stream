@@ -29,6 +29,17 @@ use egui::{
 use parking_lot::RwLock;
 use pstr_core::appearance::Appearance;
 
+/// The height of every control that sits in a row with others: the tabs, the
+/// accent and tonal buttons, a segmented choice, the search box, a dropdown,
+/// an icon button.
+///
+/// One number, because egui lays a row out in one pass: a taller control
+/// arriving after shorter ones grows the row without re-centring what is
+/// already in it, so a row of mixed heights is a row of mixed centre lines.
+/// The top bar was taller on the library than on every other page for that
+/// reason alone.
+pub const CONTROL: f32 = 34.0;
+
 /// Card geometry. The grid is built from these, so a change here moves
 /// everything together.
 pub const CARD_WIDTH: f32 = 232.0;

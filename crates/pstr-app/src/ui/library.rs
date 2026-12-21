@@ -203,13 +203,15 @@ fn home_page(
         shelf_row(ui, art, label, titles, view, tiles, actions);
         ui.add_space(theme::space::XL);
     }
-    if ui
-        .button(format!(
+    if ui::tonal_button(
+        ui,
+        &format!(
             "All {}  {}",
             plural(rows.total, "title"),
             egui_phosphor::regular::ARROW_RIGHT
-        ))
-        .clicked()
+        ),
+    )
+    .clicked()
     {
         actions.push(Action::SetLibraryMode(LibraryMode::All));
     }
@@ -231,19 +233,31 @@ fn grid_line(
     } else {
         format!("{} matching {search:?}", plural(count, "title"))
     };
-    ui.horizontal_wrapped(|ui| {
-        ui::section(ui, &heading);
+    // Not `ui::section`: its spacing is vertical, and in a row it came out as
+    // a gap to the left that set the count in from the controls under it.
+    ui.add_space(theme::space::S);
+    ui::bar_row(ui, |ui| {
+        ui.label(
+            theme::Role::Section
+                .rich(&heading)
+                .strong()
+                .color(theme::text()),
+        );
         if is_arranged(view)
-            && ui
-                .button("Reset")
+            && ui::tonal_button(ui, "Reset")
                 .on_hover_text("Every title, franchises folded, in the default order")
                 .clicked()
         {
             actions.push(Action::ResetShelf);
         }
     });
-    ui.add_space(theme::space::XS);
-    ui.horizontal_wrapped(|ui| shelf_controls(ui, view, actions));
+    ui.add_space(theme::space::S);
+    ui.horizontal_wrapped(|ui| {
+        // Every control in the row is `CONTROL` tall, so a wrapped second line
+        // is the same height as the first.
+        ui.spacing_mut().interact_size.y = theme::CONTROL;
+        shelf_controls(ui, view, actions);
+    });
 }
 
 /// Whether the grid is filtered, sorted or grouped otherwise than it opens.
@@ -882,55 +896,60 @@ fn dots(
 /// Keep filters and density together. Wrap before sort and grouping as a pair.
 fn shelf_controls(ui: &mut egui::Ui, view: &LibraryView, actions: &mut Vec<Action>) {
     if ui.available_width() < 1100.0 {
-        egui::ComboBox::from_id_salt("library-filter")
-            .selected_text(view.filter.label())
-            .show_ui(ui, |ui| {
-                for filter in Filter::ALL {
-                    if ui
-                        .selectable_label(filter == view.filter, filter.label())
-                        .clicked()
-                    {
-                        actions.push(Action::SetShelf(filter, view.sort));
-                    }
+        let picked = ui::dropdown(ui, view.filter.label(), 0.0, |ui| {
+            let mut picked = None;
+            for filter in Filter::ALL {
+                if ui
+                    .selectable_label(filter == view.filter, filter.label())
+                    .clicked()
+                {
+                    picked = Some(filter);
+                    ui.close();
                 }
-            });
+            }
+            picked
+        });
+        if let Some(Some(filter)) = picked {
+            actions.push(Action::SetShelf(filter, view.sort));
+        }
     } else {
         let filters = Filter::ALL.map(|filter| (filter, filter.label()));
         if let Some(filter) = ui::widgets::segmented(ui, view.filter, &filters) {
             actions.push(Action::SetShelf(filter, view.sort));
         }
     }
-    ui.add_space(theme::space::M);
     let layouts = [(Density::Grid, "Grid"), (Density::List, "List")];
     if let Some(density) = ui::widgets::segmented(ui, view.density, &layouts) {
         actions.push(Action::SetDensity(density));
     }
+    // Sort and grouping wrap as a pair.
     if ui.available_rect_before_wrap().width() < 240.0 {
         ui.end_row();
-    } else {
-        ui.add_space(theme::space::S);
     }
-    let sort = egui::ComboBox::from_id_salt("library-sort")
-        .selected_text(view.sort.label())
-        .width(150.0)
-        .show_ui(ui, |ui| {
-            let mut picked = None;
-            for sort in Sort::ALL {
-                if ui
-                    .selectable_label(view.sort == sort, sort.label())
-                    .clicked()
-                {
-                    picked = Some(sort);
-                }
+    // As wide as the longest order, so picking another does not move the
+    // button after it.
+    let sort = ui::dropdown(ui, view.sort.label(), 150.0, |ui| {
+        let mut picked = None;
+        for sort in Sort::ALL {
+            if ui
+                .selectable_label(view.sort == sort, sort.label())
+                .clicked()
+            {
+                picked = Some(sort);
+                ui.close();
             }
-            picked
-        });
-    if let Some(Some(sort)) = sort.inner {
+        }
+        picked
+    });
+    if let Some(Some(sort)) = sort {
         actions.push(Action::SetShelf(view.filter, sort));
     }
-    ui.add_space(theme::space::S);
-    let mut grouped = view.grouped;
-    let toggle = ui.toggle_value(&mut grouped, egui_phosphor::regular::STACK);
+    let toggle = ui::icon_button(
+        ui,
+        egui_phosphor::regular::STACK,
+        "Group franchises",
+        view.grouped,
+    );
     toggle.widget_info(|| {
         egui::WidgetInfo::selected(
             egui::WidgetType::SelectableLabel,
@@ -945,9 +964,9 @@ fn shelf_controls(ui: &mut egui::Ui, view: &LibraryView, actions: &mut Vec<Actio
         } else {
             "Every title. Click to fold each franchise into one tile"
         })
-        .changed()
+        .clicked()
     {
-        actions.push(Action::SetGrouped(grouped));
+        actions.push(Action::SetGrouped(!view.grouped));
     }
 }
 

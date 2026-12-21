@@ -1,0 +1,1 @@
+Controls in the desktop app line up on one height. Nothing changes on Android.

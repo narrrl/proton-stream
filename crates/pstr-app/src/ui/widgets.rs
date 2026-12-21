@@ -259,13 +259,19 @@ pub fn segmented<T: Copy + PartialEq>(
     current: T,
     choices: &[(T, &str)],
 ) -> Option<T> {
+    // The frame's margin plus the segments inside it come to exactly
+    // `CONTROL`, so a segmented choice sits in a row of tabs and buttons on
+    // their centre line rather than 6 px taller than all of them.
+    const INSET: i8 = 3;
     let mut picked = None;
     egui::Frame::new()
         .fill(theme::card_hover())
-        .corner_radius(CornerRadius::same(theme::radius::MD))
-        .inner_margin(egui::Margin::same(3))
+        .corner_radius(CornerRadius::same(theme::radius::PILL))
+        .inner_margin(egui::Margin::same(INSET))
         .show(ui, |ui| {
+            let height = theme::CONTROL - 2.0 * f32::from(INSET);
             ui.spacing_mut().item_spacing.x = 2.0;
+            ui.spacing_mut().interact_size.y = height;
             ui.horizontal(|ui| {
                 // A right-to-left row lays them out last first: added the
                 // other way round there, they still read in their order.
@@ -277,23 +283,17 @@ pub fn segmented<T: Copy + PartialEq>(
                 };
                 for (value, label) in ordered {
                     let selected = *value == current;
-                    let text = theme::Role::Label.rich(*label).color(if selected {
-                        theme::on_accent()
-                    } else {
-                        theme::text()
+                    // Drawn like the tabs rather than as egui buttons, whose
+                    // frame stroke made the row a pixel taller than `CONTROL`.
+                    let response = crate::ui::segment(ui, label, selected, height);
+                    response.widget_info(|| {
+                        egui::WidgetInfo::selected(
+                            egui::WidgetType::SelectableLabel,
+                            true,
+                            selected,
+                            *label,
+                        )
                     });
-                    let button = egui::Button::new(text)
-                        .corner_radius(CornerRadius::same(theme::radius::SM))
-                        .fill(if selected {
-                            theme::accent()
-                        } else {
-                            Color32::TRANSPARENT
-                        });
-                    // No stroke override: egui takes each state's stroke
-                    // width out of the padding, so overriding it made a
-                    // focused segment 4px narrower and the row jump. Its
-                    // own stroke is the focus ring (`theme::apply`).
-                    let response = ui.add(button);
                     if response.clicked() && !selected {
                         picked = Some(*value);
                     }
@@ -468,6 +468,20 @@ pub fn chip(ui: &mut egui::Ui, text: &str) -> egui::Response {
         .inner_margin(egui::Margin::symmetric(9, 3))
         .show(ui, |ui| {
             ui.label(theme::Role::Caption.rich(text).color(theme::text()));
+        })
+        .response
+}
+
+/// A [`chip`] for what describes a title without filing it — a provider's
+/// tag: the same size and corner, outlined and muted rather than filled, so it
+/// sits on the genres' line and reads quieter than them.
+pub fn tag_chip(ui: &mut egui::Ui, text: &str) -> egui::Response {
+    egui::Frame::new()
+        .stroke(egui::Stroke::new(1.0, theme::card_hover()))
+        .corner_radius(CornerRadius::same(theme::radius::LG))
+        .inner_margin(egui::Margin::symmetric(9, 3))
+        .show(ui, |ui| {
+            ui.label(theme::Role::Caption.rich(text).color(theme::muted()));
         })
         .response
 }

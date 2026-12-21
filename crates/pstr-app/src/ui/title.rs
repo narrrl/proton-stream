@@ -301,7 +301,7 @@ fn season_bar(
     let single = title.seasons.len() == 1 && season.episodes.len() == 1;
     let roomy = ui.available_width() >= SEASON_BAR_WIDTH;
     if !single {
-        ui.horizontal(|ui| {
+        ui::bar_row(ui, |ui| {
             if title.seasons.len() > 1 {
                 let labels: Vec<String> =
                     title.seasons.iter().map(|season| season.label()).collect();
@@ -313,20 +313,21 @@ fn season_bar(
                 // A long-running show's row of pills ran off the page; past a
                 // handful it is a list to pick from instead.
                 let chosen = if choices.len() > SEASON_PILLS {
-                    egui::ComboBox::from_id_salt(("season-list", &title.key))
-                        .selected_text(labels[picked].as_str())
-                        .height(360.0)
-                        .show_ui(ui, |ui| {
-                            let mut chosen = None;
-                            for &(index, label) in &choices {
-                                if ui.selectable_label(index == picked, label).clicked() {
-                                    chosen = Some(index);
+                    ui::dropdown(ui, labels[picked].as_str(), 0.0, |ui| {
+                        let mut chosen = None;
+                        egui::ScrollArea::vertical()
+                            .max_height(360.0)
+                            .show(ui, |ui| {
+                                for &(index, label) in &choices {
+                                    if ui.selectable_label(index == picked, label).clicked() {
+                                        chosen = Some(index);
+                                        ui.close();
+                                    }
                                 }
-                            }
-                            chosen
-                        })
-                        .inner
-                        .flatten()
+                            });
+                        chosen
+                    })
+                    .flatten()
                 } else {
                     ui::widgets::segmented(ui, picked, &choices)
                 };
@@ -351,7 +352,7 @@ fn season_bar(
         // line of their own instead.
         if !roomy {
             ui.add_space(theme::space::S);
-            ui.horizontal(|ui| {
+            ui::bar_row(ui, |ui| {
                 season_watched(ui, title, season, actions);
                 season_download(ui, title, season, offline, actions);
             });
@@ -620,8 +621,7 @@ fn season_download(
     let season_keys: Vec<_> = season.episodes.iter().map(key_of).collect();
     let all_offline = season_keys.iter().all(|key| offline.files.contains(key));
     if all_offline {
-        if ui
-            .button("Delete season")
+        if ui::tonal_button(ui, "Delete season")
             .on_hover_text("Delete the offline copies; keep the online source")
             .clicked()
         {
@@ -630,8 +630,7 @@ fn season_download(
                 format!("{} {}", title.name, season.label()),
             ));
         }
-    } else if ui
-        .button("Download season")
+    } else if ui::tonal_button(ui, "Download season")
         .on_hover_text("Download every episode in this season")
         .clicked()
     {
@@ -1036,7 +1035,7 @@ fn description(ui: &mut egui::Ui, found: &TitleMetadata, key: &str, actions: &mu
             // After the genres and quieter than them: a tag is the
             // provider's community describing it, not what it is filed as.
             for tag in tags.iter().take(5) {
-                ui.label(ui::muted(tag));
+                ui::widgets::tag_chip(ui, tag);
             }
         });
         ui.add_space(theme::space::M);
@@ -1136,39 +1135,36 @@ fn more_menu(
         .and_then(|found| found.details.as_ref())
         .and_then(|details| details.trailer.as_ref())
         .and_then(|trailer| trailer.url());
-    ui.menu_button(
-        format!("More  {}", egui_phosphor::regular::CARET_DOWN),
-        |ui| {
-            // The way out of a match the scorer would not make, or made wrongly.
-            // Offered whether or not anything matched: the two cases it exists for
-            // are a title with no poster at all and a title wearing someone else's.
-            if ui
-                .button(if found.is_some() {
-                    "Change match…"
-                } else {
-                    "Match…"
-                })
-                .on_hover_text("Search the metadata provider and pick the entry yourself")
-                .clicked()
-            {
-                actions.push(Action::OpenMatcher(title.key.clone()));
-                ui.close();
-            }
-            // In the browser: the app itself never requests the trailer.
-            if let Some(trailer) = &trailer {
-                ui.hyperlink_to(
-                    format!("{}  Trailer", egui_phosphor::regular::FILM_STRIP),
-                    trailer,
-                )
-                .on_hover_text("Opens in your browser");
-            }
-            if let Some(found) = found
-                && let Some(url) = &found.url
-            {
-                ui.hyperlink_to(format!("More on {}", found.provider.label()), url);
-            }
-        },
-    );
+    ui::dropdown(ui, "More", 0.0, |ui| {
+        // The way out of a match the scorer would not make, or made wrongly.
+        // Offered whether or not anything matched: the two cases it exists for
+        // are a title with no poster at all and a title wearing someone else's.
+        if ui
+            .button(if found.is_some() {
+                "Change match…"
+            } else {
+                "Match…"
+            })
+            .on_hover_text("Search the metadata provider and pick the entry yourself")
+            .clicked()
+        {
+            actions.push(Action::OpenMatcher(title.key.clone()));
+            ui.close();
+        }
+        // In the browser: the app itself never requests the trailer.
+        if let Some(trailer) = &trailer {
+            ui.hyperlink_to(
+                format!("{}  Trailer", egui_phosphor::regular::FILM_STRIP),
+                trailer,
+            )
+            .on_hover_text("Opens in your browser");
+        }
+        if let Some(found) = found
+            && let Some(url) = &found.url
+        {
+            ui.hyperlink_to(format!("More on {}", found.provider.label()), url);
+        }
+    });
 }
 
 /// The grey line under the name: what the library knows, plus what the provider
