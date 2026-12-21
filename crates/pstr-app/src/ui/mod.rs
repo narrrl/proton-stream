@@ -1705,6 +1705,54 @@ mod tests {
     }
 
     #[test]
+    fn chips_that_do_not_fit_a_line_move_to_the_next_whole_and_stay_inside_it() {
+        use super::*;
+        let ctx = egui::Context::default();
+        theme::install_fonts(&ctx);
+        theme::apply(&ctx, Default::default());
+        let width = 300.0;
+        let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let area = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, 600.0));
+            let mut column = ui.new_child(egui::UiBuilder::new().max_rect(area));
+            let rects = column
+                .horizontal_wrapped(|ui| {
+                    let mut rects = Vec::new();
+                    for genre in ["Action", "Drama", "Ecchi", "Horror", "Psychological"] {
+                        rects.push(widgets::link_chip(ui, genre).rect);
+                    }
+                    for tag in ["Gore", "Monster Girl", "Super Power", "Fugitive"] {
+                        rects.push(widgets::tag_chip(ui, tag).rect);
+                    }
+                    rects.push(widgets::chip(ui, &"A very long name ".repeat(8)).rect);
+                    rects
+                })
+                .inner;
+            let line = rects[0].height();
+            for rect in &rects {
+                assert!(
+                    (rect.height() - line).abs() < 0.5,
+                    "a chip is {} tall, not one line ({line})",
+                    rect.height()
+                );
+                assert!(
+                    rect.right() <= width + 0.5,
+                    "a chip ends at {}, past the {width} column",
+                    rect.right()
+                );
+            }
+            assert!(
+                rects.iter().any(|rect| rect.top() > rects[0].bottom()),
+                "the chips never wrapped to a second line"
+            );
+            assert!(
+                column.min_rect().width() <= width + 0.5,
+                "the chips widened their column to {}",
+                column.min_rect().width()
+            );
+        });
+    }
+
+    #[test]
     fn a_subtitle_delay_reads_with_its_direction() {
         assert_eq!(super::format_delay(0.3), "+0.3 s");
         assert_eq!(super::format_delay(-1.2), "−1.2 s");
