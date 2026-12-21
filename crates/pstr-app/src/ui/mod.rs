@@ -473,7 +473,7 @@ pub fn search_field(
 ) -> bool {
     let id = egui::Id::new("library-search");
     let width = ui.max_rect().width().clamp(100.0, 320.0);
-    let height = ui.spacing().interact_size.y;
+    let height = theme::CONTROL;
     let (outer, _) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
     let has_focus = ui.memory(|memory| memory.has_focus(id));
     let lit = ui
@@ -786,21 +786,240 @@ fn tab(ui: &mut egui::Ui, selected: bool, text: &str) -> egui::Response {
 /// anything else, so the fill, the label and the hover states are all drawn
 /// here. Everything else — sizing, padding, the click — is still egui's.
 fn filled(ui: &mut egui::Ui, text: &str, fill: Fill, extra: Vec2) -> egui::Response {
+    filled_as(ui, text, text, fill, extra, Vec2::new(0.0, theme::CONTROL))
+}
+
+/// One choice of a [`widgets::segmented`] row: the accent when it is the one
+/// chosen, text otherwise. `height` is what is left of the row's height
+/// inside the segmented frame.
+pub(crate) fn segment(
+    ui: &mut egui::Ui,
+    text: &str,
+    selected: bool,
+    height: f32,
+) -> egui::Response {
+    filled_as(
+        ui,
+        text,
+        text,
+        if selected { Fill::Accent } else { Fill::None },
+        Vec2::ZERO,
+        Vec2::new(0.0, height),
+    )
+}
+
+/// [`filled`], with a name for a screen reader that is not the face — a
+/// dropdown's face ends in a caret glyph — and a width it is never narrower
+/// than, so a label that changes does not move what follows it.
+///
+/// `size` is the least it comes to: [`theme::CONTROL`] tall for anything in
+/// a row with other controls, see there.
+fn filled_as(
+    ui: &mut egui::Ui,
+    text: &str,
+    name: &str,
+    fill: Fill,
+    extra: Vec2,
+    size: Vec2,
+) -> egui::Response {
+    let least = size;
     let padding = ui.spacing().button_padding + extra;
     let galley = ui.painter().layout_no_wrap(
         text.to_owned(),
         egui::TextStyle::Button.resolve(ui.style()),
         Color32::PLACEHOLDER,
     );
+    // The height is the row's, not the text's: padding that would push a
+    // large text size past it is given up rather than the row grown.
     let size = Vec2::new(
-        galley.size().x + padding.x * 2.0,
-        (galley.size().y + padding.y * 2.0).max(ui.spacing().interact_size.y),
+        (galley.size().x + padding.x * 2.0).max(least.x),
+        least.y.max(galley.size().y),
     );
 
-    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    let (_, response) = ui.allocate_exact_size(size, Sense::click());
+    let response = response.named(name);
+    paint_filled(ui, &response, fill, galley);
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// A round button [`theme::CONTROL`] across with a glyph in it: Refresh,
+/// Group franchises. `selected` fills it with the accent, for one that is a
+/// switch.
+pub fn icon_button(ui: &mut egui::Ui, glyph: &str, name: &str, selected: bool) -> egui::Response {
+    let (_, response) = ui.allocate_exact_size(Vec2::splat(theme::CONTROL), Sense::click());
+    let response = response.named(name);
+    let galley = ui.painter().layout_no_wrap(
+        glyph.to_owned(),
+        theme::Role::Body.font(),
+        Color32::PLACEHOLDER,
+    );
+    paint_filled(
+        ui,
+        &response,
+        if selected { Fill::Accent } else { Fill::Tonal },
+        galley,
+    );
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// A tonal pill that opens a menu under it: the sort order, a filter, a season
+/// past the handful that fit as pills, a title's More.
+///
+/// egui's `ComboBox` and `menu_button` are each their own height and their own
+/// corner, which is most of why a row with one of them in it looked unaligned.
+/// The menu is egui's.
+pub fn dropdown<R>(
+    ui: &mut egui::Ui,
+    label: &str,
+    min_width: f32,
+    menu: impl FnOnce(&mut egui::Ui) -> R,
+) -> Option<R> {
+    let face = format!("{label}  {}", egui_phosphor::regular::CARET_DOWN);
+    let response = filled_as(
+        ui,
+        &face,
+        label,
+        Fill::Tonal,
+        Vec2::ZERO,
+        Vec2::new(min_width, theme::CONTROL),
+    );
+    egui::Popup::menu(&response)
+        .gap(theme::space::XS)
+        .show(|ui| {
+            ui.set_min_width(response.rect.width());
+            menu(ui)
+        })
+        .map(|shown| shown.inner)
+}
+
+/// What is running — a crawl, a match, a connection — as a pill with a
+/// spinner, and a ✕ that stops it when `stop` names what stopping does.
+///
+/// Returns whether the ✕ was clicked.
+pub fn status_pill(ui: &mut egui::Ui, text: &str, stop: Option<&str>) -> bool {
+    const STATUS_TEXT: f32 = 160.0;
+    const SPINNER: f32 = 14.0;
+    const CLOSE: f32 = 24.0;
+    let pad = theme::space::L;
+    let gap = theme::space::S;
+    // One line, cut short with an ellipsis: a crawl of one share names it,
+    // and a long share name pushed the pill over the tabs.
+    let mut job = egui::text::LayoutJob::simple(
+        text.to_owned(),
+        theme::Role::Caption.font(),
+        Color32::PLACEHOLDER,
+        STATUS_TEXT,
+    );
+    job.wrap.max_rows = 1;
+    job.wrap.overflow_character = Some('…');
+    let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
+    let close_width = if stop.is_some() { gap + CLOSE } else { 0.0 };
+    // Short of the right edge by what the ✕ takes, so its circle sits as far
+    // in from the pill's end as the spinner does from the start.
+    let right_pad = if stop.is_some() { 5.0 } else { pad };
+    let size = Vec2::new(
+        pad + SPINNER + gap + galley.size().x + close_width + right_pad,
+        theme::CONTROL,
+    );
+    let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
     let response = response.named(text);
+    let radius = CornerRadius::same(theme::radius::PILL);
+    ui.painter().rect_filled(rect, radius, tonal_film());
+
+    let spinner = Rect::from_center_size(
+        egui::pos2(rect.left() + pad + SPINNER / 2.0, rect.center().y),
+        Vec2::splat(SPINNER),
+    );
+    egui::Spinner::new()
+        .size(SPINNER)
+        .color(theme::muted())
+        .paint_at(ui, spinner);
+    let at = egui::pos2(
+        spinner.right() + gap,
+        rect.center().y - galley.size().y / 2.0,
+    );
+    ui.painter().galley(at, galley, theme::muted());
+
+    let Some(stop) = stop else {
+        return false;
+    };
+    let close = Rect::from_center_size(
+        egui::pos2(rect.right() - right_pad - CLOSE / 2.0, rect.center().y),
+        Vec2::splat(CLOSE),
+    );
+    let button = ui
+        .interact(close, response.id.with("stop"), Sense::click())
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .hint(stop);
+    let hover = ui.ctx().animate_bool_with_time(
+        button.id.with("hover"),
+        button.hovered(),
+        theme::motion::HOVER,
+    );
+    if hover > 0.0 {
+        ui.painter().circle_filled(
+            close.center(),
+            CLOSE / 2.0,
+            theme::card_hover().gamma_multiply(hover),
+        );
+    }
+    let ink = theme::muted().lerp_to_gamma(theme::text(), hover);
+    let c = close.center();
+    let d = 3.5;
+    ui.painter().line_segment(
+        [c + Vec2::new(-d, -d), c + Vec2::new(d, d)],
+        Stroke::new(1.5, ink),
+    );
+    ui.painter().line_segment(
+        [c + Vec2::new(-d, d), c + Vec2::new(d, -d)],
+        Stroke::new(1.5, ink),
+    );
+    if button.has_focus() {
+        theme::focus_ring(ui.painter(), close, radius);
+    }
+    button.clicked()
+}
+
+/// A row of controls [`theme::CONTROL`] tall, all on one centre line.
+///
+/// A plain `ui.horizontal` starts at the default height and grows to its
+/// tallest child, leaving the children placed before that one where they were:
+/// high. A row whose height is known before anything is put in it has nothing
+/// to grow.
+pub fn bar_row<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    ui.allocate_ui_with_layout(
+        Vec2::new(ui.available_width(), theme::CONTROL),
+        egui::Layout::left_to_right(egui::Align::Center),
+        |ui| {
+            // A row nested in this one starts at this height too, rather than
+            // at egui's 30 px with a control growing it downwards, off centre.
+            ui.spacing_mut().interact_size.y = theme::CONTROL;
+            add(ui)
+        },
+    )
+    .inner
+}
+
+/// The film a tonal control is drawn in: the text colour, faint.
+fn tonal_film() -> Color32 {
+    if theme::palette().light {
+        Color32::from_black_alpha(16)
+    } else {
+        Color32::from_white_alpha(22)
+    }
+}
+
+/// Everything [`filled`] draws, into the rect `response` already holds:
+/// the fill, the hover and press veils, the label, the focus ring.
+fn paint_filled(
+    ui: &egui::Ui,
+    response: &egui::Response,
+    fill: Fill,
+    galley: std::sync::Arc<egui::Galley>,
+) {
+    let rect = response.rect;
     if !ui.is_rect_visible(rect) {
-        return response;
+        return;
     }
 
     let radius = CornerRadius::same(theme::radius::PILL);
@@ -846,12 +1065,7 @@ fn filled(ui: &mut egui::Ui, text: &str, fill: Fill, extra: Vec2) -> egui::Respo
             theme::muted().lerp_to_gamma(theme::text(), hover)
         }
         Fill::Tonal => {
-            let film = if theme::palette().light {
-                Color32::from_black_alpha(16)
-            } else {
-                Color32::from_white_alpha(22)
-            };
-            ui.painter().rect_filled(rect, radius, film);
+            ui.painter().rect_filled(rect, radius, tonal_film());
             theme::veil_over(ui.painter(), rect, radius, lift);
             theme::text()
         }
@@ -881,7 +1095,6 @@ fn filled(ui: &mut egui::Ui, text: &str, fill: Fill, extra: Vec2) -> egui::Respo
     if response.has_focus() {
         theme::focus_ring(ui.painter(), rect, radius);
     }
-    response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 /// The mark and the name, as the top bar and the About page show them.
@@ -1444,6 +1657,53 @@ pub fn columns_of(available: f32, minimum: f32) -> Grid {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn every_control_in_a_row_is_one_control_tall_and_on_one_centre_line() {
+        use super::*;
+        let ctx = egui::Context::default();
+        theme::install_fonts(&ctx);
+        theme::apply(&ctx, Default::default());
+        let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let mut search = String::new();
+            let rects = bar_row(ui, |ui| {
+                let mut rects = Vec::new();
+                let row = ui.horizontal(|ui| tabs(ui, &[("Library", true), ("History", false)]));
+                rects.push(("tabs", row.response.rect));
+                let row = ui.scope(|ui| {
+                    widgets::segmented(ui, 0, &[(0, "Home"), (1, "All titles")]);
+                });
+                rects.push(("segmented", row.response.rect));
+                rects.push(("accent", accent_button(ui, "Play").rect));
+                rects.push(("tonal", tonal_button(ui, "My List").rect));
+                rects.push(("icon", icon_button(ui, "x", "Refresh", false).rect));
+                let row = ui.scope(|ui| {
+                    dropdown(ui, "A – Z", 150.0, |_| ());
+                });
+                rects.push(("dropdown", row.response.rect));
+                let row = ui.scope(|ui| {
+                    status_pill(ui, "Crawling", Some("Stop"));
+                });
+                rects.push(("status", row.response.rect));
+                let row = ui.horizontal(|ui| search_field(ui, &mut search, false, &[]));
+                rects.push(("search", row.response.rect));
+                rects
+            });
+            let centre = rects[0].1.center().y;
+            for (name, rect) in rects {
+                assert!(
+                    (rect.height() - theme::CONTROL).abs() < 0.5,
+                    "{name} is {} tall",
+                    rect.height()
+                );
+                assert!(
+                    (rect.center().y - centre).abs() < 0.5,
+                    "{name} is off the row's centre line by {}",
+                    rect.center().y - centre
+                );
+            }
+        });
+    }
+
     #[test]
     fn a_subtitle_delay_reads_with_its_direction() {
         assert_eq!(super::format_delay(0.3), "+0.3 s");

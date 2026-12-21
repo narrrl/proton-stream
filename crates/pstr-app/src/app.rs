@@ -2487,7 +2487,7 @@ impl App {
             && !self.library.is_empty()
             && self.page == Page::Library
             && ui::library::has_home(&self.view);
-        ui.horizontal(|ui| {
+        ui::bar_row(ui, |ui| {
             if !compact {
                 ui::brand(ui, 26.0);
                 ui.add_space(theme::space::XL);
@@ -2522,19 +2522,15 @@ impl App {
                     .iter()
                     .find(|(_, active)| *active)
                     .map_or(crate::APP_NAME, |(label, _)| *label);
-                ui.menu_button(
-                    format!("{current}  {}", egui_phosphor::regular::CARET_DOWN),
-                    |ui| {
-                        for (i, (label, selected)) in destinations.iter().enumerate() {
-                            if ui.selectable_label(*selected, *label).clicked() {
-                                ui.close();
-                                return Some(i);
-                            }
+                ui::dropdown(ui, current, 0.0, |ui| {
+                    for (i, (label, selected)) in destinations.iter().enumerate() {
+                        if ui.selectable_label(*selected, *label).clicked() {
+                            ui.close();
+                            return Some(i);
                         }
-                        None
-                    },
-                )
-                .inner
+                    }
+                    None
+                })
                 .flatten()
             } else {
                 ui::tabs(ui, &destinations)
@@ -2557,56 +2553,67 @@ impl App {
                 viewed = true;
             }
 
-            // From the right: Refresh, or a spinner in its place while
-            // something runs, then the search box, then what is running. One
-            // row: the search on a line of its own under the tabs left the
-            // bar two rows tall with one short box on the second.
+            // From the right: Refresh, then the search box, then what is
+            // running. One row: the search on a line of its own under the tabs
+            // left the bar two rows tall with one short box on the second.
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.add_space(theme::space::XS);
                 let busy = self.crawling || self.matching || self.connecting;
-                // The same square either way, so the search box beside it
-                // does not move when a crawl starts or ends.
-                let slot = egui::vec2(32.0, ui.spacing().interact_size.y);
-                if busy {
+                let room = ui.available_width() - theme::CONTROL - theme::space::M;
+                let with_search = on_library && !self.library.is_empty() && room >= SEARCH_IN_BAR;
+                let after_search = if with_search {
+                    room - SEARCH_IN_BAR
+                } else {
+                    room
+                };
+                // What is running gets a pill of its own, left of the box,
+                // where it fits; squeezed, it ran over the tabs. Where it does
+                // not, a spinner takes Refresh's place instead.
+                let pill = busy && after_search >= STATUS_IN_BAR;
+                // The same square either way, so the search box beside it does
+                // not move when a crawl starts or ends.
+                if busy && !pill {
                     ui.allocate_ui_with_layout(
-                        slot,
+                        egui::Vec2::splat(theme::CONTROL),
                         egui::Layout::centered_and_justified(egui::Direction::LeftToRight),
                         |ui| ui.add(egui::Spinner::new().size(16.0)),
                     );
-                } else if ui
-                    .add_sized(
-                        slot,
-                        egui::Button::new(egui_phosphor::regular::ARROW_CLOCKWISE),
-                    )
-                    .on_hover_text("Refresh: list every share again")
-                    .clicked()
-                {
-                    actions.push(Action::Crawl(None));
+                } else {
+                    let refresh = ui
+                        .add_enabled_ui(!busy, |ui| {
+                            ui::icon_button(
+                                ui,
+                                egui_phosphor::regular::ARROW_CLOCKWISE,
+                                "Refresh: list every share again",
+                                false,
+                            )
+                            .on_hover_text("Refresh: list every share again")
+                        })
+                        .inner;
+                    if refresh.clicked() {
+                        actions.push(Action::Crawl(None));
+                    }
                 }
-                if on_library && !self.library.is_empty() && ui.available_width() >= SEARCH_IN_BAR {
-                    ui.add_space(theme::space::S);
+                if with_search {
+                    ui.add_space(theme::space::M);
                     if ui::search_field(ui, search, focus_search, &self.engine.recent_searches()) {
                         self.engine.remember_search(None);
                     }
                     searched = true;
                 }
-                // What is running, left of the box, and only where it fits:
-                // squeezed, it ran over the tabs.
-                if busy && ui.available_width() >= 200.0 {
+                if pill {
                     ui.add_space(theme::space::M);
                     if self.crawling {
-                        if ui
-                            .small_button("Stop")
-                            .on_hover_text("Stop listing; shares already listed are still stored")
-                            .clicked()
-                        {
+                        if ui::status_pill(
+                            ui,
+                            &sentence_case(&crawl_label(&self.crawl_progress)),
+                            Some("Stop listing; shares already listed are still stored"),
+                        ) {
                             actions.push(Action::StopCrawl);
                         }
-                        ui.label(ui::muted(crawl_label(&self.crawl_progress)));
                     } else if self.matching {
-                        ui.label(ui::muted("matching"));
+                        ui::status_pill(ui, "Matching", None);
                     } else {
-                        ui.label(ui::muted("connecting"));
+                        ui::status_pill(ui, "Connecting", None);
                     }
                 }
             });
@@ -2617,8 +2624,8 @@ impl App {
         let views = views && !viewed;
         let search_below = on_library && !self.library.is_empty() && !searched;
         if views || search_below {
-            ui.add_space(theme::space::XS);
-            ui.horizontal_wrapped(|ui| {
+            ui.add_space(theme::space::M);
+            ui::bar_row(ui, |ui| {
                 if views {
                     let views = [
                         (LibraryMode::Home, "Home"),
@@ -2628,15 +2635,10 @@ impl App {
                         actions.push(Action::SetLibraryMode(mode));
                     }
                 }
-                if search_below {
-                    if ui.available_rect_before_wrap().width() < 320.0
-                        && ui.max_rect().width() > ui.available_rect_before_wrap().width()
-                    {
-                        ui.end_row();
-                    }
-                    if ui::search_field(ui, search, focus_search, &self.engine.recent_searches()) {
-                        self.engine.remember_search(None);
-                    }
+                if search_below
+                    && ui::search_field(ui, search, focus_search, &self.engine.recent_searches())
+                {
+                    self.engine.remember_search(None);
                 }
             });
         }
@@ -2648,6 +2650,9 @@ impl App {
 const SEARCH_IN_BAR: f32 = 340.0;
 /// The room Home and All titles need after the tabs.
 const VIEWS_IN_BAR: f32 = 180.0;
+/// The room the pill saying what is running needs left of the search box:
+/// a crawl's count of shares, and its ✕.
+const STATUS_IN_BAR: f32 = 220.0;
 
 impl eframe::App for App {
     /// The page colour, not eframe's near-black: the floating nav bar leaves
@@ -3448,6 +3453,15 @@ fn invite_summary(added: &[String], already: usize) -> Option<String> {
 
 /// What the top bar says while shares are being listed: one share by name,
 /// several as a count, with the files found across all of them.
+/// `crawling 2 shares` as the start of a sentence, for a label that stands
+/// alone rather than inside one.
+fn sentence_case(text: &str) -> String {
+    let mut chars = text.chars();
+    chars.next().map_or_else(String::new, |first| {
+        first.to_uppercase().chain(chars).collect()
+    })
+}
+
 fn crawl_label(progress: &std::collections::BTreeMap<String, usize>) -> String {
     let found: usize = progress.values().sum();
     let which = match progress.len() {
