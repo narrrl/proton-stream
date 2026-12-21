@@ -17,8 +17,8 @@ The app has five pages, in the bar at the top: **Library**, **History**, **Share
 The library shows every title from every share in one place. Two shares that hold the same show
 show it once.
 
-On a computer the library has two views, picked with **Home** and **All titles** next to the
-search box. **Home** has the banner, Continue watching and the shelves, and ends with a button to
+On a computer the library has two views, picked with **Home** and **All titles** after the
+tabs at the top (under them in a narrow window). **Home** has the banner, Continue watching and the shelves, and ends with a button to
 every title. **All titles** opens straight on the grid, with the count, filters, sort order and
 grouping above the grid. In narrow windows, the active page opens a navigation menu
 and the filters collapse into a dropdown. **Reset** shows every
@@ -95,7 +95,7 @@ The titles it finds come after these. Click the empty search box to see your las
 searches. A search is kept only when you open something it found. **Clear recent searches**
 removes the list. The list stays on this device and does not sync.
 
-**Refresh** (or **F5**) reads every share again. The app also does this by itself when a share
+**Refresh**, the round arrow at the top right (or **F5**), reads every share again. The app also does this by itself when a share
 has not been read for 6 hours. A folder from your own Drive is read again sooner: while the app
 is open it checks whether anything in the folder changed, every 2 minutes on desktop and every 5
 on Android and iOS, so a new episode shows up a few minutes after it is uploaded. Public links
