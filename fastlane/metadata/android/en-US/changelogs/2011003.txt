@@ -1,0 +1,1 @@
+Nothing changes on Android: this release fixes the iPad layout.
