@@ -101,6 +101,15 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="2.11.4" date="2026-12-21">
+      <description>
+        <p>A title's genres and tags line up again.</p>
+        <ul>
+          <li>When a title has many genres and tags, a chip that does not fit moves to the next line instead of standing a letter to a line.</li>
+          <li>A very long tag ends in an ellipsis, and the synopsis under the chips is no longer cut off by the episode list.</li>
+        </ul>
+      </description>
+    </release>
     <release version="2.11.3" date="2026-12-21">
       <description>
         <p>A fix for the iPad app; the desktop is unchanged.</p>
