@@ -101,6 +101,11 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="2.11.3" date="2026-12-21">
+      <description>
+        <p>A fix for the iPad app; the desktop is unchanged.</p>
+      </description>
+    </release>
     <release version="2.11.2" date="2026-12-21">
       <description>
         <p>Desktop controls that line up.</p>

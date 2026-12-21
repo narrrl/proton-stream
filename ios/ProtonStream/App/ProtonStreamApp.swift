@@ -51,6 +51,11 @@ private let twoPaneWidth: CGFloat = 840
 /// From this width the destinations are a rail down the side, not a bar.
 private let railWidth: CGFloat = 600
 
+/// How wide the rail itself is. The page has the window less this: given the
+/// whole window, it ran this far off the right edge, under the library bar's
+/// last buttons and the mini transport.
+private let railBarWidth: CGFloat = 80
+
 /// How much room the floating mini transport needs at the foot of a page.
 private let miniTransportInset: CGFloat = 88
 
@@ -103,7 +108,7 @@ struct RootView: View {
             ZStack(alignment: .bottom) {
                 HStack(spacing: 0) {
                     if wide { NavigationRail(destination: $destination, onSelect: select) }
-                    page(width: geometry.size.width)
+                    page(width: geometry.size.width - (wide ? railBarWidth : 0), window: geometry.size.width)
                         .safeAreaInset(edge: .bottom, spacing: 0) {
                             VStack(spacing: 8) {
                                 if host.isOpen && host.minimized {
@@ -189,10 +194,12 @@ struct RootView: View {
         host.play(title, at: index)
     }
 
-    @ViewBuilder private func page(width: CGFloat) -> some View {
+    /// `width` is the page's own room; `window` decides whether a title opens
+    /// beside the library, as it did before the rail was taken off the page.
+    @ViewBuilder private func page(width: CGFloat, window: CGFloat) -> some View {
         switch destination {
         case .library:
-            libraryPage(width: width)
+            libraryPage(width: width, twoPane: window >= twoPaneWidth)
         case .history:
             HistoryView(onPlay: play, onTitle: { title in
                 destination = .library
@@ -215,9 +222,8 @@ struct RootView: View {
     /// Side by side where there is room for both: on a tablet the library
     /// stays in view while a title is open, so moving between titles is one
     /// tap rather than back and in again.
-    @ViewBuilder private func libraryPage(width: CGFloat) -> some View {
+    @ViewBuilder private func libraryPage(width: CGFloat, twoPane: Bool) -> some View {
         let selected = selectedTitleKey.flatMap { model.index.byKey[$0] }
-        let twoPane = width >= twoPaneWidth
         let open = { (title: TitleRecord) in withAnimation(.easeOut(duration: 0.25)) { selectedTitleKey = title.key } }
         let library = Group {
             if let browsing {
@@ -377,7 +383,7 @@ private struct NavigationRail: View {
                             .textStyle(.labelMedium, semibold: selected)
                             .foregroundStyle(selected ? scheme.onSurface : scheme.onSurfaceVariant)
                     }
-                    .frame(width: 80)
+                    .frame(width: railBarWidth)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.pressable)
