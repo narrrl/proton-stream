@@ -101,6 +101,17 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="2.11.2" date="2026-12-21">
+      <description>
+        <p>Desktop controls that line up.</p>
+        <ul>
+          <li>The top bar is the same height on every page.</li>
+          <li>Buttons, filters, menus and the search box share one height and one rounded shape, so a row of them sits on one line.</li>
+          <li>While the library is being read, a pill beside the search box says how far it has got, and its stop button sits inside it.</li>
+          <li>Sort, the season list and More open as matching menus, and a title's tags show as chips.</li>
+        </ul>
+      </description>
+    </release>
     <release version="2.11.1" date="2026-12-21">
       <description>
         <p>A tidier title page and top bar on the desktop.</p>
