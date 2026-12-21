@@ -462,53 +462,90 @@ pub fn status_chip(ui: &mut egui::Ui, text: &str, live: bool) -> egui::Response 
 
 /// A small rounded label: a genre, a year, a fact.
 pub fn chip(ui: &mut egui::Ui, text: &str) -> egui::Response {
-    egui::Frame::new()
-        .fill(theme::card_hover().gamma_multiply(0.8))
-        .corner_radius(CornerRadius::same(theme::radius::LG))
-        .inner_margin(egui::Margin::symmetric(9, 3))
-        .show(ui, |ui| {
-            ui.label(theme::Role::Caption.rich(text).color(theme::text()));
-        })
-        .response
+    let (response, rect, galley) = chip_space(ui, text, theme::text(), Sense::hover());
+    ui.painter().rect_filled(
+        rect,
+        CornerRadius::same(theme::radius::LG),
+        theme::card_hover().gamma_multiply(0.8),
+    );
+    chip_text(ui, rect, galley);
+    response
 }
 
 /// A [`chip`] for what describes a title without filing it — a provider's
 /// tag: the same size and corner, outlined and muted rather than filled, so it
 /// sits on the genres' line and reads quieter than them.
 pub fn tag_chip(ui: &mut egui::Ui, text: &str) -> egui::Response {
-    egui::Frame::new()
-        .stroke(egui::Stroke::new(1.0, theme::card_hover()))
-        .corner_radius(CornerRadius::same(theme::radius::LG))
-        .inner_margin(egui::Margin::symmetric(9, 3))
-        .show(ui, |ui| {
-            ui.label(theme::Role::Caption.rich(text).color(theme::muted()));
-        })
-        .response
+    let (response, rect, galley) = chip_space(ui, text, theme::muted(), Sense::hover());
+    ui.painter().rect_stroke(
+        rect,
+        CornerRadius::same(theme::radius::LG),
+        Stroke::new(1.0, theme::card_hover()),
+        egui::StrokeKind::Inside,
+    );
+    chip_text(ui, rect, galley);
+    response
 }
 
 /// A [`chip`] that opens something: lighter under the pointer, with a ring
 /// when keyboard focus is on it.
 pub fn link_chip(ui: &mut egui::Ui, text: &str) -> egui::Response {
-    let mut prepared = egui::Frame::new()
-        .corner_radius(CornerRadius::same(theme::radius::LG))
-        .inner_margin(egui::Margin::symmetric(9, 3))
-        .begin(ui);
-    prepared
-        .content_ui
-        .label(theme::Role::Caption.rich(text).color(theme::text()));
-    let response = prepared
-        .allocate_space(ui)
-        .interact(egui::Sense::click())
-        .on_hover_cursor(egui::CursorIcon::PointingHand);
-    prepared.frame.fill = if response.hovered() {
+    let (response, rect, galley) = chip_space(ui, text, theme::text(), Sense::click());
+    let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
+    let fill = if response.hovered() {
         theme::card_hover()
     } else {
         theme::card_hover().gamma_multiply(0.8)
     };
-    let rect = prepared.frame.fill_rect(prepared.content_ui.min_rect());
-    prepared.paint(ui);
+    ui.painter()
+        .rect_filled(rect, CornerRadius::same(theme::radius::LG), fill);
+    chip_text(ui, rect, galley);
     if response.has_focus() {
         theme::focus_ring(ui.painter(), rect, CornerRadius::same(theme::radius::LG));
     }
     response
+}
+
+/// A chip's padding around its text.
+const CHIP_MARGIN: Vec2 = Vec2::new(9.0, 3.0);
+
+/// Room for a chip reading `text` on one line, and that line laid out; the
+/// caller paints the chip's ground, then [`chip_text`] over it.
+///
+/// Sized before it is placed, so a wrapping row moves a chip that does not
+/// fit to the next line whole. A frame around a label instead took whatever
+/// width was left at the end of a line and wrapped its text there, a letter
+/// to a line. A name wider than a whole line ends in "…".
+fn chip_space(
+    ui: &mut egui::Ui,
+    text: &str,
+    color: Color32,
+    sense: Sense,
+) -> (egui::Response, egui::Rect, std::sync::Arc<egui::Galley>) {
+    let line = (ui.max_rect().width() - 2.0 * CHIP_MARGIN.x).max(24.0);
+    let mut job = egui::text::LayoutJob::single_section(
+        text.to_owned(),
+        egui::TextFormat::simple(theme::Role::Caption.font(), color),
+    );
+    job.wrap = egui::text::TextWrapping {
+        max_width: line,
+        max_rows: 1,
+        break_anywhere: true,
+        overflow_character: Some('…'),
+    };
+    let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
+    let (rect, response) = ui.allocate_exact_size(galley.size() + 2.0 * CHIP_MARGIN, sense);
+    let kind = if sense.senses_click() {
+        egui::WidgetType::Button
+    } else {
+        egui::WidgetType::Label
+    };
+    response.widget_info(|| egui::WidgetInfo::labeled(kind, true, text));
+    (response, rect, galley)
+}
+
+/// The text [`chip_space`] laid out, drawn in its chip.
+fn chip_text(ui: &egui::Ui, rect: egui::Rect, galley: std::sync::Arc<egui::Galley>) {
+    ui.painter()
+        .galley(rect.min + CHIP_MARGIN, galley, theme::text());
 }
