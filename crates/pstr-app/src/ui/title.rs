@@ -73,12 +73,20 @@ pub fn show(
         // Each column in a rectangle of its own: laid out side by side in a
         // horizontal layout, the second one was offered the whole width again
         // and ran past the window.
+        //
+        // The episode list is at most `EPISODE_COLUMN` wide, so an episode's
+        // buttons stay near its name. Whatever a wide window has past that
+        // goes to the left column, up to `INFO_MAX`, rather than to an empty
+        // strip between the list and its scroll bar.
         let area = ui.available_rect_before_wrap();
-        let left = (area.width() * 0.35).clamp(INFO_MIN, INFO_MAX);
+        let left = (area.width() - SPLIT_GAP - EPISODE_COLUMN)
+            .max(area.width() * 0.35)
+            .clamp(INFO_MIN, INFO_MAX);
+        let right = (area.width() - left - SPLIT_GAP).min(EPISODE_COLUMN);
         let info = egui::Rect::from_min_size(area.min, egui::vec2(left, area.height()));
-        let list = egui::Rect::from_min_max(
-            egui::pos2(info.right() + theme::space::XXL, area.top()),
-            area.max,
+        let list = egui::Rect::from_min_size(
+            egui::pos2(info.right() + SPLIT_GAP, area.top()),
+            egui::vec2(right, area.height()),
         );
         let column = |rect: egui::Rect| {
             egui::UiBuilder::new()
@@ -106,17 +114,16 @@ pub fn show(
                 cast_section(ui, art, title, actions);
             });
         let mut list_ui = ui.new_child(column(list));
+        // The season's bar stays above the list rather than scrolling with
+        // it: the list opens on the episode that plays next, often far down,
+        // and the season picker was scrolled out of sight with it.
+        list_ui.add_space(theme::space::S);
+        let picked = season_bar(&mut list_ui, title, &offline, actions);
         egui::ScrollArea::vertical()
             .id_salt(("title page", key))
             .auto_shrink([false, false])
             .show(&mut list_ui, |ui| {
-                // An episode's buttons stay within reach of its name on a
-                // wide monitor.
-                // `set_max_width` sets rather than caps: a narrow window
-                // keeps its own width.
-                ui.set_max_width(ui.available_width().min(EPISODE_COLUMN));
-                ui.add_space(theme::space::S);
-                episodes_section(ui, art, title, &offline, true, actions);
+                episode_list(ui, art, title, picked, &offline, true, actions);
                 similar_section(ui, art, title, &similar, actions);
             });
         ui.allocate_rect(area, egui::Sense::hover());
@@ -145,7 +152,7 @@ pub fn show(
             );
             ui.add_space(theme::space::XL);
             franchise_section(ui, art, title, &franchise, actions);
-            episodes_section(ui, art, title, &offline, false, actions);
+            episodes_section(ui, art, title, &offline, actions);
             cast_section(ui, art, title, actions);
             // Under the episodes rather than over them: it is where to go
             // once this one is done, not what the page is for.
@@ -197,7 +204,10 @@ struct Look {
 const SPLIT_WIDTH: f32 = 1_150.0;
 /// The bounds of the left column of a split page.
 const INFO_MIN: f32 = 360.0;
-const INFO_MAX: f32 = 560.0;
+const INFO_MAX: f32 = 680.0;
+/// Between the two columns of a split page: the band behind the left one
+/// fades out in it, so the list does not start where the picture stops.
+const SPLIT_GAP: f32 = 40.0;
 /// How wide the season's pills, its episode count and its two buttons need
 /// to share one line.
 const SEASON_BAR_WIDTH: f32 = 900.0;
@@ -266,73 +276,104 @@ fn episodes_section(
     art: &mut Art<'_>,
     title: &Title,
     offline: &OfflineView<'_>,
+    actions: &mut Vec<Action>,
+) {
+    let picked = season_bar(ui, title, offline, actions);
+    episode_list(ui, art, title, picked, offline, false, actions);
+}
+
+/// The season picker and what can be done to the whole season. Returns the
+/// season picked.
+fn season_bar(
+    ui: &mut egui::Ui,
+    title: &Title,
+    offline: &OfflineView<'_>,
+    actions: &mut Vec<Action>,
+) -> usize {
+    let mut picked = picked_season(ui, title);
+    let picked_id = season_id(title);
+    let Some(season) = title.seasons.get(picked) else {
+        return picked;
+    };
+    // A film, or anything else that is one file, has no season to mark or
+    // download: the header's buttons already do both, and "1 episode" over
+    // a film reads as a mistake.
+    let single = title.seasons.len() == 1 && season.episodes.len() == 1;
+    let roomy = ui.available_width() >= SEASON_BAR_WIDTH;
+    if !single {
+        ui.horizontal(|ui| {
+            if title.seasons.len() > 1 {
+                let labels: Vec<String> =
+                    title.seasons.iter().map(|season| season.label()).collect();
+                let choices: Vec<(usize, &str)> = labels
+                    .iter()
+                    .enumerate()
+                    .map(|(index, label)| (index, label.as_str()))
+                    .collect();
+                // A long-running show's row of pills ran off the page; past a
+                // handful it is a list to pick from instead.
+                let chosen = if choices.len() > SEASON_PILLS {
+                    egui::ComboBox::from_id_salt(("season-list", &title.key))
+                        .selected_text(labels[picked].as_str())
+                        .height(360.0)
+                        .show_ui(ui, |ui| {
+                            let mut chosen = None;
+                            for &(index, label) in &choices {
+                                if ui.selectable_label(index == picked, label).clicked() {
+                                    chosen = Some(index);
+                                }
+                            }
+                            chosen
+                        })
+                        .inner
+                        .flatten()
+                } else {
+                    ui::widgets::segmented(ui, picked, &choices)
+                };
+                if let Some(index) = chosen {
+                    picked = index;
+                    ui.data_mut(|data| data.insert_temp(picked_id, index));
+                }
+                ui.add_space(theme::space::L);
+            }
+            ui.label(ui::muted(ui::library::plural(
+                season.episodes.len(),
+                "episode",
+            )));
+            if roomy {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    season_download(ui, title, season, offline, actions);
+                    season_watched(ui, title, season, actions);
+                });
+            }
+        });
+        // In a narrow column the season's buttons ran over its pills; they get a
+        // line of their own instead.
+        if !roomy {
+            ui.add_space(theme::space::S);
+            ui.horizontal(|ui| {
+                season_watched(ui, title, season, actions);
+                season_download(ui, title, season, offline, actions);
+            });
+        }
+        ui.add_space(theme::space::L);
+    }
+
+    picked
+}
+
+/// The picked season's episodes.
+fn episode_list(
+    ui: &mut egui::Ui,
+    art: &mut Art<'_>,
+    title: &Title,
+    picked: usize,
+    offline: &OfflineView<'_>,
     // Bring the episode that plays next into view: only where the list
     // scrolls on its own, beside the header rather than under it.
     anchor_next: bool,
     actions: &mut Vec<Action>,
 ) {
-    let mut picked = picked_season(ui, title);
-    let picked_id = season_id(title);
-    let Some(season) = title.seasons.get(picked) else {
-        return;
-    };
-    let roomy = ui.available_width() >= SEASON_BAR_WIDTH;
-    ui.horizontal(|ui| {
-        if title.seasons.len() > 1 {
-            let labels: Vec<String> = title.seasons.iter().map(|season| season.label()).collect();
-            let choices: Vec<(usize, &str)> = labels
-                .iter()
-                .enumerate()
-                .map(|(index, label)| (index, label.as_str()))
-                .collect();
-            // A long-running show's row of pills ran off the page; past a
-            // handful it is a list to pick from instead.
-            let chosen = if choices.len() > SEASON_PILLS {
-                egui::ComboBox::from_id_salt(("season-list", &title.key))
-                    .selected_text(labels[picked].as_str())
-                    .height(360.0)
-                    .show_ui(ui, |ui| {
-                        let mut chosen = None;
-                        for &(index, label) in &choices {
-                            if ui.selectable_label(index == picked, label).clicked() {
-                                chosen = Some(index);
-                            }
-                        }
-                        chosen
-                    })
-                    .inner
-                    .flatten()
-            } else {
-                ui::widgets::segmented(ui, picked, &choices)
-            };
-            if let Some(index) = chosen {
-                picked = index;
-                ui.data_mut(|data| data.insert_temp(picked_id, index));
-            }
-            ui.add_space(theme::space::L);
-        }
-        ui.label(ui::muted(ui::library::plural(
-            season.episodes.len(),
-            "episode",
-        )));
-        if roomy {
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                season_download(ui, title, season, offline, actions);
-                season_watched(ui, title, season, actions);
-            });
-        }
-    });
-    // In a narrow column the season's buttons ran over its pills; they get a
-    // line of their own instead.
-    if !roomy {
-        ui.add_space(theme::space::S);
-        ui.horizontal(|ui| {
-            season_watched(ui, title, season, actions);
-            season_download(ui, title, season, offline, actions);
-        });
-    }
-    ui.add_space(theme::space::L);
-
     let Some(season) = title.seasons.get(picked) else {
         return;
     };
@@ -769,14 +810,18 @@ fn header(
                 ui::list_button(ui, &title.key, on_list, actions);
                 let title_keys: Vec<_> = title.episodes().map(key_of).collect();
                 let all_offline = title_keys.iter().all(|key| offline.files.contains(key));
+                let (delete, download) = match title.kind {
+                    TitleKind::Film => ("Delete film", "Download film"),
+                    TitleKind::Series => ("Delete show", "Download show"),
+                };
                 if all_offline {
-                    if ui::tonal_button(ui, "Delete show")
+                    if ui::tonal_button(ui, delete)
                         .on_hover_text("Delete the offline copies; keep the online source")
                         .clicked()
                     {
                         actions.push(Action::DeleteOffline(title_keys, title.name.clone()));
                     }
-                } else if ui::tonal_button(ui, "Download show")
+                } else if ui::tonal_button(ui, download)
                     .on_hover_text("Download every episode for disconnected playback")
                     .clicked()
                 {
@@ -831,7 +876,7 @@ fn header(
 
     if let Some((texture, index)) = backdrop {
         ui.add_space(theme::space::L);
-        band(ui, &texture, index, art.mood(title));
+        band(ui, &texture, index, art.mood(title), stacked);
     }
 }
 
@@ -850,6 +895,9 @@ fn band(
     texture: &egui::TextureHandle,
     index: egui::layers::ShapeIdx,
     mood: Option<egui::Color32>,
+    // The left column of a split page: the band ends at the column's right
+    // edge, fading out there, rather than running on under the episodes.
+    stacked: bool,
 ) {
     // Full width of the window, not of the content: the panel's own margin is
     // what the band has to reach past, or it reads as a picture in a box.
@@ -857,7 +905,10 @@ fn band(
     let content = ui.min_rect();
     let rect = egui::Rect::from_min_max(
         egui::pos2(ui.max_rect().left() - BLEED, content.top()),
-        egui::pos2(ui.max_rect().right() + BLEED, content.bottom()),
+        egui::pos2(
+            ui.max_rect().right() + if stacked { 0.0 } else { BLEED },
+            content.bottom(),
+        ),
     );
 
     // Past the panel margin, or the bleed is trimmed off at exactly the edge it
@@ -921,6 +972,36 @@ fn band(
         // Solid at the bottom, where the page it hands over to is.
         true,
     ));
+    if stacked {
+        // In a column the band has edges of its own, on the right and at the
+        // top, under the back link: each fades into the page, or the picture
+        // reads as a box with the episodes pressed against its side.
+        let edge = egui::Rect::from_min_max(
+            egui::pos2(rect.right() - 0.25 * rect.width(), rect.top()),
+            rect.max,
+        );
+        layers.push(theme::fade_shape(
+            ui.ctx(),
+            edge,
+            theme::background(),
+            theme::Direction::Horizontal,
+            true,
+        ));
+        let top = egui::Rect::from_min_max(
+            rect.min,
+            egui::pos2(
+                rect.right(),
+                rect.top() + 48.0_f32.min(0.15 * rect.height()),
+            ),
+        );
+        layers.push(theme::fade_shape(
+            ui.ctx(),
+            top,
+            theme::background(),
+            theme::Direction::Vertical,
+            false,
+        ));
+    }
 
     painter.set(index, egui::Shape::Vec(layers));
 }

@@ -1231,15 +1231,22 @@ pub fn shelf<R>(
                             egui::style::ScrollAnimation::duration(SHELF_PAGE_SECONDS),
                         );
                     }
-                    egui::Frame::new()
+                    let row = egui::Frame::new()
                         .inner_margin(egui::Margin::same(half))
-                        .show(ui, add)
-                        .inner
+                        .show(ui, add);
+                    (row.inner, row.response.rect)
                 })
         })
         .inner;
 
-    let rect = output.inner_rect;
+    // As tall as the row that was drawn, not as the area: last on a page that
+    // scrolls, the area could reach down to the bottom of the window, and the
+    // paging buttons, centred in it, sat under the row rather than beside its
+    // pictures.
+    let (inner, row) = output.inner;
+    let mut rect = output.inner_rect;
+    rect.set_top(row.top());
+    rect.set_bottom(row.bottom());
     let offset = output.state.offset.x;
     let overflow = (output.content_size.x - rect.width()).max(0.0);
     let ends = [
@@ -1312,7 +1319,7 @@ pub fn shelf<R>(
             ui.ctx().request_repaint();
         }
     }
-    output.inner
+    inner
 }
 
 /// How wide the fade at a shelf's edge is.

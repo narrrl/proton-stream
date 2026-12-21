@@ -134,7 +134,7 @@ top.
 
 - **Resume S01E03 · 12:04** continues where you stopped. **Start over** plays the episode from
   the beginning.
-- **Download show** keeps every episode on this device. See [Downloads](#downloads).
+- **Download show** (**Download film** on a film) keeps every episode on this device. See [Downloads](#downloads).
 - **More** holds **Change match…** (or **Match…**), **Trailer** and **More on AniList** (or
   TVmaze, or TMDB). **Change match…** opens the matcher, where you choose which AniList, TVmaze
   or TMDB entry the title is. Each result names the site it came from. Use it when the app
@@ -143,8 +143,10 @@ top.
 - In a window about 1,150 points wide or wider, the page is two columns: the picture, the name,
   the buttons, the description, the franchise and the cast on the left, and the seasons and
   their episodes on the right. Each column scrolls on its own, and the list opens on the episode
-  that plays next. In a narrower window it is one page, as before.
-- Each season has **Mark season watched** and **Download season**. A show with more than five
+  that plays next. The season buttons stay at the top of the list while it scrolls. In a
+  narrower window it is one page, as before.
+- Each season has **Mark season watched** and **Download season**. A film, or any title that is
+  a single file, has neither: the buttons under its name do the same. A show with more than five
   seasons lists them in a drop-down instead of a row of buttons.
 - With posters and descriptions on, a chip under the name says where the show stands: **Airing**
   with the day the next episode comes out, **Finished**, **Upcoming**, **On hiatus** or
