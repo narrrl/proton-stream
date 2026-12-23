@@ -506,8 +506,13 @@ pub fn search_field(
         egui::pos2(outer.left() + 28.0, outer.top()),
         egui::pos2(outer.right() - 8.0 - clear_width, outer.bottom()),
     );
-    let response = ui.put(
-        field_rect,
+    // In a child of its own and not `ui.put`, which moves the row's cursor to
+    // the end of the text: inside the box, so in a row filled from the right
+    // whatever came next was drawn over the box's left end.
+    let mut field = ui.new_child(egui::UiBuilder::new().max_rect(field_rect).layout(
+        egui::Layout::centered_and_justified(egui::Direction::TopDown),
+    ));
+    let response = field.add(
         egui::TextEdit::singleline(search)
             .id(id)
             .frame(egui::Frame::NONE)
@@ -1699,6 +1704,33 @@ mod tests {
                     (rect.center().y - centre).abs() < 0.5,
                     "{name} is off the row's centre line by {}",
                     rect.center().y - centre
+                );
+            }
+        });
+    }
+
+    #[test]
+    fn what_follows_the_search_box_from_the_right_stays_clear_of_it() {
+        use super::*;
+        let ctx = egui::Context::default();
+        theme::install_fonts(&ctx);
+        theme::apply(&ctx, Default::default());
+        let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
+            for text in ["", "a search"] {
+                let mut search = text.to_owned();
+                let area = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 40.0));
+                let mut row = ui.new_child(
+                    egui::UiBuilder::new()
+                        .max_rect(area)
+                        .layout(egui::Layout::right_to_left(egui::Align::Center)),
+                );
+                search_field(&mut row, &mut search, false, &[]);
+                let search_left = row.min_rect().left();
+                let pill = row.scope(|ui| status_pill(ui, "Matching", None));
+                assert!(
+                    pill.response.rect.right() <= search_left,
+                    "the pill ends at {}, inside the search box that starts at {search_left}",
+                    pill.response.rect.right()
                 );
             }
         });
