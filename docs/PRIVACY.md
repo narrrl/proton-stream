@@ -33,6 +33,11 @@ Nothing else leaves your device. There is no telemetry, no crash reporting and n
 of the titles in your library. It does not learn your files, your watch history or your shares.
 Turning them off deletes every stored answer.
 
+With posters and descriptions off, or for a title without a match, the app shows what your own
+files contain: a picture or `.nfo` file beside the video, the cover and tags inside it, or a frame
+of it. The app reads them from Proton like the video itself and keeps them on your device. Nobody
+else is asked or told anything.
+
 **Trailer** on a title's page opens the trailer's YouTube or Dailymotion page in your web
 browser. The app sends nothing there itself; your browser loads the page as it would any link.
 

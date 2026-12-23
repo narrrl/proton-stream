@@ -662,6 +662,12 @@ final class AppModel {
         }
     }
 
+    /// Read what a title's files say about it, for its page, and show it. A
+    /// file that cannot be read now leaves the page as it is.
+    func describe(_ key: String) async {
+        if (try? await NativeRuntime.engine().describeTitle(titleKey: key)) == true { reload() }
+    }
+
     /// The keys of the titles most like `key`, best first; none if the engine
     /// cannot say.
     func moreLike(_ key: String) async -> [String] {

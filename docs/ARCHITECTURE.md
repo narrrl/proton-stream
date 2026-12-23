@@ -35,7 +35,9 @@ pstr-app (bin: proton-stream)     pstr-cli (bin: pstr)
   `BlockSource` trait, which is what makes the caching and read-ahead testable
   with no account and no network. The block range math, the single-flight
   fetch and the disk cache come from `proton-media-rs` (shared with the other
-  Proton apps); the cache keeps the layout earlier versions wrote.
+  Proton apps); the cache keeps the layout earlier versions wrote. Its `files`
+  module reads pictures and details out of the videos for titles no provider
+  described; see [METADATA.md](METADATA.md#what-the-files-say-done).
 - **`pstr-player`** — libmpv. Fed through a custom `pstr://` protocol registered
   with `mpv_stream_cb_add_ro`; rendered through `mpv_render_context_create` with
   `MPV_RENDER_API_TYPE_OPENGL` into eframe's glow context. The URL is an opaque
@@ -169,7 +171,7 @@ an edge case.
 | Sync state | config dir, `sync-state.json` | Yes — a missing one is a first sync, which takes everything other devices have |
 | Watch history and profile in Drive | device `proton-stream`, `watch-history/<id>.json` | One file per installation; merged per episode and per register, newer wins. Holds share links and passwords, end-to-end encrypted by Drive. A file unwritten for 90 days is retired by the next installation to sync, after merging it; a live installation whose file was retired writes it again |
 | Block cache | cache dir, `blocks/` | Yes — must work correctly after deletion |
-| Poster thumbnails | cache dir, `thumbnails/` (`proton-media-rs` `ImageCache`, 256 MiB) | Yes — refetched per file, one small decrypt each; stored scaled to 640 px |
+| Pictures of the files | cache dir, `thumbnails/` (`proton-media-rs` `ImageCache`, 256 MiB) | Yes — found again per file, from a small decrypt to a few blocks of the video; stored scaled to 640 px |
 | Provider artwork | cache dir, `artwork/` (`proton-media-rs` `ImageCache`, 256 MiB) | Yes — refetched by URL; stored scaled per use (tile, hero, logo, ambient) |
 | Desktop-only settings | config dir, `desktop.json` | Defaults if missing — hardware decoding, cache budget; never overwritten when unparseable |
 | Window size | config dir, `window.json` | Defaults if missing or implausible |

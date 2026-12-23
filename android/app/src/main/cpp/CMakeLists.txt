@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22.1)
-project(pstr_mpv LANGUAGES CXX)
+project(pstr_mpv LANGUAGES C CXX)
 
 if(NOT DEFINED PSTR_MPV_ROOT)
     message(FATAL_ERROR "PSTR_MPV_ROOT must point at the staged Android libmpv tree")
@@ -8,7 +8,10 @@ if(NOT DEFINED PSTR_RUST_JNI_ROOT)
     message(FATAL_ERROR "PSTR_RUST_JNI_ROOT must point at cargo-ndk output")
 endif()
 
-add_library(pstr_mpv SHARED pstr_mpv.cpp ass_overlay.cpp)
+# Shared with the iOS app, which compiles the same file.
+set(PSTR_FRAME_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../../../../crates/pstr-android/native")
+add_library(pstr_mpv SHARED pstr_mpv.cpp ass_overlay.cpp "${PSTR_FRAME_ROOT}/pstr_frame.c")
+target_include_directories(pstr_mpv PRIVATE "${PSTR_FRAME_ROOT}")
 add_library(mpv SHARED IMPORTED)
 set_target_properties(mpv PROPERTIES
     IMPORTED_LOCATION "${PSTR_MPV_ROOT}/jniLibs/${ANDROID_ABI}/libmpv.so")

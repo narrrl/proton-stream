@@ -193,10 +193,13 @@ impl Title {
     /// [`naming::quality`]. A fact holds when more than half the files state
     /// it, so one 720p special does not mark a 1080p show down.
     pub fn quality(&self) -> naming::Quality {
-        let stated: Vec<naming::Quality> = self
-            .episodes()
-            .map(|episode| naming::quality(&episode.node.name))
-            .collect();
+        self.quality_by(|node| naming::quality(&node.name))
+    }
+
+    /// [`Title::quality`], with each file's own worked out by `of`.
+    pub fn quality_by(&self, of: impl Fn(&CatalogNode) -> naming::Quality) -> naming::Quality {
+        let stated: Vec<naming::Quality> =
+            self.episodes().map(|episode| of(&episode.node)).collect();
         let most = |holds: &dyn Fn(&naming::Quality) -> bool| {
             stated.iter().filter(|quality| holds(quality)).count() * 2 > stated.len()
         };

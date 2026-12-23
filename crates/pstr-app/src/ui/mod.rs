@@ -20,12 +20,16 @@ pub mod widgets;
 use std::collections::HashMap;
 
 use egui::{Align2, Color32, CornerRadius, Rect, Sense, Stroke, Vec2};
+use pstr_core::catalog::CatalogNode;
+use pstr_core::details::Known;
 use pstr_core::library::{Episode, Title};
 use pstr_core::metadata::{ArtShape, EpisodeGuide, EpisodeMetadata, MetadataRecord, TitleNames};
 
 use crate::app::Action;
-use crate::engine::{Engine, ImageCache, WIDE_MAX_EDGE, thumbnail_key};
+use crate::engine::{Engine, ImageCache, WIDE_MAX_EDGE};
+use crate::files::picture_key;
 use crate::theme;
+use pstr_stream::files::Picture;
 use widgets::Named;
 
 /// Everything the pages need to draw one title's picture.
@@ -35,7 +39,7 @@ use widgets::Named;
 /// signature in this module four arguments longer.
 pub struct Art<'a> {
     pub engine: &'a Engine,
-    /// Proton's own per-file thumbnails.
+    /// Pictures of the files themselves: beside them, inside them, or a frame.
     pub thumbs: &'a mut ImageCache,
     /// Artwork from a metadata provider, keyed by title key.
     pub posters: &'a mut ImageCache,
@@ -43,6 +47,8 @@ pub struct Art<'a> {
     pub metadata: &'a HashMap<String, MetadataRecord>,
     /// What they said about the episodes under those titles.
     pub episodes: &'a HashMap<String, EpisodeGuide>,
+    /// What the files say about themselves.
+    pub known: &'a Known,
     /// Which name a title goes by.
     pub names: TitleNames,
 }
@@ -50,17 +56,23 @@ pub struct Art<'a> {
 pub use pstr_core::browse::display_name as title_name;
 
 impl Art<'_> {
-    /// What the provider says about one file of a title, matched on the
-    /// numbering its name states.
-    pub fn episode(&self, title_key: &str, episode: &Episode) -> Option<&EpisodeMetadata> {
-        let number = episode.node.parsed.episode?;
-        self.episodes
-            .get(title_key)?
-            .get(episode.node.parsed.season, number)
+    /// What is known about one file of a title: the provider's entry, matched
+    /// on the numbering its name states, then what the file itself says.
+    pub fn episode(&self, title_key: &str, episode: &Episode) -> Option<EpisodeMetadata> {
+        self.known
+            .episode(self.episodes.get(title_key), &episode.node)
     }
 
-    /// A still for one episode: the provider's, else Proton's own thumbnail of
-    /// the file. Only asked for by rows that are on screen.
+    /// A picture of one file, however it can be had.
+    fn of_file(&mut self, picture: Picture, node: &CatalogNode) -> Option<egui::TextureHandle> {
+        let engine = self.engine;
+        self.thumbs.texture(&picture_key(picture, node), || {
+            engine.request_picture(picture, node)
+        })
+    }
+
+    /// A still for one episode: the provider's, else one of the file itself.
+    /// Only asked for by rows that are on screen.
     pub fn still(&mut self, title_key: &str, episode: &Episode) -> Option<egui::TextureHandle> {
         let url = self
             .episode(title_key, episode)
@@ -75,10 +87,7 @@ impl Art<'_> {
                 return Some(texture);
             }
         }
-        let node = &episode.node;
-        let engine = self.engine;
-        self.thumbs
-            .texture(&thumbnail_key(node), || engine.request_thumbnail(node))
+        self.of_file(Picture::Still, &episode.node)
     }
 
     /// A provider's picture that belongs to no one title's tile — a cast
@@ -141,8 +150,8 @@ impl Art<'_> {
 
     /// Art for a strip across the whole window, at full size: fanart, else
     /// AniList's banner, else the poster blurred into a wash of its colours —
-    /// see [`crate::engine::Engine::request_ambient`] — else whatever
-    /// [`Art::of`] has.
+    /// see [`crate::engine::Engine::request_ambient`] — else the wide picture
+    /// kept beside the files, else whatever [`Art::of`] has.
     ///
     /// Its own texture rather than the tile's: a 640 px tile picture
     /// stretched to a 1600 px hero is soft, and a 1920 px one in every tile
@@ -172,6 +181,11 @@ impl Art<'_> {
             {
                 return Some((texture, ArtShape::Landscape));
             }
+        } else if let Some(texture) = title
+            .poster_node()
+            .and_then(|node| self.of_file(Picture::Backdrop, node))
+        {
+            return Some((texture, ArtShape::Landscape));
         }
         self.of(title)
     }
@@ -186,6 +200,12 @@ impl Art<'_> {
             // The tile's own picture last: what `wide` falls back on.
             .chain(std::iter::once(title.key.clone()))
             .find_map(|key| self.posters.mood(&key))
+            .or_else(|| {
+                let node = title.poster_node()?;
+                [Picture::Backdrop, Picture::Poster]
+                    .into_iter()
+                    .find_map(|picture| self.thumbs.mood(&picture_key(picture, node)))
+            })
     }
 
     /// Whether `title` has a picture made for a strip across the window, rather
@@ -220,10 +240,10 @@ impl Art<'_> {
 
     /// The picture for a title, and how to fit it.
     ///
-    /// Provider artwork first, then Proton's still, then nothing. That order is
-    /// deliberate: a provider's poster is *of the title*, where a Proton
-    /// thumbnail is whatever frame happened to be at the start of the first
-    /// episode — often a black frame or a studio logo. Both beat initials.
+    /// Provider artwork first, then what the files have, then nothing. That
+    /// order is deliberate: a provider's poster is *of the title*, where the
+    /// files may have no more than a frame of the first episode. Both beat
+    /// initials.
     pub fn of(&mut self, title: &Title) -> Option<(egui::TextureHandle, ArtShape)> {
         if let Some((url, shape)) = self
             .metadata
@@ -239,12 +259,16 @@ impl Art<'_> {
             }
         }
 
-        let node = title.poster_node()?;
-        let engine = self.engine;
-        let texture = self
-            .thumbs
-            .texture(&thumbnail_key(node), || engine.request_thumbnail(node))?;
-        Some((texture, ArtShape::Landscape))
+        let texture = self.of_file(Picture::Poster, title.poster_node()?)?;
+        // A cover kept with the files is upright; a frame is not. The picture
+        // says which it turned out to be.
+        let size = texture.size_vec2();
+        let shape = if size.y > size.x {
+            ArtShape::Portrait
+        } else {
+            ArtShape::Landscape
+        };
+        Some((texture, shape))
     }
 }
 

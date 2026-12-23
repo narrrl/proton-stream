@@ -36,7 +36,11 @@ pub fn show(
     let current = art
         .metadata
         .get(&matcher.title_key)
-        .map(|record| (record.metadata.clone(), record.manual));
+        .filter(|record| record.provider != ProviderId::Files)
+        .map(|record| {
+            let found = record.metadata.clone().filter(|found| found.is_match());
+            (found, record.manual)
+        });
 
     let modal = egui::Modal::new(egui::Id::new("matcher"))
         .frame(

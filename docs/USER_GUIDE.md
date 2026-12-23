@@ -196,6 +196,23 @@ top.
 - Small marks under the name say what most of the files are, when their names say it: **4K**,
   **1080p**, **HDR**, **10-bit** or **Dual audio**.
 
+### Titles without a match
+
+A title still gets a picture and details when posters and descriptions are off, or when nobody had
+an answer for it. The app takes them from your own files:
+
+- **Pictures and `.nfo` files beside the video**, named as Kodi, Jellyfin and Plex name them:
+  `poster.jpg`, `fanart.jpg`, `tvshow.nfo`, or `Holiday-poster.jpg`, `Holiday-thumb.jpg` and
+  `Holiday.nfo` for a video called `Holiday.mkv`.
+- **The video itself:** its cover, name, description, date, running time, and the languages of its
+  audio and subtitles.
+- **A frame of the video**, when there is no other picture.
+
+A match always comes first; your files only fill what it leaves empty. Reading a video downloads
+about 4 to 16 MB of it, once, and only for titles you look at. A phone or a TV waits for an
+unmetered connection. **Use what the videos contain** in **Settings → Posters and descriptions**
+turns it off; on a phone it is under **Settings → Metadata**.
+
 ### On a phone or tablet
 
 The page opens on the episodes, so the next one is on the first screen.

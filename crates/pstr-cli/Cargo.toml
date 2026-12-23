@@ -24,6 +24,7 @@ pstr-stream.workspace = true
 pstr-player.workspace = true
 proton-sdk.workspace = true
 proton-drive-rs.workspace = true
+async-trait.workspace = true
 tokio.workspace = true
 anyhow.workspace = true
 clap.workspace = true

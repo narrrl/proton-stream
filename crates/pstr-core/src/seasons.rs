@@ -21,6 +21,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::catalog::Catalog;
+use crate::details::Known;
 use crate::error::Result;
 use crate::franchise::{DisjointSets, release_key};
 use crate::library::{Library, Season, Title, TitleKind, TitlePart, title_key};
@@ -38,6 +39,19 @@ pub struct Joined {
     /// keys, for the dialog that changes a folder's match.
     pub metadata: HashMap<String, MetadataRecord>,
     pub guides: HashMap<String, EpisodeGuide>,
+    /// What the files say about themselves, already laid over `metadata`. A
+    /// page asks it about single files.
+    pub known: Known,
+}
+
+impl Joined {
+    /// Fill what the providers left blank from what the files say. After the
+    /// folders are joined: a file's word is no reason to join two.
+    pub fn described_by(mut self, known: Known) -> Self {
+        known.describe(&self.library.titles, &mut self.metadata);
+        self.known = known;
+        self
+    }
 }
 
 /// [`join`] over what the catalog holds.
@@ -47,7 +61,8 @@ pub fn read(catalog: &Catalog) -> Result<Joined> {
         library,
         catalog.all_metadata()?,
         catalog.all_episode_metadata()?,
-    ))
+    )
+    .described_by(catalog.known_details()?))
 }
 
 /// Put the folders of each show together.
@@ -91,6 +106,7 @@ pub fn join(
         },
         metadata,
         guides,
+        known: Known::default(),
     }
 }
 

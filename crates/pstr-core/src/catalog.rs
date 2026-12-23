@@ -16,6 +16,7 @@ use std::collections::HashMap;
 use proton_base_rs::{Schema, Step};
 use rusqlite::{Connection, OptionalExtension, params};
 
+use crate::details::{Companion, FileDetails, Known, Role};
 use crate::error::Result;
 use crate::library::TitleKind;
 use crate::metadata::{
@@ -25,7 +26,7 @@ use crate::metadata::{
 use crate::naming::{self, ParsedName};
 
 /// Bump when adding a migration.
-pub const SCHEMA_VERSION: i64 = 16;
+pub const SCHEMA_VERSION: i64 = 17;
 
 /// The most files [`Catalog::ordered_part_candidates`] offers for one episode.
 pub const MAX_PART_CANDIDATES: usize = 32;
@@ -48,6 +49,7 @@ const SCHEMA: Schema = Schema::new(&[
     Step::Sql(MIGRATION_V14),
     Step::Sql(MIGRATION_V15),
     Step::Sql(MIGRATION_V16),
+    Step::Sql(MIGRATION_V17),
 ]);
 
 /// Keep the catalog's own wording for a refused database.
@@ -325,6 +327,32 @@ UPDATE title_metadata SET enriched_at = NULL WHERE provider = 'anilist';
 const MIGRATION_V16: &str = r#"
 ALTER TABLE title_metadata ADD COLUMN season_art TEXT;
 UPDATE title_metadata SET enriched_at = NULL WHERE provider = 'anilist';
+"#;
+
+/// What the files say about themselves: see [`crate::details`].
+///
+/// `companions` pairs the pictures and `.nfo` files beside a video with it, and
+/// is rebuilt by every crawl like `sidecars`. `file_details` is what was read
+/// from one file, a video or an `.nfo`, as [`FileDetails`] JSON. It costs a
+/// download to fill, so it outlives a crawl, for as long as the file keeps the
+/// revision it was read from.
+const MIGRATION_V17: &str = r#"
+CREATE TABLE companions (
+    share_id       TEXT NOT NULL,
+    video_link_id  TEXT NOT NULL,
+    role           TEXT NOT NULL,
+    link_id        TEXT NOT NULL,
+    volume_id      TEXT NOT NULL,
+    revision_id    TEXT,
+    PRIMARY KEY (share_id, video_link_id, role)
+);
+CREATE TABLE file_details (
+    share_id       TEXT NOT NULL,
+    link_id        TEXT NOT NULL,
+    revision_id    TEXT,
+    details        TEXT NOT NULL,
+    PRIMARY KEY (share_id, link_id)
+);
 "#;
 
 /// How old a share's last crawl may be before an app looks again on its own.
@@ -700,6 +728,140 @@ impl Catalog {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// Replace one share's pictures and `.nfo` files, and forget what was read
+    /// from files the share no longer has in that revision.
+    ///
+    /// After [`Self::replace_share`]: which revisions are current is read from
+    /// what that stored.
+    pub fn replace_companions(&mut self, share_id: &str, companions: &[Companion]) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        tx.execute(
+            "DELETE FROM companions WHERE share_id = ?1",
+            params![share_id],
+        )?;
+        {
+            let mut insert = tx.prepare(
+                "INSERT OR REPLACE INTO companions (
+                     share_id, video_link_id, role, link_id, volume_id, revision_id
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            )?;
+            for companion in companions {
+                insert.execute(params![
+                    share_id,
+                    companion.video_link_id,
+                    companion.role.as_str(),
+                    companion.link_id,
+                    companion.volume_id,
+                    companion.revision_id,
+                ])?;
+            }
+        }
+        tx.execute(
+            "DELETE FROM file_details WHERE share_id = ?1
+                 AND NOT EXISTS (SELECT 1 FROM nodes
+                     WHERE nodes.share_id = file_details.share_id
+                       AND nodes.link_id = file_details.link_id
+                       AND nodes.active_revision_id IS file_details.revision_id)
+                 AND NOT EXISTS (SELECT 1 FROM companions
+                     WHERE companions.share_id = file_details.share_id
+                       AND companions.link_id = file_details.link_id
+                       AND companions.revision_id IS file_details.revision_id)",
+            params![share_id],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// The pictures and `.nfo` files paired with one video.
+    pub fn companions(&self, share_id: &str, video_link_id: &str) -> Result<Vec<Companion>> {
+        let mut select = self.conn.prepare_cached(
+            "SELECT share_id, video_link_id, role, link_id, volume_id, revision_id
+             FROM companions WHERE share_id = ?1 AND video_link_id = ?2",
+        )?;
+        let rows = select.query_map(params![share_id, video_link_id], row_to_companion)?;
+        Ok(rows
+            .collect::<rusqlite::Result<Vec<_>>>()?
+            .into_iter()
+            .flatten()
+            .collect())
+    }
+
+    /// What was read from one file, while it is still the revision it was read
+    /// from. `None` for a file not read yet.
+    pub fn file_details(
+        &self,
+        share_id: &str,
+        link_id: &str,
+        revision_id: Option<&str>,
+    ) -> Result<Option<FileDetails>> {
+        let stored: Option<String> = self
+            .conn
+            .prepare_cached(
+                "SELECT details FROM file_details
+                 WHERE share_id = ?1 AND link_id = ?2 AND revision_id IS ?3",
+            )?
+            .query_row(params![share_id, link_id, revision_id], |row| row.get(0))
+            .optional()?;
+        // Written by a build that knew something else: read the file again.
+        Ok(stored.and_then(|details| serde_json::from_str(&details).ok()))
+    }
+
+    /// Keep what was read from one file. Returns whether that is news.
+    pub fn set_file_details(
+        &self,
+        share_id: &str,
+        link_id: &str,
+        revision_id: Option<&str>,
+        details: &FileDetails,
+    ) -> Result<bool> {
+        let json = serde_json::to_string(details)
+            .map_err(|error| crate::error::Error::Config(format!("file details: {error}")))?;
+        let changed = self.conn.execute(
+            "INSERT INTO file_details (share_id, link_id, revision_id, details)
+             VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT (share_id, link_id) DO UPDATE SET
+                 revision_id = excluded.revision_id,
+                 details     = excluded.details
+             WHERE revision_id IS NOT excluded.revision_id
+                OR details     IS NOT excluded.details",
+            params![share_id, link_id, revision_id, json],
+        )?;
+        Ok(changed > 0)
+    }
+
+    /// Everything read from files, for laying over the library.
+    pub fn known_details(&self) -> Result<Known> {
+        let mut known = Known::default();
+        let mut select = self
+            .conn
+            .prepare("SELECT share_id, link_id, details FROM file_details")?;
+        let rows = select.query_map([], |row| {
+            Ok((
+                (row.get::<_, String>(0)?, row.get::<_, String>(1)?),
+                row.get::<_, String>(2)?,
+            ))
+        })?;
+        for row in rows {
+            let (key, details) = row?;
+            if let Ok(details) = serde_json::from_str(&details) {
+                known.files.insert(key, details);
+            }
+        }
+        let mut select = self.conn.prepare(
+            "SELECT share_id, video_link_id, role, link_id, volume_id, revision_id
+             FROM companions",
+        )?;
+        for row in select.query_map([], row_to_companion)? {
+            let Some(companion) = row? else { continue };
+            known
+                .companions
+                .entry((companion.share_id.clone(), companion.video_link_id.clone()))
+                .or_default()
+                .push(companion);
+        }
+        Ok(known)
+    }
+
     /// Record that a crawl of `share_id` failed, keeping what the last
     /// finished one stored.
     pub fn record_crawl_failure(&self, share_id: &str, error: &str) -> Result<()> {
@@ -747,6 +909,21 @@ impl Catalog {
         )?;
         let rows = statement.query_map(params![share_id], row_to_node)?;
         Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
+    }
+
+    /// One file of a share.
+    pub fn file(&self, share_id: &str, link_id: &str) -> Result<Option<CatalogNode>> {
+        Ok(self
+            .conn
+            .prepare_cached(
+                "SELECT share_id, link_id, volume_id, parent_link_id, name, is_folder,
+                        media_type, size, active_revision_id, title, season, episode, year,
+                        episode_title
+                 FROM nodes
+                 WHERE share_id = ?1 AND link_id = ?2 AND is_folder = 0",
+            )?
+            .query_row(params![share_id, link_id], row_to_node)
+            .optional()?)
     }
 
     /// The files an ordered-chapters episode may take its opening and ending
@@ -855,6 +1032,14 @@ impl Catalog {
         tx.execute("DELETE FROM nodes WHERE share_id = ?1", params![share_id])?;
         tx.execute(
             "DELETE FROM sidecars WHERE share_id = ?1",
+            params![share_id],
+        )?;
+        tx.execute(
+            "DELETE FROM companions WHERE share_id = ?1",
+            params![share_id],
+        )?;
+        tx.execute(
+            "DELETE FROM file_details WHERE share_id = ?1",
             params![share_id],
         )?;
         tx.execute(
@@ -1606,6 +1791,21 @@ fn parse_kind(text: Option<&str>) -> TitleKind {
     }
 }
 
+/// `None` for a role a newer build stored and this one does not know.
+fn row_to_companion(row: &rusqlite::Row<'_>) -> rusqlite::Result<Option<Companion>> {
+    let Some(role) = Role::parse(&row.get::<_, String>(2)?) else {
+        return Ok(None);
+    };
+    Ok(Some(Companion {
+        share_id: row.get(0)?,
+        video_link_id: row.get(1)?,
+        role,
+        link_id: row.get(3)?,
+        volume_id: row.get(4)?,
+        revision_id: row.get(5)?,
+    }))
+}
+
 fn row_to_node(row: &rusqlite::Row<'_>) -> rusqlite::Result<CatalogNode> {
     Ok(CatalogNode {
         share_id: row.get(0)?,
@@ -1922,7 +2122,7 @@ pub fn preferred_sidecar(sidecars: &[Sidecar], language: Option<&str>) -> Option
 }
 
 /// A file name without its extension.
-fn stem(name: &str) -> &str {
+pub(crate) fn stem(name: &str) -> &str {
     name.rsplit_once('.').map_or(name, |(stem, _)| stem)
 }
 

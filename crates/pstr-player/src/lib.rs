@@ -36,6 +36,7 @@
 mod chapters;
 mod cursor;
 mod error;
+mod frame;
 mod gl;
 mod player;
 mod protocol;
@@ -47,6 +48,7 @@ mod tracks;
 
 pub use chapters::{Chapter, ChapterRole, chapter_at, chapter_end, credits_start, roles};
 pub use error::{Error, Result};
+pub use frame::Frames;
 pub use player::{
     EndReason, MAX_VOLUME, Player, PlayerConfig, PlayerEvent, READAHEAD_BLOCKS, VideoOutput,
     subtitle_options,

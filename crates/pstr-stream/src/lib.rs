@@ -10,6 +10,7 @@
 //! from the revision.
 #![forbid(unsafe_code)]
 
+pub mod files;
 pub mod ordered;
 pub mod reader;
 

@@ -49,7 +49,12 @@ pub(crate) fn test_runtime() -> Arc<Runtime> {
 }
 
 pub(crate) fn test_stream(runtime: &Arc<Runtime>) -> VideoStream {
-    let blocks: SharedBlocks = Arc::new(MemoryBlocks::new("rev-1", content()));
+    stream_of(runtime, content())
+}
+
+/// A stream over these blocks.
+pub(crate) fn stream_of(runtime: &Arc<Runtime>, blocks: Vec<Vec<u8>>) -> VideoStream {
+    let blocks: SharedBlocks = Arc::new(MemoryBlocks::new("rev-1", blocks));
     runtime.block_on(async {
         let source = StreamSource::new(Arc::new(Fixed(blocks)), StreamConfig::default())
             .await

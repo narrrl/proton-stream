@@ -41,6 +41,14 @@ class SettingsStore(context: Context) {
             ?: if (preferences.getBoolean(KEY_HARDWARE_DECODING, true)) VideoDecoder.Auto else VideoDecoder.Software
         set(value) { preferences.edit().putString(KEY_VIDEO_DECODER, value.name).remove(KEY_HARDWARE_DECODING).apply() }
 
+    /**
+     * Whether pictures and details are read out of the videos themselves for
+     * what no provider described. Only ever on an unmetered connection.
+     */
+    var readFiles: Boolean
+        get() = preferences.getBoolean(KEY_READ_FILES, true)
+        set(value) { preferences.edit { putBoolean(KEY_READ_FILES, value) } }
+
     /** The streaming cache's budget, in GiB. See [CACHE_BUDGET_CHOICES]. */
     var cacheBudgetGib: Int
         get() = preferences.getInt(KEY_CACHE_BUDGET_GIB, DEFAULT_CACHE_BUDGET_GIB)
@@ -100,6 +108,7 @@ class SettingsStore(context: Context) {
         private const val KEY_HARDWARE_DECODING = "hardware_decoding"
         private const val KEY_VIDEO_DECODER = "video_decoder"
         private const val KEY_CACHE_BUDGET_GIB = "cache_budget_gib"
+        private const val KEY_READ_FILES = "read_files"
         private const val KEY_LIBRARY_SORT = "library_sort"
         private const val KEY_LIBRARY_GROUPED = "library_grouped"
         private const val KEY_LIBRARY_FILTER = "library_filter"

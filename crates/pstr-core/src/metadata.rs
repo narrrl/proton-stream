@@ -15,10 +15,9 @@
 //! [`MetadataConfig::enabled`] starts `false`, the UI states the cost in the
 //! same breath as the switch, and nothing here is requested until it is on.
 //!
-//! With it off, posters fall back to Proton's own thumbnails — which for a share
-//! filled by the Linux client means no posters at all, because Proton renders
-//! thumbnails at upload time and that client attaches none. See
-//! `docs/DEVELOPMENT.md`.
+//! With it off, or for a title no provider has, a title shows what its own files
+//! hold: a picture beside or inside the video, Proton's thumbnail, or a frame,
+//! and the words in its tags. See [`crate::details`].
 
 use std::collections::{HashMap, HashSet};
 
@@ -42,10 +41,14 @@ pub enum ProviderId {
     /// TVmaze. Television, no API key. Never chosen on its own: it answers
     /// for what AniList has not got — see `pstr_meta::service`.
     TvMaze,
+    /// No provider: the files' own tags and the `.nfo` beside them. Laid over
+    /// the library as it is read and never stored — see [`crate::details`].
+    Files,
 }
 
 impl ProviderId {
-    /// Every provider a stored row can name.
+    /// Every provider a stored row can name. Not [`Self::Files`], which is
+    /// never stored.
     pub const ALL: [Self; 3] = [Self::AniList, Self::Tmdb, Self::TvMaze];
 
     /// The ones a viewer picks between in the settings.
@@ -56,6 +59,7 @@ impl ProviderId {
             Self::AniList => "anilist",
             Self::Tmdb => "tmdb",
             Self::TvMaze => "tvmaze",
+            Self::Files => "files",
         }
     }
 
@@ -65,6 +69,7 @@ impl ProviderId {
             Self::AniList => "AniList",
             Self::Tmdb => "TMDB",
             Self::TvMaze => "TVmaze",
+            Self::Files => "The files",
         }
     }
 
@@ -78,6 +83,7 @@ impl ProviderId {
             }
             Self::Tmdb => "Film and television. Needs a free API key from themoviedb.org.",
             Self::TvMaze => "Television, with no API key and no account.",
+            Self::Files => "What the videos and the files beside them say.",
         }
     }
 
@@ -324,6 +330,11 @@ impl TitleDetails {
 }
 
 impl TitleMetadata {
+    /// Whether a provider said this, rather than the title's own files.
+    pub fn is_match(&self) -> bool {
+        self.provider != ProviderId::Files
+    }
+
     /// Ultra-wide art: the backdrop where there is one, else the banner.
     ///
     /// For the library's hero and the title page's band, which are much wider

@@ -5406,6 +5406,7 @@ name = "pstr-android"
 version = "2.12.0"
 dependencies = [
  "android_logger",
+ "async-trait",
  "futures",
  "jni 0.21.1",
  "libc",
@@ -5427,6 +5428,7 @@ name = "pstr-app"
 version = "2.12.0"
 dependencies = [
  "anyhow",
+ "async-trait",
  "chrono",
  "dbus",
  "directories",
@@ -5461,6 +5463,7 @@ name = "pstr-cli"
 version = "2.12.0"
 dependencies = [
  "anyhow",
+ "async-trait",
  "clap",
  "parking_lot",
  "proton-drive-rs",
@@ -5493,6 +5496,7 @@ dependencies = [
  "proton-media-rs",
  "proton-sdk",
  "qrcode",
+ "quick-xml",
  "rusqlite",
  "serde",
  "serde_json",
@@ -5520,6 +5524,7 @@ name = "pstr-player"
 version = "2.12.0"
 dependencies = [
  "async-trait",
+ "image",
  "libloading",
  "libmpv2",
  "libmpv2-sys",
@@ -5536,10 +5541,13 @@ version = "2.12.0"
 dependencies = [
  "async-trait",
  "futures",
+ "image",
+ "parking_lot",
  "proton-drive-rs",
  "proton-media-rs",
  "proton-sdk",
  "pstr-core",
+ "tokio",
  "tracing",
 ]
 

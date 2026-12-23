@@ -752,7 +752,7 @@ fn header(
         //
         // After where the title stands, which is the one fact here that
         // changes week to week.
-        let quality = title.quality().badges();
+        let quality = art.known.quality(title).badges();
         let status = found
             .as_ref()
             .and_then(|found| found.details.as_ref())
@@ -769,6 +769,10 @@ fn header(
                     ui::widgets::spec_badge(ui, badge);
                 }
             });
+        }
+        if let Some(languages) = art.known.languages_line(title) {
+            ui.add_space(theme::space::XS);
+            ui.label(ui::muted(languages));
         }
         ui.add_space(theme::space::L);
 
@@ -851,7 +855,9 @@ fn header(
                 }
             }
 
-            more_menu(ui, title, found.as_ref(), actions);
+            // What the files say is no match: there is none to change.
+            let matched = found.as_ref().filter(|found| found.is_match());
+            more_menu(ui, title, matched, actions);
         });
 
         if let Some(found) = &found {
@@ -1005,7 +1011,7 @@ fn band(
     painter.set(index, egui::Shape::Vec(layers));
 }
 
-/// What the provider had to say. Only ever drawn under a match.
+/// What the provider had to say, or the files where no provider did.
 ///
 /// Its genres, studios and director are chips that open every title in the
 /// library sharing them.
@@ -1077,7 +1083,7 @@ fn description(ui: &mut egui::Ui, found: &TitleMetadata, key: &str, actions: &mu
         // paragraphs on a long show, and all of them pushed the episodes —
         // what the page is for — below the fold.
         const LINES: usize = 4;
-        let id = ui.id().with(("overview", &found.remote_id));
+        let id = ui.id().with(("overview", key, &found.remote_id));
         let open = ui.data(|data| data.get_temp::<bool>(id)).unwrap_or(false);
         // Folded, the paragraphs run on: a break that falls on the last line
         // left the ellipsis alone on a row of its own under the text.
@@ -1205,6 +1211,8 @@ fn meta_line(title: &Title, found: Option<&TitleMetadata>) -> String {
     if let Some(season) = found
         .and_then(|found| found.details.as_ref())
         .and_then(|details| details.season_label())
+        // A film's is only its year, which its name may have given already.
+        .filter(|season| !parts.contains(season))
     {
         parts.push(season);
     }

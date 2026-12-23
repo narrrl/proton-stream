@@ -21,6 +21,8 @@ enum NativeRuntime {
             // The budget is this app's setting, so the engine starts on the
             // default and is told the chosen one before anything streams.
             engine.setStreamCacheBudget(bytes: SettingsStore.gibToBytes(SettingsStore().cacheBudgetGib))
+            engine.setFrameGrabber(grabber: MpvFrameGrabber())
+            FileReadingPolicy.shared.start(engine)
             instance = engine
             return engine
         }

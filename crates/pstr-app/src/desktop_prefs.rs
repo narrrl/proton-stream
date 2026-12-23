@@ -34,6 +34,9 @@ pub struct DesktopPrefs {
     pub density: Density,
     /// The library's offer of posters and synopses was turned down.
     pub metadata_offer_dismissed: bool,
+    /// Read pictures and details out of the videos themselves for what no
+    /// provider described. Per computer: it is this one's connection it uses.
+    pub read_files: bool,
     /// How large text and controls are drawn, in percent. Per computer, not
     /// synced: what reads well depends on the screen and how far away it is.
     pub text_size: u16,
@@ -52,6 +55,7 @@ impl Default for DesktopPrefs {
             library_mode: LibraryMode::default(),
             density: Density::default(),
             metadata_offer_dismissed: false,
+            read_files: true,
             text_size: 100,
         }
     }
@@ -144,6 +148,7 @@ mod tests {
         let prefs: DesktopPrefs = serde_json::from_str(r#"{ "cache_gib": 8 }"#).unwrap();
         assert_eq!(prefs.cache_gib, 8);
         assert!(prefs.hardware_decoding);
+        assert!(prefs.read_files);
     }
 
     #[test]

@@ -178,7 +178,7 @@ goes without them, and they are not downloaded with it.
   surface, no plaintext leaving the process.
 - **Metadata enrichment is opt-in and off by default**, with the privacy cost
   stated in the UI: enabling it sends your library's titles to a third party.
-  With it off, posters fall back to Proton thumbnails.
+  With it off, pictures and details come from the files themselves.
 - **WASM is out.** Not a small port and not worth reopening: the SDK pulls tokio
   with `rt-multi-thread` + `fs`, has four `spawn_blocking` sites, resolves two
   `getrandom` versions with no wasm backend, and drags `aws-lc-rs`/`ring` through
@@ -245,10 +245,9 @@ goes without them, and they are not downloaded with it.
   byte offset as a belt-and-braces fallback.
 - **A share filled by the FUSE client has no thumbnails at all.** Proton renders
   a thumbnail at upload time and the SDK does not generate one, so every
-  `download_thumbnail` on this library answers `Ok(None)` and every tile falls
-  back to initials. Nothing is broken — it is why metadata providers matter more
-  than they looked like they did, and why an empty `thumbnails/` cache directory is
-  not evidence the thumbnail path is wrong.
+  `download_thumbnail` on such a library answers `Ok(None)`. Nothing is broken:
+  it is why `pstr_stream::files` goes on to the cover inside the video and to a
+  frame of it.
 - **Negative caching matters.** Without it, every grid render pays a round-trip
   per unmatched title. `proton-drive-linux`'s photo grid learned this the hard
   way. `ThumbnailCache` remembers both the textures it has *and* the files that

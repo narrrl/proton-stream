@@ -490,6 +490,7 @@ private fun Page(
             val similar by produceState(emptyList<String>(), selectedTitle.key, state.titles) {
                 value = model.moreLike(selectedTitle.key)
             }
+            LaunchedEffect(selectedTitle.key) { model.describe(selectedTitle.key) }
             TvTitle(
                 selectedTitle,
                 playerReady,

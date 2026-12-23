@@ -19,6 +19,13 @@ struct SettingsStore {
         nonmutating set { defaults.set(newValue, forKey: Key.backgroundAudio) }
     }
 
+    /// Whether pictures and details are read out of the videos themselves for
+    /// what no provider described. Only ever on an unmetered connection.
+    var readFiles: Bool {
+        get { bool(Key.readFiles, default: true) }
+        nonmutating set { defaults.set(newValue, forKey: Key.readFiles) }
+    }
+
     /// Whether mpv may decode in hardware. Off is the way out for a file
     /// VideoToolbox shows green or torn frames for; it costs battery, so it is
     /// on unless the viewer turns it off. Read at each load, so a change applies
@@ -89,6 +96,7 @@ struct SettingsStore {
         static let wifiOnly = "wifi_only"
         static let backgroundAudio = "background_audio"
         static let hardwareDecoding = "hardware_decoding"
+        static let readFiles = "read_files"
         static let cacheBudgetGib = "cache_budget_gib"
         static let librarySort = "library_sort"
         static let libraryFilter = "library_filter"

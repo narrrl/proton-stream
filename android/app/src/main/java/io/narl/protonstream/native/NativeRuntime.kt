@@ -13,6 +13,7 @@ import uniffi.pstr_android.PaletteRecord
 object NativeRuntime {
     private lateinit var appContext: Context
     @Volatile private var instance: AndroidEngine? = null
+    @Volatile private var fileReading: FileReadingPolicy? = null
 
     /**
      * Whether Android's certificate verifier came up.
@@ -61,5 +62,13 @@ object NativeRuntime {
             // The budget is Android's setting, so the engine starts on the
             // default and is told the chosen one before anything streams.
             setStreamCacheBudget(SettingsStore.gibToBytes(SettingsStore(appContext).cacheBudgetGib))
+            MpvFrameGrabber.createOrNull()?.let(::setFrameGrabber)
+            fileReading = FileReadingPolicy(appContext, this)
         }
+
+    /** The viewer changed whether videos may be read for pictures and details. */
+    suspend fun fileReadingChanged() {
+        engine()
+        fileReading?.apply()
+    }
 }
