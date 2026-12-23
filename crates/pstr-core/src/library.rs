@@ -118,14 +118,18 @@ pub struct Season {
     /// `None` when the names state no season. That is not season 1: an
     /// absolute-numbered anime and a film both land here.
     pub number: Option<u32>,
+    /// What to call it instead of its number: an arc of a joined show that
+    /// its provider counts as no season — see [`crate::seasons`].
+    pub name: Option<String>,
     pub episodes: Vec<Episode>,
 }
 
 impl Season {
     pub fn label(&self) -> String {
-        match self.number {
-            Some(number) => format!("Season {number}"),
-            None => "Episodes".to_string(),
+        match (&self.name, self.number) {
+            (Some(name), _) => name.clone(),
+            (None, Some(number)) => format!("Season {number}"),
+            (None, None) => "Episodes".to_string(),
         }
     }
 }
@@ -142,9 +146,35 @@ pub struct Title {
     pub seasons: Vec<Season>,
     /// Every share contributing files, in first-seen order.
     pub share_ids: Vec<String>,
+    /// The folders joined into this title, first season first; empty for a
+    /// title that is one folder. See [`crate::seasons`].
+    pub parts: Vec<TitlePart>,
+}
+
+/// One of the folders a joined title was put together from. What is stored
+/// about it — its match, its place on My List — is still under its own key.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TitlePart {
+    pub key: String,
+    pub name: String,
 }
 
 impl Title {
+    /// Whether the folder of this key is one of [`Title::parts`].
+    pub fn has_part(&self, key: &str) -> bool {
+        self.parts.iter().any(|part| part.key == key)
+    }
+
+    /// Every key this title is stored under: its own, and its folders'.
+    pub fn keys(&self) -> impl Iterator<Item = &str> {
+        std::iter::once(self.key.as_str()).chain(
+            self.parts
+                .iter()
+                .map(|part| part.key.as_str())
+                .filter(|key| *key != self.key),
+        )
+    }
+
     /// Every episode, in display order.
     pub fn episodes(&self) -> impl Iterator<Item = &Episode> {
         self.seasons
@@ -325,6 +355,7 @@ impl Library {
                         kind: TitleKind::Film,
                         seasons: Vec::new(),
                         share_ids: Vec::new(),
+                        parts: Vec::new(),
                     });
                     index.insert(key, titles.len() - 1);
                     titles.len() - 1
@@ -356,6 +387,7 @@ impl Library {
                 Some(season) => season.episodes.push(episode),
                 None => title.seasons.push(Season {
                     number: season_number,
+                    name: None,
                     episodes: vec![episode],
                 }),
             }
@@ -428,8 +460,13 @@ impl Library {
         }
     }
 
+    /// The title under `key`, or the one the folder of that key was joined
+    /// into.
     pub fn get(&self, key: &str) -> Option<&Title> {
-        self.titles.iter().find(|title| title.key == key)
+        self.titles
+            .iter()
+            .find(|title| title.key == key)
+            .or_else(|| self.titles.iter().find(|title| title.has_part(key)))
     }
 
     /// Titles with something to go on with — see [`Title::continue_with`] —

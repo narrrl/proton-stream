@@ -1636,6 +1636,7 @@ mod tests {
             kind,
             seasons: Vec::new(),
             share_ids: Vec::new(),
+            parts: Vec::new(),
         }
     }
 

@@ -149,6 +149,16 @@ titles are one director's, and that is not a shelf — and a genre only under 40
 of the library. Four at most, over the unfiltered library. Here: *Directed by
 Satoshi Kon*, *From MADHOUSE*, *From MAPPA*, *From Production I.G*.
 
+**Seasons in folders of their own.** `Library::build` can only go by names, so
+`Mushishi` and `Mushishi Zoku Shou` are two titles, each with its own match.
+`pstr_core::seasons::join` puts them together after every read: series entries
+in one line of `PREQUEL` and `SEQUEL` relations (`TitleDetails::line`) whose
+names go on from one another are the seasons of one title. Nothing about it is
+stored. Matching goes folder by folder, watch state goes by file, and a folder
+whose episodes would land on taken numbers is left alone. The joined title's
+guide holds every episode under its new number, looked up once in the guide of
+the folder it came from.
+
 **The title page** adds the season and next airing episode to its line of
 facts, the tags beside the genres, and the studios and director as chips of
 their own. Each genre, studio and director chip opens a page of every title

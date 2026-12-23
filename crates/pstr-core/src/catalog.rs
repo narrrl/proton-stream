@@ -2835,7 +2835,7 @@ mod tests {
                         next_airing_at: Some(4_102_444_800),
                     }),
                     seasons: vec![SeasonArt {
-                        season: 3,
+                        season: Some(3),
                         remote_id: "189046".into(),
                         poster_url: Some("third.jpg".into()),
                         ..SeasonArt::default()

@@ -1304,6 +1304,10 @@ internal fun ChangeMatchDialog(
     onError: (Throwable) -> Unit,
 ) {
     var term by remember(title.key) { mutableStateOf(title.canonicalName ?: title.name) }
+    // A show joined from several folders has a match for each of them.
+    var folder by remember(title.key) { mutableStateOf(title.parts.firstOrNull()) }
+    var choosingFolder by remember { mutableStateOf(false) }
+    val key = folder?.key ?: title.key
     var searching by remember { mutableStateOf(false) }
     // Choosing fetches the entry's episodes too, which is a few requests.
     var choosing by remember { mutableStateOf(false) }
@@ -1326,7 +1330,7 @@ internal fun ChangeMatchDialog(
                 DangerButton(onClick = {
                     confirmForget = false
                     scope.launch {
-                        runCatching { withContext(Dispatchers.IO) { NativeRuntime.engine().forgetMatch(title.key) } }
+                        runCatching { withContext(Dispatchers.IO) { NativeRuntime.engine().forgetMatch(key) } }
                             .onSuccess { onChanged() }.onFailure(onError)
                     }
                 }) { Text("Forget") }
@@ -1341,12 +1345,30 @@ internal fun ChangeMatchDialog(
         text = {
             Column {
                 Text("Search the configured metadata providers. Nothing is stored until you choose an entry.")
+                folder?.let { picked ->
+                    Box(Modifier.padding(top = 8.dp)) {
+                        TonalButton(onClick = { choosingFolder = true }) { Text("Folder: ${picked.name}") }
+                        DropdownMenu(choosingFolder, onDismissRequest = { choosingFolder = false }) {
+                            title.parts.forEach { part ->
+                                DropdownMenuItem(
+                                    text = { Text(part.name) },
+                                    onClick = {
+                                        choosingFolder = false
+                                        folder = part
+                                        term = part.name
+                                        options = emptyList()
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
                 RemoteTextField(term, { term = it }, Modifier.fillMaxWidth().padding(vertical = 8.dp), singleLine = true)
                 AccentButton(enabled = term.isNotBlank() && !searching, onClick = {
                     searching = true
                     scope.launch {
                         runCatching {
-                            withContext(Dispatchers.IO) { NativeRuntime.engine().searchMatches(title.key, term) }
+                            withContext(Dispatchers.IO) { NativeRuntime.engine().searchMatches(key, term) }
                         }.onSuccess { options = it }.onFailure(onError)
                         searching = false
                     }
@@ -1365,7 +1387,7 @@ internal fun ChangeMatchDialog(
                                 choosing = true
                                 scope.launch {
                                     runCatching {
-                                        withContext(Dispatchers.IO) { NativeRuntime.engine().chooseMatch(title.key, option) }
+                                        withContext(Dispatchers.IO) { NativeRuntime.engine().chooseMatch(key, option) }
                                     }.onSuccess { onChanged() }.onFailure(onError)
                                     choosing = false
                                 }

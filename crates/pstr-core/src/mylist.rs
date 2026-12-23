@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::config::{AppDirs, read_json, write_json};
 use crate::error::Result;
+use crate::library::Library;
 
 /// The titles on the list, by key, with when each was put there in Unix
 /// seconds.
@@ -33,6 +34,22 @@ impl MyList {
 
     pub fn is_empty(&self) -> bool {
         self.titles.is_empty()
+    }
+
+    /// The list by the titles `library` shows: a folder that was put on it
+    /// before it became a season of a joined title stands for that title.
+    pub fn over(&self, library: &Library) -> Self {
+        let mut list = self.clone();
+        for title in library
+            .titles
+            .iter()
+            .filter(|title| !title.parts.is_empty())
+        {
+            if let Some(at) = title.keys().filter_map(|key| self.added_at(key)).min() {
+                list.titles.insert(title.key.clone(), at);
+            }
+        }
+        list
     }
 
     /// When `key` was put on the list, if it is on it.

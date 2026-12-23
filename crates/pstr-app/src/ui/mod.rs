@@ -126,7 +126,8 @@ impl Art<'_> {
         season: &pstr_core::metadata::SeasonArt,
     ) -> Option<(egui::TextureHandle, ArtShape)> {
         if let Some(url) = season.poster_url.clone() {
-            let key = format!("{}#{}", poster_key(&title.key), season.season);
+            // By its entry: a season's number can change when folders are joined.
+            let key = format!("{}#{}", poster_key(&title.key), season.remote_id);
             let engine = self.engine;
             if let Some(texture) = self
                 .posters

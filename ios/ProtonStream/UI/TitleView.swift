@@ -855,16 +855,34 @@ struct ChangeMatchSheet: View {
     @State private var searched = false
     @State private var forgetting = false
     @State private var confirmForget = false
+    /// Which folder the match is for: a show joined from several has a match
+    /// for each of them.
+    @State private var folder: String
 
     init(title: TitleRecord, onDone: @escaping () -> Void) {
         self.title = title
         self.onDone = onDone
         _term = State(initialValue: title.canonicalName ?? title.name)
+        _folder = State(initialValue: title.parts.first?.key ?? title.key)
     }
 
     var body: some View {
         DialogSheet("Change match") {
             Text("Search the configured metadata providers. Nothing is stored until you choose an entry.")
+            if !title.parts.isEmpty {
+                Picker("Folder", selection: $folder) {
+                    ForEach(title.parts, id: \.key) { part in
+                        Text(part.name).tag(part.key)
+                    }
+                }
+                .pickerStyle(.menu)
+                .tint(scheme.primary)
+                .onChange(of: folder) { _, picked in
+                    term = title.parts.first { $0.key == picked }?.name ?? term
+                    options = []
+                    searched = false
+                }
+            }
             Field(label: "Title", text: $term, submit: .search)
                 .onSubmit(search)
             Button(searching ? "Searching…" : "Search", action: search)
@@ -917,7 +935,7 @@ struct ChangeMatchSheet: View {
         failure = nil
         Task {
             do {
-                try await model.run { try $0.forgetMatch(titleKey: title.key) }
+                try await model.run { try $0.forgetMatch(titleKey: folder) }
                 changed()
             } catch {
                 failure = errorMessage(error)
@@ -933,7 +951,7 @@ struct ChangeMatchSheet: View {
         failure = nil
         Task {
             do {
-                options = try await NativeRuntime.engine().searchMatches(titleKey: title.key, term: term)
+                options = try await NativeRuntime.engine().searchMatches(titleKey: folder, term: term)
             } catch {
                 failure = errorMessage(error)
             }
@@ -947,7 +965,7 @@ struct ChangeMatchSheet: View {
         failure = nil
         Task {
             do {
-                try await NativeRuntime.engine().chooseMatch(titleKey: title.key, found: option)
+                try await NativeRuntime.engine().chooseMatch(titleKey: folder, found: option)
                 changed()
             } catch {
                 failure = errorMessage(error)

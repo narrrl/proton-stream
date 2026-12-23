@@ -60,6 +60,10 @@ pub fn show(
             )));
             ui.add_space(theme::space::L);
 
+            if matcher.parts.len() > 1 {
+                part_row(ui, matcher, actions);
+                ui.add_space(theme::space::S);
+            }
             search_row(ui, matcher, actions);
             ui.add_space(theme::space::S);
             current_row(ui, matcher, current.as_ref(), actions);
@@ -88,6 +92,31 @@ pub fn show(
     if modal.should_close() {
         actions.push(Action::CloseMatcher);
     }
+}
+
+/// Which of a joined title's folders the match is for.
+fn part_row(ui: &mut egui::Ui, matcher: &mut Matcher, actions: &mut Vec<Action>) {
+    ui.horizontal(|ui| {
+        ui.label(ui::muted("Folder"));
+        let picked = ui::dropdown(ui, &matcher.title_name, 0.0, |ui| {
+            let mut picked = None;
+            for part in &matcher.parts {
+                if ui
+                    .selectable_label(part.key == matcher.title_key, part.name.as_str())
+                    .clicked()
+                {
+                    picked = Some(part.clone());
+                    ui.close();
+                }
+            }
+            picked
+        })
+        .flatten();
+        if let Some(part) = picked.filter(|part| part.key != matcher.title_key) {
+            matcher.turn_to(&part);
+            actions.push(Action::SearchMatches);
+        }
+    });
 }
 
 /// The box and the button. Enter searches, because a search box that ignores it

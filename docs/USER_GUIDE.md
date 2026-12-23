@@ -80,7 +80,8 @@ the banner, or right-click its tile and choose **Add to My List**. Choose the bu
 **Remove from My List**, to take it off. When you are signed in, the list syncs to your other
 devices ([Account and sync](ACCOUNT_AND_SYNC.md)).
 
-**Group franchises** folds a series, its sequels and its films into one tile with a **+N** badge.
+**Group franchises** folds a series and its films, specials and spin-offs into one tile with a
+**+N** badge.
 It is on by default, and needs posters and descriptions to know what belongs together.
 
 **Search** with **Ctrl+F** or **/**. It matches every name a title has: the English one, the
@@ -123,6 +124,20 @@ The folder decides which show a file belongs to. The file name gives the season 
 - A file with no episode number is a film. A folder of such files, each with a different name, is
   one title per film.
 
+With posters and descriptions on, AniList then decides which folders are one show. Seasons in
+folders of their own, such as `Mushishi`, `Mushishi Zoku Shou` and `Mushishi Zoku Shou 2`, become
+one title with its seasons in order:
+
+- A season has the number AniList gives it. The second half of a season goes in with the first
+  half when its files count on from there. An arc that is no numbered season shows its own name.
+- Films, specials and shows that continue under another name stay titles of their own, under **In
+  this franchise**.
+- A folder whose episode numbers are already taken, such as a second copy of a season, stays a
+  title of its own.
+- Your files and folders in Drive are not changed, and what you have watched stays watched.
+- After an update from a version before 2.12, the folders come together the next time the app
+  looks up posters and descriptions. **Match the library** in the settings does it at once.
+
 The app plays `mkv`, `mp4`, `m4v`, `avi`, `mov`, `webm`, `ts`, `m2ts` and most other common video
 containers.
 
@@ -140,8 +155,9 @@ top.
 - **More** holds **Change match…** (or **Match…**), **Trailer** and **More on AniList** (or
   TVmaze, or TMDB). **Change match…** opens the matcher, where you choose which AniList, TVmaze
   or TMDB entry the title is. Each result names the site it came from. Use it when the app
-  guessed wrong or did not guess at all. A match you pick is never replaced. **More on AniList**
-  opens the title's page there.
+  guessed wrong or did not guess at all. A match you pick is never replaced. A show made of
+  several folders has one match for each: choose the **Folder** first. **More on AniList** opens
+  the title's page there.
 - In a window about 1,150 points wide or wider, the page is two columns: the picture, the name,
   the buttons, the description, the franchise and the cast on the left, and the seasons and
   their episodes on the right. Each column scrolls on its own, and the list opens on the episode
@@ -154,8 +170,8 @@ top.
   with the day the next episode comes out, **Finished**, **Upcoming**, **On hiatus** or
   **Cancelled**. For an anime whose seasons AniList lists separately, this is the latest season
   in your library, not the first.
-- Keep each season in its own folder (`Season 2`, `2nd Season`, `S03`) and the app still shows
-  one title. When AniList lists a season as an entry of its own, picking that season shows its
+- Keep each season in its own folder (`Season 2`, `2nd Season`, `S03`), or in a folder named
+  after the season, and the app still shows one title. When AniList lists a season as an entry of its own, picking that season shows its
   own poster, name and description.
 - Each episode shows a tick when you have watched it, at the end of its row and in the corner of
   its picture. Right-click an episode and choose **Mark
