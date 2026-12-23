@@ -101,6 +101,16 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="2.12.0" date="2026-12-23">
+      <description>
+        <p>One show, however many folders its seasons are in.</p>
+        <ul>
+          <li>With posters and descriptions on, folders that AniList lists as the seasons of one show are now one title, with the seasons in order. Before, each folder was a title of its own and the other seasons looked missing.</li>
+          <li>The second half of a season goes in with the first half, and playing on goes from the last episode of one season to the first of the next.</li>
+          <li>Change match asks which folder you mean when a show is made of several.</li>
+        </ul>
+      </description>
+    </release>
     <release version="2.11.5" date="2026-12-23">
       <description>
         <p>A fix for the top bar.</p>

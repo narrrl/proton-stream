@@ -177,6 +177,10 @@ pub struct TitleDetails {
     /// side stories, recaps, retellings. What the library groups a franchise
     /// by; see `crate::franchise`.
     pub related: Vec<String>,
+    /// Those of [`TitleDetails::related`] that come directly before or after:
+    /// the prequels and sequels. What a show's seasons are joined by; see
+    /// `crate::seasons`.
+    pub line: Vec<String>,
     /// Minutes: an episode's length for a series, the whole running time for
     /// a film.
     pub runtime: Option<u32>,
@@ -251,8 +255,8 @@ impl TitleDetails {
     /// [`TitleDetails::revision`]. Raise it with a field that existing
     /// records should be fetched again for. `1` added
     /// [`TitleDetails::runtime`], `2` [`TitleDetails::cast`] and
-    /// [`TitleDetails::trailer`].
-    pub const REVISION: u32 = 2;
+    /// [`TitleDetails::trailer`], `3` [`TitleDetails::line`].
+    pub const REVISION: u32 = 3;
 
     /// Whether these were written by this build's [`TitleDetails::REVISION`]
     /// or a later one.
@@ -261,10 +265,8 @@ impl TitleDetails {
     }
 
     /// The art of the library's season `number`, where that season is a
-    /// provider entry of its own. `None` for a title that is one entry, and
-    /// for a season with no number.
+    /// provider entry of its own. `None` for a title that is one entry.
     pub fn season(&self, number: Option<u32>) -> Option<&SeasonArt> {
-        let number = number?;
         self.seasons.iter().find(|art| art.season == number)
     }
 
@@ -474,7 +476,8 @@ pub struct Enrichment {
 #[serde(default)]
 pub struct SeasonArt {
     /// The season as the library numbers it — [`crate::library::Season::number`].
-    pub season: u32,
+    /// `None` only for an arc of a joined show that has no number.
+    pub season: Option<u32>,
     /// The provider's id for the entry.
     pub remote_id: String,
     /// The entry's own name: `The Apothecary Diaries Season 3`.

@@ -112,18 +112,18 @@ pub fn release_key(title: &Title, metadata: &HashMap<String, MetadataRecord>) ->
         .unwrap_or_else(|| "~".to_string())
 }
 
-struct DisjointSets {
+pub(crate) struct DisjointSets {
     parent: Vec<usize>,
 }
 
 impl DisjointSets {
-    fn new(size: usize) -> Self {
+    pub(crate) fn new(size: usize) -> Self {
         Self {
             parent: (0..size).collect(),
         }
     }
 
-    fn find(&mut self, mut index: usize) -> usize {
+    pub(crate) fn find(&mut self, mut index: usize) -> usize {
         while self.parent[index] != index {
             self.parent[index] = self.parent[self.parent[index]];
             index = self.parent[index];
@@ -131,7 +131,7 @@ impl DisjointSets {
         index
     }
 
-    fn union(&mut self, left: usize, right: usize) {
+    pub(crate) fn union(&mut self, left: usize, right: usize) {
         let (left, right) = (self.find(left), self.find(right));
         if left != right {
             // The earlier title stays the root, which keeps `group` stable.
@@ -154,6 +154,7 @@ mod tests {
             kind,
             seasons: Vec::new(),
             share_ids: Vec::new(),
+            parts: Vec::new(),
         }
     }
 

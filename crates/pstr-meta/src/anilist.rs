@@ -140,6 +140,9 @@ const STORY_RELATIONS: [&str; 8] = [
     "CONTAINS",
 ];
 
+/// The relations that make a line: what comes directly before and after.
+const LINE_RELATIONS: [&str; 2] = ["PREQUEL", "SEQUEL"];
+
 /// A tag ranked below this is AniList's community being unsure of it.
 const MIN_TAG_RANK: u32 = 60;
 
@@ -565,7 +568,7 @@ fn next_in_chain(edges: Vec<RelationEdge>, visited: &HashSet<i64>) -> Option<Lin
                     .and_then(|next| next.airing_at),
             },
             art: SeasonArt {
-                season: 0,
+                season: None,
                 remote_id: node.id.to_string(),
                 name: node
                     .title
@@ -621,7 +624,7 @@ fn season_art(
         .into_iter()
         .filter(|&(_, entry)| entry > 0)
         .map(|(season, entry)| SeasonArt {
-            season,
+            season: Some(season),
             ..entries[entry].1.clone()
         })
         .collect()
@@ -891,6 +894,24 @@ impl Media {
             .cover_image
             .and_then(|cover| cover.extra_large.or(cover.large));
 
+        let edges = self
+            .relations
+            .map(|relations| relations.edges)
+            .unwrap_or_default();
+        let related = |kinds: &[&str]| -> Vec<String> {
+            edges
+                .iter()
+                .filter(|edge| {
+                    edge.relation_type
+                        .as_deref()
+                        .is_some_and(|kind| kinds.contains(&kind))
+                })
+                .filter_map(|edge| edge.node.as_ref())
+                .filter(|node| node.kind.as_deref() == Some("ANIME"))
+                .map(|node| node.id.to_string())
+                .collect()
+        };
+
         let details = TitleDetails {
             romaji: self.title.romaji.clone(),
             banner_url: self.banner_image,
@@ -968,23 +989,8 @@ impl Media {
                 .as_ref()
                 .and_then(|next| next.episode),
             next_airing_at: self.next_airing_episode.and_then(|next| next.airing_at),
-            related: self
-                .relations
-                .map(|relations| {
-                    relations
-                        .edges
-                        .into_iter()
-                        .filter(|edge| {
-                            edge.relation_type
-                                .as_deref()
-                                .is_some_and(|kind| STORY_RELATIONS.contains(&kind))
-                        })
-                        .filter_map(|edge| edge.node)
-                        .filter(|node| node.kind.as_deref() == Some("ANIME"))
-                        .map(|node| node.id.to_string())
-                        .collect()
-                })
-                .unwrap_or_default(),
+            related: related(&STORY_RELATIONS),
+            line: related(&LINE_RELATIONS),
             chain: Vec::new(),
             seasons: Vec::new(),
         };
@@ -1397,11 +1403,11 @@ mod tests {
             seasons,
             vec![
                 SeasonArt {
-                    season: 2,
+                    season: Some(2),
                     ..art("161645")
                 },
                 SeasonArt {
-                    season: 3,
+                    season: Some(3),
                     ..art("189046")
                 },
             ]

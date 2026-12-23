@@ -619,6 +619,7 @@ mod tests {
             kind: TitleKind::Series,
             seasons: Vec::new(),
             share_ids: Vec::new(),
+            parts: Vec::new(),
         }
     }
 

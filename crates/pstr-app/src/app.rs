@@ -395,6 +395,9 @@ pub struct Matcher {
     pub title_key: String,
     /// Its name as the library has it, for the dialog's own heading.
     pub title_name: String,
+    /// The folders to choose from when the title was joined from several:
+    /// each has a match of its own.
+    pub parts: Vec<pstr_core::library::TitlePart>,
     pub kind: pstr_core::library::TitleKind,
     /// What is in the search box. Seeded with the library's name for the title,
     /// which is the thing that failed — so it is the right starting point to
@@ -416,6 +419,7 @@ impl Matcher {
         Self {
             title_key: title.key.clone(),
             title_name: title.name.clone(),
+            parts: title.parts.clone(),
             kind: title.kind,
             query: title.name.clone(),
             results: Vec::new(),
@@ -424,6 +428,17 @@ impl Matcher {
             error: None,
             focus: true,
         }
+    }
+
+    /// Go over to another of [`Self::parts`].
+    pub fn turn_to(&mut self, part: &pstr_core::library::TitlePart) {
+        self.title_key.clone_from(&part.key);
+        self.title_name.clone_from(&part.name);
+        self.query.clone_from(&part.name);
+        self.results.clear();
+        self.searching = false;
+        self.asked = false;
+        self.error = None;
     }
 }
 
@@ -772,6 +787,9 @@ pub struct App {
     /// When each file first appeared in a crawl, for the New badges.
     first_seen: HashMap<(String, String), i64>,
     my_list: MyList,
+    /// [`Self::my_list`] by the titles the library shows; see
+    /// [`MyList::over`].
+    listed: MyList,
     /// What they said about the episodes under those titles.
     pub episodes: HashMap<String, EpisodeGuide>,
     pub settings: MetadataConfig,
@@ -873,6 +891,7 @@ impl App {
         let notifier = crate::notify::Notifier::new(&dirs.cache);
         let (engine, events) = Engine::new(runtime, dirs, cc.egui_ctx.clone())?;
         let my_list = engine.my_list();
+        let listed = my_list.clone();
         theme::install_fonts(&cc.egui_ctx);
         theme::apply(&cc.egui_ctx, engine.appearance());
         cc.egui_ctx.set_zoom_factor(engine.desktop_prefs().zoom());
@@ -882,7 +901,6 @@ impl App {
         engine.load_shares();
         engine.load_library();
         engine.forget_orphaned_shares();
-        engine.load_metadata();
         engine.load_crawls();
         engine.connect();
         engine.crawl_stale();
@@ -905,6 +923,7 @@ impl App {
             added: HashMap::new(),
             first_seen: HashMap::new(),
             my_list,
+            listed,
             episodes: HashMap::new(),
             settings,
             api_key: String::new(),
@@ -1100,11 +1119,20 @@ impl App {
                 Event::FirstSeen(first_seen) => self.first_seen = first_seen,
                 Event::MyList(list) => {
                     self.my_list = list;
+                    self.listed = self.my_list.over(&self.library);
                     self.view.stale = true;
                 }
                 Event::LibraryLoaded(library, added) => {
                     self.library = library;
                     self.added = added;
+                    self.listed = self.my_list.over(&self.library);
+                    // The open title may have become a season of another.
+                    if let Page::Title(key) = &mut self.page
+                        && let Some(title) = self.library.get(key)
+                        && title.key != *key
+                    {
+                        key.clone_from(&title.key);
+                    }
                     self.loaded = true;
                     self.view.stale = true;
                     #[cfg(debug_assertions)]
@@ -1935,7 +1963,7 @@ impl App {
                     self.note(ctx, "crawl a share first — there is nothing to match", true);
                 } else {
                     self.matching = true;
-                    self.engine.match_titles(self.library.titles.clone(), force);
+                    self.engine.match_titles(force);
                 }
             }
             Action::OpenMatcher(key) => {
@@ -1962,14 +1990,9 @@ impl App {
                 }
             }
             Action::ChooseMatch(found) => {
-                if let Some(title) = self
-                    .matcher
-                    .as_ref()
-                    .and_then(|matcher| self.library.get(&matcher.title_key))
-                {
-                    self.engine.choose_match(title.clone(), *found);
+                if let Some(matcher) = self.matcher.take() {
+                    self.engine.choose_match(matcher.title_key, *found);
                 }
-                self.matcher = None;
             }
             Action::ForgetMatch(key) => {
                 self.engine.forget_match(key);
@@ -2016,7 +2039,12 @@ impl App {
                 self.remember_arrangement();
             }
             Action::SetOnList { key, on } => {
-                self.my_list = self.engine.set_on_list(&key, on);
+                let keys: Vec<&str> = match self.library.get(&key) {
+                    Some(title) => title.keys().collect(),
+                    None => vec![key.as_str()],
+                };
+                self.my_list = self.engine.set_on_list(&keys, on);
+                self.listed = self.my_list.over(&self.library);
                 self.view.stale = true;
             }
             Action::Back => match &self.page {
@@ -2967,7 +2995,7 @@ impl eframe::App for App {
                         names: self.engine.appearance().names,
                         added: &self.added,
                         offline: &self.offline_files,
-                        list: &self.my_list,
+                        list: &self.listed,
                         first_seen: &self.first_seen,
                         guides: &self.episodes,
                         now: crate::engine::unix_now(),

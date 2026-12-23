@@ -724,7 +724,10 @@ impl Engine {
 
     /// Put a title on My List or take it off, write the list, and return it
     /// as it now is.
-    pub fn set_on_list(&self, key: &str, on: bool) -> MyList {
+    ///
+    /// `keys` are the title's own and, for a joined one, its folders': any of
+    /// them being on the list puts it there, so taking it off takes them all.
+    pub fn set_on_list(&self, keys: &[&str], on: bool) -> MyList {
         let mut guard = self.my_list.lock();
         let Some(list) = guard.as_mut() else {
             self.emit(Event::Error(
@@ -732,10 +735,9 @@ impl Engine {
             ));
             return MyList::default();
         };
-        if on {
-            list.add(key, unix_now());
-        } else {
-            list.remove(key);
+        match (on, keys) {
+            (true, [key, ..]) => list.add(key, unix_now()),
+            _ => keys.iter().for_each(|key| list.remove(key)),
         }
         let saved = list.clone();
         drop(guard);
@@ -1592,15 +1594,19 @@ impl Engine {
     pub fn load_library(&self) {
         let engine = self.clone();
         self.runtime.spawn_blocking(move || {
+            // One lock, every read: the titles, what is stored about them and
+            // how the two go together are drawn together, and a UI that has
+            // one without the others for a frame flickers.
             let result = {
                 let catalog = engine.catalog.lock();
-                catalog.all_files().and_then(|files| {
-                    Ok((files, catalog.all_watch_states()?, catalog.first_seen()?))
-                })
+                pstr_core::seasons::read(&catalog)
+                    .and_then(|joined| Ok((joined, catalog.first_seen()?)))
             };
             match result {
-                Ok((files, watch, first_seen)) => {
-                    let library = Library::build(files, &watch);
+                Ok((joined, first_seen)) => {
+                    let library = joined.library;
+                    engine.emit(Event::Metadata(joined.metadata));
+                    engine.emit(Event::EpisodeMetadata(joined.guides));
                     let targets = download_targets(&library);
                     let added = library.added_at(&first_seen);
                     engine.emit(Event::FirstSeen(first_seen));
@@ -1628,10 +1634,7 @@ impl Engine {
             let files = catalog.all_offline_files()?;
             let targets = match targets {
                 Some(targets) => targets,
-                None => download_targets(&Library::build(
-                    catalog.all_files()?,
-                    &catalog.all_watch_states()?,
-                )),
+                None => download_targets(&pstr_core::seasons::read(&catalog)?.library),
             };
             let mut valid = HashSet::new();
             let mut hydrated = Vec::new();
@@ -1810,15 +1813,9 @@ impl Engine {
         if !self.metadata_config().enabled {
             return;
         }
-        let titles = {
-            let catalog = self.catalog.lock();
-            match catalog
-                .all_files()
-                .and_then(|files| Ok(Library::build(files, &catalog.all_watch_states()?)))
-            {
-                Ok(library) => library.titles,
-                Err(error) => return self.fail("read the catalog", error),
-            }
+        let titles = match self.folders() {
+            Ok(titles) => titles,
+            Err(error) => return self.fail("read the catalog", error),
         };
         if titles.is_empty() {
             return;
@@ -3022,29 +3019,10 @@ impl Engine {
         });
     }
 
-    /// Re-read every stored provider answer.
-    ///
-    /// Read whole rather than per tile, for the same reason watch state is —
-    /// see [`Catalog::all_metadata`].
+    /// Re-read the library after its provider answers changed: they decide
+    /// which folders are one show, so the titles change with them.
     pub fn load_metadata(&self) {
-        let engine = self.clone();
-        self.runtime.spawn_blocking(move || {
-            // One lock, both reads: they are drawn together, and a UI that has
-            // the titles but not their episodes for a frame flickers the rows.
-            let answers = {
-                let catalog = engine.catalog.lock();
-                catalog
-                    .all_metadata()
-                    .and_then(|records| Ok((records, catalog.all_episode_metadata()?)))
-            };
-            match answers {
-                Ok((records, episodes)) => {
-                    engine.emit(Event::Metadata(records));
-                    engine.emit(Event::EpisodeMetadata(episodes));
-                }
-                Err(error) => engine.fail("read stored metadata", error),
-            }
-        });
+        self.load_library();
     }
 
     /// Look up every title that has no fresh answer.
@@ -3053,12 +3031,23 @@ impl Engine {
     /// "match again" means. Otherwise a run over an already-matched library
     /// makes no requests at all, which is what makes it safe to call whenever
     /// the library changes.
-    pub fn match_titles(&self, titles: Vec<Title>, force: bool) {
+    pub fn match_titles(&self, force: bool) {
         let engine = self.clone();
         self.runtime.spawn(async move {
-            engine.run_match(titles, force, false).await;
+            match engine.folders() {
+                Ok(titles) => engine.run_match(titles, force, false).await,
+                Err(error) => engine.fail("read the catalog", error),
+            }
             engine.emit(Event::MatchFinished);
         });
+    }
+
+    /// The titles as the shares file them, one per folder, before any are
+    /// joined into one show. What matching goes by: each folder has a match of
+    /// its own, and the shows are put together from those.
+    fn folders(&self) -> pstr_core::error::Result<Vec<Title>> {
+        let catalog = self.catalog.lock();
+        Ok(Library::build(catalog.all_files()?, &catalog.all_watch_states()?).titles)
     }
 
     /// `automatic` is a run nobody asked for, after a crawl: it says nothing
@@ -3193,9 +3182,18 @@ impl Engine {
     /// survives "match again". The episode list is fetched here rather than left
     /// to the next match run, because the point of choosing an entry by hand is
     /// usually that its episode names were wrong too.
-    pub fn choose_match(&self, title: Title, found: pstr_core::metadata::TitleMetadata) {
+    pub fn choose_match(&self, title_key: String, found: pstr_core::metadata::TitleMetadata) {
         let engine = self.clone();
         self.runtime.spawn(async move {
+            let title = match engine.folders() {
+                Ok(titles) => titles.into_iter().find(|title| title.key == title_key),
+                Err(error) => return engine.fail("read the catalog", error),
+            };
+            let Some(title) = title else {
+                return engine.emit(Event::Error(
+                    "That title is no longer in the library.".to_owned(),
+                ));
+            };
             let Some(service) = engine.metadata_service().await else {
                 return engine.emit(Event::Error(engine.no_service_reason()));
             };

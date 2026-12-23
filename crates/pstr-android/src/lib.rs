@@ -757,6 +757,18 @@ pub struct TitleRecord {
     /// `pstr_core::metadata::Trailer::url`.
     #[uniffi(default = None)]
     pub trailer_url: Option<String>,
+    /// The folders this title was joined from, first season first; empty for
+    /// one that is a single folder. Each has a match of its own to change.
+    #[uniffi(default = [])]
+    pub parts: Vec<TitlePartRecord>,
+}
+
+/// One folder of a joined title: `pstr_core::library::TitlePart`.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct TitlePartRecord {
+    /// What `search_matches`, `choose_match` and `forget_match` take.
+    pub key: String,
+    pub name: String,
 }
 
 /// One character and who voices them: the shared
@@ -2391,7 +2403,7 @@ impl AndroidEngine {
                                     .offline
                                     .contains(&(node.share_id.clone(), node.link_id.clone()))
                             },
-                            &cached.list,
+                            &cached.listed,
                         )
                     })
                     .collect();
@@ -2412,7 +2424,7 @@ impl AndroidEngine {
                     &cached.library.titles,
                     &cached.metadata,
                     cached.names,
-                    &cached.list,
+                    &cached.listed,
                     &cached.first_seen,
                     now(),
                     SHELVES,
@@ -2518,12 +2530,19 @@ impl AndroidEngine {
 
     /// Put a title on My List or take it off. Refused when the list on disk
     /// would not parse, rather than writing an empty one over it.
+    ///
+    /// A joined title is on the list when any of its folders is, so taking it
+    /// off takes them all.
     pub fn set_on_list(&self, key: String, on: bool) -> Result<(), BridgeError> {
+        let keys: Vec<String> = self.with_library(|cached| match cached.library.get(&key) {
+            Some(title) => title.keys().map(str::to_owned).collect(),
+            None => vec![key.clone()],
+        })?;
         let mut list = pstr_core::mylist::load(&self.dirs).map_err(BridgeError::from_display)?;
         if on {
             list.add(&key, now());
         } else {
-            list.remove(&key);
+            keys.iter().for_each(|key| list.remove(key));
         }
         pstr_core::mylist::save(&self.dirs, &list).map_err(BridgeError::from_display)
     }
@@ -2921,11 +2940,9 @@ impl AndroidEngine {
         let files = catalog
             .all_offline_files()
             .map_err(BridgeError::from_display)?;
-        let nodes = catalog.all_files().map_err(BridgeError::from_display)?;
-        let watch = catalog
-            .all_watch_states()
-            .map_err(BridgeError::from_display)?;
-        let library = Library::build(nodes, &watch);
+        let library = pstr_core::seasons::read(&catalog)
+            .map_err(BridgeError::from_display)?
+            .library;
         let mut episodes = std::collections::HashMap::new();
         for title in &library.titles {
             for episode in title.episodes() {
@@ -3503,7 +3520,12 @@ impl AndroidEngine {
         let first_seen = catalog.first_seen().map_err(BridgeError::from_display)?;
         drop(catalog);
 
-        let library = Library::build(files, &watch);
+        let pstr_core::seasons::Joined {
+            library,
+            metadata,
+            guides,
+        } = pstr_core::seasons::join(Library::build(files, &watch), metadata, guides);
+        let listed = list.over(&library);
         let all: Vec<&Title> = library.titles.iter().collect();
         let franchises: HashMap<String, Vec<String>> = pstr_core::franchise::group(&all, &metadata)
             .into_iter()
@@ -3532,7 +3554,7 @@ impl AndroidEngine {
                 record.display_name =
                     pstr_core::browse::display_name(title, &metadata, names).to_owned();
                 record.franchise = franchises.get(&title.key).cloned().unwrap_or_default();
-                record.on_list = list.contains(&title.key);
+                record.on_list = listed.contains(&title.key);
                 record.badge = badges.get(&title.key).map(|badge| badge.label());
                 if let Some(details) = metadata
                     .get(&title.key)
@@ -3552,6 +3574,7 @@ impl AndroidEngine {
             writes,
             names,
             list,
+            listed,
             library,
             metadata,
             added,
@@ -4467,7 +4490,9 @@ struct CachedLibrary {
     revision: u64,
     writes: u64,
     names: TitleNames,
+    /// My List as it is stored, and by the titles the library shows.
     list: pstr_core::mylist::MyList,
+    listed: pstr_core::mylist::MyList,
     library: Library,
     metadata: HashMap<String, MetadataRecord>,
     /// When each title last gained a file.
@@ -4812,6 +4837,14 @@ fn title_record(
             .and_then(|details| details.trailer.as_ref())
             .and_then(|trailer| trailer.url()),
         franchise: Vec::new(),
+        parts: title
+            .parts
+            .iter()
+            .map(|part| TitlePartRecord {
+                key: part.key.clone(),
+                name: part.name.clone(),
+            })
+            .collect(),
         logo_url: metadata.and_then(|found| found.logo_url.clone()),
         runtime: details.and_then(|details| details.runtime),
         quality: title

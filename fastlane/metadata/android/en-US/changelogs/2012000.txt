@@ -1,0 +1,1 @@
+Seasons that are in folders of their own are now one show, in the order AniList lists them. Before, each folder was a title of its own and the other seasons looked missing. It needs posters and descriptions to be on.

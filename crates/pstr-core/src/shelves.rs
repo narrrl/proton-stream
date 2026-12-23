@@ -189,6 +189,7 @@ mod tests {
             kind: TitleKind::Film,
             seasons: Vec::new(),
             share_ids: Vec::new(),
+            parts: Vec::new(),
         }
     }
 
