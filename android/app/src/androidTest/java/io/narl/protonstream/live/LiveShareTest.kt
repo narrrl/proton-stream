@@ -7,6 +7,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.narl.protonstream.native.MpvFrameGrabber
 import io.narl.protonstream.playback.NativeMpvHost
+import io.narl.protonstream.playback.demuxerBudgetBytes
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
@@ -83,7 +84,8 @@ class LiveShareTest {
         val episode = playable()
         val texture = SurfaceTexture(0).apply { setDefaultBufferSize(1280, 720) }
         val surface = Surface(texture)
-        val host = NativeMpvHost()
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val host = checkNotNull(NativeMpvHost.createOrNull(demuxerBudgetBytes(context))) { "libmpv did not load" }
         val key = "${episode.shareId}:${episode.linkId}"
         try {
             host.attachSurface(surface)
@@ -292,8 +294,10 @@ class LiveShareTest {
             )
             secrets = MemorySecretStore()
             engine = AndroidEngine(paths, secrets)
-            engine.addShare("acceptance", url!!, password)
-            runBlocking { engine.crawl(null) }
+            runBlocking {
+                engine.addShare("acceptance", url!!, password)
+                engine.crawl(null)
+            }
         }
     }
 }

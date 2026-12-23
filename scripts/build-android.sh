@@ -11,7 +11,8 @@ usage() {
   echo "  check  ktlint, Android lint, host unit tests and screenshot comparison —"
   echo "         no device needed. Re-record changed screens with"
   echo "         'gradlew recordRoborazziProtonDebug' and commit the images."
-  echo "         On-device coverage is scripts/android-acceptance.sh."
+  echo "         The on-device tests are only compiled here; run them with"
+  echo "         scripts/android-acceptance.sh."
   echo "  axion  the Axion Stream flavour, debug and release (see README)."
   echo
   echo "  axion-signed  the Axion Stream release APK alone, signed with the same key;"
@@ -25,7 +26,7 @@ case "${1:-}" in
   axion) tasks=(assembleAxionDebug assembleAxionRelease) ;;
   # verifyRoborazziProtonDebug *is* testProtonDebugUnitTest, with the
   # screenshots compared against src/test/screenshots instead of skipped.
-  check) tasks=(ktlintCheck lintProtonDebug verifyRoborazziProtonDebug) ;;
+  check) tasks=(ktlintCheck lintProtonDebug verifyRoborazziProtonDebug compileProtonDebugAndroidTestKotlin) ;;
   release) tasks=(assembleProtonRelease bundleProtonRelease) ;;
   signed|axion-signed)
     required=(
@@ -50,7 +51,7 @@ case "${1:-}" in
   # Axion debug build, so neither can break the other unseen.
   all)
     tasks=(
-      ktlintCheck lintProtonDebug verifyRoborazziProtonDebug
+      ktlintCheck lintProtonDebug verifyRoborazziProtonDebug compileProtonDebugAndroidTestKotlin
       assembleProtonDebug assembleProtonRelease bundleProtonRelease
       assembleAxionDebug
     )
