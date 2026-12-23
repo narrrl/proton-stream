@@ -3411,59 +3411,80 @@ impl AndroidEngine {
             .map_err(BridgeError::from_display)?;
         let pending = pstr_meta::service::plan(titles, &stored, &enriched, &service.chain(), force);
 
+        // Every match first, every episode guide after, as on the desktop: a
+        // poster waits for one search, not for the guides queued before it.
         let permits = Arc::new(tokio::sync::Semaphore::new(LOOKUP_CONCURRENCY));
-        let mut lookups = tokio::task::JoinSet::new();
         let total = u32::try_from(pending.len()).unwrap_or(u32::MAX);
         self.progress.lock().matching = Some((0, total));
         let _counted = MatchingEntry(Arc::clone(&self.progress));
-        for work in pending {
-            let service = Arc::clone(&service);
-            let permits = Arc::clone(&permits);
-            lookups.spawn(async move {
-                let _permit = permits.acquire().await.ok()?;
-                Some(service.work(&work).await.map_err(|error| error.to_string()))
-            });
-        }
-
         let mut summary = MatchSummary::default();
-        while let Some(joined) = lookups.join_next().await {
-            if let Some((done, _)) = &mut self.progress.lock().matching {
-                *done += 1;
+        let mut phase = pending;
+        let mut first = true;
+        while !phase.is_empty() {
+            let mut lookups = tokio::task::JoinSet::new();
+            for work in phase {
+                let service = Arc::clone(&service);
+                let permits = Arc::clone(&permits);
+                lookups.spawn(async move {
+                    let _permit = permits.acquire().await.ok()?;
+                    let done = if first {
+                        service.work_match_first(&work).await
+                    } else {
+                        service.work(&work).await.map(|outcome| (outcome, None))
+                    };
+                    Some(done.map_err(|error| error.to_string()))
+                });
             }
-            match joined.map_err(BridgeError::from_display)? {
-                Some(Ok(outcome)) => {
-                    if let Some(record) = &outcome.record {
-                        if record.metadata.is_some() {
-                            summary.matched += 1;
-                        } else {
-                            summary.unmatched += 1;
+            let mut later = Vec::new();
+            while let Some(joined) = lookups.join_next().await {
+                let joined = joined.map_err(BridgeError::from_display)?;
+                // A title counts once, when nothing is left to do for it.
+                if !matches!(joined, Some(Ok((_, Some(_)))))
+                    && let Some((done, _)) = &mut self.progress.lock().matching
+                {
+                    *done += 1;
+                }
+                match joined {
+                    Some(Ok((outcome, follow_up))) => {
+                        later.extend(follow_up);
+                        if let Some(record) = &outcome.record {
+                            if record.metadata.is_some() {
+                                summary.matched += 1;
+                            } else {
+                                summary.unmatched += 1;
+                            }
+                            // Misses are stored on purpose; failures are not.
+                            if let Err(error) = self.catalog.lock().set_metadata(record) {
+                                log::warn!("store metadata for {}: {error}", record.title_key);
+                            }
                         }
-                        // Misses are stored on purpose; failures are not.
-                        if let Err(error) = self.catalog.lock().set_metadata(record) {
-                            log::warn!("store metadata for {}: {error}", record.title_key);
+                        if let Some(enrichment) = &outcome.enrichment {
+                            summary.episodes += enrichment.episodes.len() as u32;
+                            let stored = self.catalog.lock().set_enrichment(
+                                &outcome.title_key,
+                                outcome.provider,
+                                now(),
+                                enrichment,
+                            );
+                            if let Err(error) = stored {
+                                log::warn!("store enrichment for {}: {error}", outcome.title_key);
+                            }
                         }
                     }
-                    if let Some(enrichment) = &outcome.enrichment {
-                        summary.episodes += enrichment.episodes.len() as u32;
-                        let stored = self.catalog.lock().set_enrichment(
-                            &outcome.title_key,
-                            outcome.provider,
-                            now(),
-                            enrichment,
-                        );
-                        if let Err(error) = stored {
-                            log::warn!("store enrichment for {}: {error}", outcome.title_key);
+                    Some(Err(error)) => {
+                        // A guide that failed after its match keeps the match.
+                        if first {
+                            summary.failed += 1;
                         }
+                        log::warn!("metadata lookup: {error}");
                     }
+                    // The semaphore is never closed; this is unreachable in
+                    // practice and is not a failure of the title if it happens.
+                    None => {}
                 }
-                Some(Err(error)) => {
-                    summary.failed += 1;
-                    log::warn!("metadata lookup: {error}");
-                }
-                // The semaphore is never closed; this is unreachable in
-                // practice and is not a failure of the title if it happens.
-                None => {}
             }
+            phase = later;
+            first = false;
         }
         Ok(summary)
     }

@@ -514,6 +514,9 @@ pub struct Engine {
 /// How many posters may be in flight at once.
 const THUMBNAIL_CONCURRENCY: usize = 6;
 
+/// How often a library match draws what it has found so far.
+const METADATA_RELOAD_EVERY: std::time::Duration = std::time::Duration::from_secs(2);
+
 /// How many provider lookups may be in flight at once. See [`Engine::lookups`].
 const LOOKUP_CONCURRENCY: usize = 2;
 const DOWNLOAD_CONCURRENCY: usize = 3;
@@ -3085,54 +3088,79 @@ impl Engine {
         )));
 
         let (mut matched, mut unmatched, mut failed) = (0usize, 0usize, 0usize);
-        let mut lookups = futures::stream::FuturesUnordered::new();
-        for work in &pending {
-            let service = service.clone();
-            let permits = Arc::clone(&self.lookups);
-            lookups.push(async move {
-                let Ok(_permit) = permits.acquire().await else {
-                    return None;
-                };
-                Some(service.work(work).await)
-            });
-        }
-
-        use futures::StreamExt as _;
         let mut episodes_found = 0usize;
-        while let Some(result) = lookups.next().await {
-            match result {
-                Some(Ok(outcome)) => {
-                    if let Some(record) = &outcome.record {
-                        if record.metadata.is_some() {
-                            matched += 1;
-                        } else {
-                            unmatched += 1;
-                        }
-                        // Misses are stored on purpose; failures below are not.
-                        // See `pstr_meta::service`.
-                        if let Err(error) = self.catalog.lock().set_metadata(record) {
-                            tracing::warn!("store metadata for {}: {error}", record.title_key);
-                        }
-                    }
-                    if let Some(enrichment) = &outcome.enrichment {
-                        episodes_found += enrichment.episodes.len();
-                        let stored = self.catalog.lock().set_enrichment(
-                            &outcome.title_key,
-                            outcome.provider,
-                            now(),
-                            enrichment,
-                        );
-                        if let Err(error) = stored {
-                            tracing::warn!("store enrichment for {}: {error}", outcome.title_key);
-                        }
-                    }
-                }
-                Some(Err(error)) => {
-                    failed += 1;
-                    tracing::warn!("metadata lookup: {error}");
-                }
-                None => {}
+        // Every match first, every episode guide after: a poster and a name
+        // then wait for one search, not for the guides of the titles queued
+        // before them. What arrived is drawn every few seconds, not at the end.
+        let mut reloaded = std::time::Instant::now();
+        let mut phase = pending;
+        let mut first = true;
+        use futures::StreamExt as _;
+        while !phase.is_empty() {
+            let mut later = Vec::new();
+            let mut lookups = futures::stream::FuturesUnordered::new();
+            for work in phase {
+                let service = service.clone();
+                let permits = Arc::clone(&self.lookups);
+                lookups.push(async move {
+                    let Ok(_permit) = permits.acquire().await else {
+                        return None;
+                    };
+                    Some(if first {
+                        service.work_match_first(&work).await
+                    } else {
+                        service.work(&work).await.map(|outcome| (outcome, None))
+                    })
+                });
             }
+            while let Some(result) = lookups.next().await {
+                if reloaded.elapsed() >= METADATA_RELOAD_EVERY {
+                    reloaded = std::time::Instant::now();
+                    self.load_metadata();
+                }
+                match result {
+                    Some(Ok((outcome, follow_up))) => {
+                        later.extend(follow_up);
+                        if let Some(record) = &outcome.record {
+                            if record.metadata.is_some() {
+                                matched += 1;
+                            } else {
+                                unmatched += 1;
+                            }
+                            // Misses are stored on purpose; failures below are not.
+                            // See `pstr_meta::service`.
+                            if let Err(error) = self.catalog.lock().set_metadata(record) {
+                                tracing::warn!("store metadata for {}: {error}", record.title_key);
+                            }
+                        }
+                        if let Some(enrichment) = &outcome.enrichment {
+                            episodes_found += enrichment.episodes.len();
+                            let stored = self.catalog.lock().set_enrichment(
+                                &outcome.title_key,
+                                outcome.provider,
+                                now(),
+                                enrichment,
+                            );
+                            if let Err(error) = stored {
+                                tracing::warn!(
+                                    "store enrichment for {}: {error}",
+                                    outcome.title_key
+                                );
+                            }
+                        }
+                    }
+                    Some(Err(error)) => {
+                        // A guide that failed after its match keeps the match.
+                        if first {
+                            failed += 1;
+                        }
+                        tracing::warn!("metadata lookup: {error}");
+                    }
+                    None => {}
+                }
+            }
+            phase = later;
+            first = false;
         }
 
         if episodes_found > 0 {

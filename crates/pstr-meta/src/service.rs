@@ -476,6 +476,32 @@ pub fn plan(
 }
 
 impl MetadataService {
+    /// [`Self::work`], but a [`Work::Match`] stops at the match: its
+    /// enrichment comes back as the [`Work::Enrich`] to do later.
+    ///
+    /// A library pass runs every match first and every enrichment after, so
+    /// each poster and name arrives after one search rather than after the
+    /// episode guide of every title before it.
+    pub async fn work_match_first(&self, work: &Work) -> Result<(Outcome, Option<Work>)> {
+        let Work::Match(title) = work else {
+            return Ok((self.work(work).await?, None));
+        };
+        let record = self.record(title).await?;
+        let later = record
+            .metadata
+            .clone()
+            .map(|found| Work::Enrich(title.clone(), Box::new(found)));
+        Ok((
+            Outcome {
+                title_key: record.title_key.clone(),
+                provider: record.provider,
+                record: Some(record),
+                enrichment: None,
+            },
+            later,
+        ))
+    }
+
     /// Do one piece of [`Work`].
     ///
     /// A failed search is an `Err` and nothing is stored. A failed enrichment
