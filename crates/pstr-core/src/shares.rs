@@ -704,12 +704,36 @@ impl proton_drive_tree_rs::TreeSource for LightTree<'_> {
                 }
                 client.enumerate_nodes_light(&uids).await
             }
-            public => public.children(folder).await,
+            // Light, as for an account folder: names and revisions, no file
+            // keys. Spawned so sibling listings decrypt their names on several
+            // workers rather than all on the one the walk polls them from.
+            ShareClient::PublicLink(public) => {
+                let public = public.clone();
+                let folder = folder.clone();
+                let listing =
+                    tokio::spawn(
+                        async move { public.enumerate_folder_children_light(&folder).await },
+                    );
+                // A stopped walk drops this future: stop the listing with it.
+                let _stop = AbortOnDrop(listing.abort_handle());
+                listing.await.map_err(|error| {
+                    ProtonError::invalid_operation(format!("folder listing task failed: {error}"))
+                })?
+            }
         }
     }
 
     fn is_retriable(error: &ProtonError) -> bool {
         error.is_retriable()
+    }
+}
+
+/// Aborts a spawned task when dropped, so a cancelled caller cancels it too.
+struct AbortOnDrop(tokio::task::AbortHandle);
+
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        self.0.abort();
     }
 }
 
@@ -721,9 +745,6 @@ async fn complete_files(
     known: &KnownFiles,
     options: &WalkOptions,
 ) -> Result<Vec<Node>> {
-    let ShareClient::Account { client: drive, .. } = client else {
-        return Ok(nodes);
-    };
     let mut missing = Vec::new();
     for (index, node) in nodes.iter_mut().enumerate() {
         let proton_drive_rs::NodeKind::File {
@@ -752,8 +773,11 @@ async fn complete_files(
         .iter()
         .map(|&index| nodes[index].uid.clone())
         .collect();
-    let full = retry(&options.retry_delays, ProtonError::is_retriable, || {
-        drive.enumerate_nodes(&uids)
+    let full = retry(&options.retry_delays, ProtonError::is_retriable, || async {
+        match client {
+            ShareClient::Account { client: drive, .. } => drive.enumerate_nodes(&uids).await,
+            ShareClient::PublicLink(public) => public.enumerate_nodes(&uids).await,
+        }
     })
     .await?;
     let mut full: HashMap<NodeUid, Node> = full
@@ -945,7 +969,7 @@ impl SharedLibrary {
     /// the files `known` does not already hold at their current revision are
     /// opened in full; the rest take the size the catalog has. A first crawl
     /// opens every file, as before; a recrawl of an unchanged library opens
-    /// none. Public links have no light listing and are walked in full.
+    /// none. Public links are walked the same way.
     pub async fn crawl_known(
         &self,
         share_id: &str,
