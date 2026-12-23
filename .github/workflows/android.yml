@@ -219,6 +219,18 @@ jobs:
       - name: Android checks and artifacts
         run: bash scripts/build-android.sh all
 
+      # What a changed screen looks like now, beside its difference from the
+      # committed image: to review, and to commit when the change was meant.
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: screenshots
+          path: |
+            android/app/src/test/screenshots/*_actual.png
+            android/app/src/test/screenshots/*_compare.png
+            android/app/build/outputs/roborazzi/
+          if-no-files-found: ignore
+
       - if: steps.target.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:
