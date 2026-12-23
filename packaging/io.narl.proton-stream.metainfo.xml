@@ -101,6 +101,14 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="2.11.5" date="2026-12-23">
+      <description>
+        <p>A fix for the top bar.</p>
+        <ul>
+          <li>The bubble that says what is running, such as Matching, no longer slides under the search box.</li>
+        </ul>
+      </description>
+    </release>
     <release version="2.11.4" date="2026-12-21">
       <description>
         <p>A title's genres and tags line up again.</p>

@@ -2651,8 +2651,9 @@ const SEARCH_IN_BAR: f32 = 340.0;
 /// The room Home and All titles need after the tabs.
 const VIEWS_IN_BAR: f32 = 180.0;
 /// The room the pill saying what is running needs left of the search box:
-/// a crawl's count of shares, and its ✕.
-const STATUS_IN_BAR: f32 = 220.0;
+/// a crawl's count of shares, and its ✕, at their widest and with the gaps
+/// around them.
+const STATUS_IN_BAR: f32 = 240.0;
 
 impl eframe::App for App {
     /// The page colour, not eframe's near-black: the floating nav bar leaves

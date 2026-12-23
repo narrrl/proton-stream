@@ -83,6 +83,12 @@ struct TitleView: View {
                     backdrop(height: backdropHeight + geometry.safeAreaInsets.top, barFrom: backdropHeight - 2 * titleBarHeight)
                     heading(playlist: playlist, nextUp: nextUp, upNext: upNext)
                         .padding(.horizontal, side + 16)
+                    // On the page and not only under About: the library folds
+                    // a film into its series' tile, and this is the way to it
+                    // from there.
+                    if franchise.count > 1 {
+                        franchiseChips(side: side)
+                    }
                     seasonChips(season: season, side: side)
                     if let season {
                         ForEach(Array(season.episodes.enumerated()), id: \.element.linkId) { position, episode in
@@ -497,6 +503,30 @@ struct TitleView: View {
         .padding(.top, 12)
     }
 
+    /// The parts of the franchise as one line of chips, in release order with
+    /// the open one picked: from a series to its film and back. The covers are
+    /// under About; a row of them here put the episodes below the fold.
+    private func franchiseChips(side: CGFloat) -> some View {
+        ScrollViewReader { row in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(franchise, id: \.key) { part in
+                        FilterChip(label: part.displayName, selected: part.key == title.key, maxTextWidth: 240) {
+                            if part.key != title.key { onOpenTitle(part) }
+                        }
+                        .id(part.key)
+                    }
+                }
+                .padding(.horizontal, side + 16)
+            }
+            // A long franchise opens on the part shown, not on its first.
+            .onAppear { row.scrollTo(title.key) }
+        }
+        .padding(.top, 12)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("In this franchise")
+    }
+
     private func seasonChips(season: SeasonRecord?, side: CGFloat) -> some View {
         HStack(spacing: 0) {
             if title.seasons.count > seasonChipsMax || typeSize >= .xLarge {
@@ -548,10 +578,30 @@ struct TitleView: View {
     }
 }
 
+/// Its content at its own width, up to `width`. A scrolling row offers its
+/// children all the width there is, so a frame's maximum would not cut the text.
+private struct WidthCap: Layout {
+    let width: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let content = subviews.first else { return .zero }
+        let ideal = content.sizeThatFits(.unspecified)
+        guard ideal.width > width else { return ideal }
+        return content.sizeThatFits(ProposedViewSize(width: width, height: nil))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+    }
+}
+
 /// Material's filter chip: outlined, or filled with a tick when selected.
 struct FilterChip: View {
     let label: String
     let selected: Bool
+    /// How wide the label may run before it is cut in the middle: names of one
+    /// franchise often start with the same words and differ in the last ones.
+    var maxTextWidth: CGFloat?
     let action: () -> Void
     @Environment(\.scheme) private var scheme
 
@@ -559,7 +609,13 @@ struct FilterChip: View {
         Button(action: action) {
             HStack(spacing: 6) {
                 if selected { Image(systemName: "checkmark").font(.system(size: 13, weight: .semibold)) }
-                Text(label).textStyle(.labelLarge)
+                if let maxTextWidth {
+                    WidthCap(width: maxTextWidth) {
+                        Text(label).textStyle(.labelLarge).lineLimit(1).truncationMode(.middle)
+                    }
+                } else {
+                    Text(label).textStyle(.labelLarge)
+                }
             }
             .padding(.horizontal, 12)
             .frame(minHeight: 44)
