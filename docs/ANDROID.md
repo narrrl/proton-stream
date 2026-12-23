@@ -226,7 +226,9 @@ ABIs, plus a source archive and revision record, under
 `android/app/build/generated/mpv`. Gradle runs that task before native builds,
 packages the staged libraries, and compiles `pstr_mpv`, the JNI/EGL adapter. It
 feeds libmpv through the Rust stream C ABI; decrypted bytes remain in native
-memory. `PlaybackService` owns the mpv core for background audio and media
+memory. The same library takes the frames that stand for videos with no other
+picture (`crates/pstr-android/native/pstr_frame.c`, shared with iOS); only the
+finished picture reaches Kotlin. `PlaybackService` owns the mpv core for background audio and media
 controls, while the activity supplies the current `Surface`.
 Do not publish an Android binary until this exact pipeline is verified on real
 arm64 hardware and an x86_64 emulator.

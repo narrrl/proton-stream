@@ -44,6 +44,9 @@ Posters and descriptions are off by default, because looking them up sends your 
 AniList or TMDB. Turn them on in **Settings → Posters and descriptions**. See
 [Privacy](PRIVACY.md).
 
+Until then a title shows a picture from your own files: one beside the video, the cover inside it,
+or a frame of it. See [Titles without a match](USER_GUIDE.md#titles-without-a-match).
+
 ## A title is matched to the wrong show. How do I fix it?
 
 Open the title and choose **Match…** (or **Change match**). Search for the right entry and pick

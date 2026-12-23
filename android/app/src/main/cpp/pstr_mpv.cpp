@@ -1,6 +1,7 @@
 #include "pstr_mpv.h"
 
 #include "ass_overlay.h"
+#include "pstr_frame.h"
 
 #include <EGL/egl.h>
 #include <android/log.h>
@@ -1577,4 +1578,40 @@ extern "C" JNIEXPORT jstring JNICALL Java_io_narl_protonstream_playback_NativeMp
 }
 extern "C" JNIEXPORT void JNICALL Java_io_narl_protonstream_playback_NativeMpvHost_pstrAndroidStreamRelease(JNIEnv *, jobject, jlong handle) noexcept {
     c_boundary([=] { pstr_android_stream_release(static_cast<uint64_t>(handle)); });
+}
+
+/// One frame of the published stream `handle`, as its width, its height and then
+/// its pixels, 0xAARRGGBB. Null for a video that has none, and an exception when
+/// that could not be found out.
+extern "C" JNIEXPORT jintArray JNICALL Java_io_narl_protonstream_native_MpvFrameGrabber_nativeGrab(JNIEnv *env, jobject, jlong handle, jdoubleArray at) noexcept {
+    return c_boundary<jintArray>(nullptr, [=]() -> jintArray {
+        std::vector<double> fractions(static_cast<size_t>(env->GetArrayLength(at)));
+        env->GetDoubleArrayRegion(at, 0, static_cast<jsize>(fractions.size()), fractions.data());
+        const std::string uri = std::string(kProtocol) + "://" + std::to_string(static_cast<uint64_t>(handle));
+        const auto prepare = [](void *mpv) noexcept -> int32_t {
+            return mpv_stream_cb_add_ro(static_cast<mpv_handle *>(mpv), kProtocol, nullptr, stream_open) >= 0;
+        };
+        pstr_frame frame{};
+        const int32_t found = pstr_frame_grab(uri.c_str(), prepare, fractions.data(), fractions.size(), &frame);
+        const std::unique_ptr<pstr_frame, decltype(&pstr_frame_free)> owned(&frame, pstr_frame_free);
+        if (found < 0) {
+            if (jclass failure = env->FindClass("java/io/IOException")) {
+                env->ThrowNew(failure, "the video could not be read for a picture");
+            }
+            return nullptr;
+        }
+        if (found == 0) return nullptr;
+        const size_t count = static_cast<size_t>(frame.width) * static_cast<size_t>(frame.height);
+        std::vector<jint> packed(count + 2);
+        packed[0] = frame.width;
+        packed[1] = frame.height;
+        for (size_t i = 0; i < count; ++i) {
+            const uint8_t *pixel = frame.pixels + i * 4;
+            packed[i + 2] = static_cast<jint>(0xFF000000U | static_cast<uint32_t>(pixel[0]) << 16U |
+                                              static_cast<uint32_t>(pixel[1]) << 8U | pixel[2]);
+        }
+        jintArray result = env->NewIntArray(static_cast<jsize>(packed.size()));
+        if (result) env->SetIntArrayRegion(result, 0, static_cast<jsize>(packed.size()), packed.data());
+        return result;
+    });
 }

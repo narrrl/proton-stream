@@ -20,6 +20,10 @@ pub enum Error {
     #[error("mpv returned no render context")]
     RenderContext,
 
+    /// A file did not open, or gave no picture, in the time allowed.
+    #[error("the video took too long to read")]
+    TimedOut,
+
     /// The block layer failed. Read errors reach the player as a short read
     /// instead; this is for the paths that surface them directly.
     #[error(transparent)]

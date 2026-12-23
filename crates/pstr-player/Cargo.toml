@@ -29,8 +29,9 @@ libmpv2-sys = "4"
 # the entry points come out of the GL libraries the process has already loaded.
 # See `gl.rs`.
 libloading.workspace = true
+async-trait.workspace = true
+# Encoding the frames `frame.rs` takes, as the front ends keep pictures.
+image.workspace = true
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time"] }
-# Only for the test fixture's `RevisionOpener`, which is a `dyn` async trait.
-async-trait.workspace = true

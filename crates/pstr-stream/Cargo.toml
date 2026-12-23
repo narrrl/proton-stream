@@ -15,4 +15,10 @@ proton-drive-rs.workspace = true
 proton-media-rs = { workspace = true, features = ["drive"] }
 async-trait.workspace = true
 futures.workspace = true
+image.workspace = true
+parking_lot.workspace = true
+tokio.workspace = true
 tracing.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }

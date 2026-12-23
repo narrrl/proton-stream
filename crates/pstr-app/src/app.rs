@@ -489,6 +489,8 @@ pub struct LibraryView {
     /// "More like this" for the title page open, worked out once per title:
     /// its key, and the keys of the titles like it.
     pub similar: Option<(String, Vec<String>)>,
+    /// The title whose files were last read for what they say about it.
+    described: Option<String>,
     /// The library or what is known about it changed under the lists.
     stale: bool,
     /// Only watch state changed: the shelves and franchises still stand,
@@ -551,6 +553,7 @@ impl Default for LibraryView {
             badges: HashMap::new(),
             listed: std::collections::HashSet::new(),
             similar: None,
+            described: None,
             found: pstr_core::discover::Found::default(),
             stale: false,
             progressed: false,
@@ -776,7 +779,7 @@ pub struct App {
     pub crawls: HashMap<String, pstr_core::catalog::CrawlRecord>,
     /// When, on egui's clock, to next look for shares due a crawl.
     next_stale_check: f64,
-    /// Proton's own per-file thumbnails.
+    /// Pictures of the files themselves.
     pub thumbs: ImageCache,
     /// Artwork from a metadata provider, keyed by title key.
     pub posters: ImageCache,
@@ -792,6 +795,8 @@ pub struct App {
     listed: MyList,
     /// What they said about the episodes under those titles.
     pub episodes: HashMap<String, EpisodeGuide>,
+    /// What the files say about themselves.
+    pub known: pstr_core::details::Known,
     pub settings: MetadataConfig,
     /// What the viewer is typing into the API key box. Never persisted here —
     /// it goes straight to the credential store on save.
@@ -925,6 +930,7 @@ impl App {
             my_list,
             listed,
             episodes: HashMap::new(),
+            known: Default::default(),
             settings,
             api_key: String::new(),
             matching: false,
@@ -1217,7 +1223,10 @@ impl App {
                     // Names, franchises and shelves all come from it.
                     self.view.stale = true;
                 }
-                Event::EpisodeMetadata(episodes) => self.episodes = episodes,
+                Event::EpisodeMetadata(episodes, known) => {
+                    self.episodes = episodes;
+                    self.known = known;
+                }
                 Event::Appearance(appearance) => {
                     theme::apply(ctx, appearance);
                     self.view.stale = true;
@@ -1510,12 +1519,13 @@ impl App {
 
     /// What the provider calls the episode this target is, if anything.
     fn episode_name(&self, target: &PlaybackTarget) -> Option<String> {
-        let number = target.number?;
-        self.episodes
-            .get(&target.title_key)?
-            .get(target.season, number)?
+        let title = self.library.get(&target.title_key)?;
+        let episode = title.episodes().find(|episode| {
+            episode.node.share_id == target.share_id && episode.node.link_id == target.link_id
+        })?;
+        self.known
+            .episode(self.episodes.get(&title.key), &episode.node)?
             .name
-            .clone()
     }
 
     /// Whether there is anything to step to in either direction, for the
@@ -1619,6 +1629,7 @@ impl App {
                 posters: &mut self.posters,
                 metadata: &self.metadata,
                 episodes: &self.episodes,
+                known: &self.known,
                 names: self.engine.appearance().names,
             }
             .still(&title.key, episode)
@@ -2257,6 +2268,11 @@ impl App {
             }
             Action::SetDesktopPrefs(prefs) => {
                 ctx.set_zoom_factor(prefs.zoom());
+                // What was not found with it off is worth asking for again.
+                if prefs.read_files && !self.engine.desktop_prefs().read_files {
+                    self.thumbs.clear();
+                    self.view.described = None;
+                }
                 self.engine.set_desktop_prefs(prefs);
             }
             Action::SetTitleWatched { key, watched } => {
@@ -2786,6 +2802,7 @@ impl eframe::App for App {
                 posters,
                 metadata,
                 episodes,
+                known,
                 player_panel,
                 sleep,
                 ..
@@ -2802,6 +2819,7 @@ impl eframe::App for App {
                         posters,
                         metadata,
                         episodes,
+                        known,
                         names: engine.appearance().names,
                     };
                     ui::player::Waiting {
@@ -2824,6 +2842,7 @@ impl eframe::App for App {
                         posters,
                         metadata,
                         episodes,
+                        known,
                         names: engine.appearance().names,
                     };
                     let target = &playback.target;
@@ -2862,6 +2881,7 @@ impl eframe::App for App {
                         posters,
                         metadata,
                         episodes,
+                        known,
                         names: engine.appearance().names,
                     },
                 });
@@ -3015,6 +3035,14 @@ impl eframe::App for App {
                 self.view.similar = Some((key.clone(), keys));
             }
 
+            if let Page::Title(key) = &self.page
+                && self.view.described.as_ref() != Some(key)
+                && let Some(title) = self.library.get(key)
+            {
+                self.engine.describe_title(title);
+                self.view.described = Some(key.clone());
+            }
+
             let crawl = self.crawling.then(|| crawl_label(&self.crawl_progress));
             let App {
                 engine,
@@ -3026,6 +3054,7 @@ impl eframe::App for App {
                 posters,
                 metadata,
                 episodes,
+                known,
                 settings,
                 api_key,
                 search,
@@ -3119,6 +3148,7 @@ impl eframe::App for App {
                         posters: &mut *posters,
                         metadata,
                         episodes,
+                        known,
                         names: engine.appearance().names,
                     };
                     match page {
@@ -3203,6 +3233,7 @@ impl eframe::App for App {
                     posters,
                     metadata,
                     episodes,
+                    known,
                     names: engine.appearance().names,
                 };
                 ui::matcher::show(ctx, open, &mut art, settings.provider, &mut actions);

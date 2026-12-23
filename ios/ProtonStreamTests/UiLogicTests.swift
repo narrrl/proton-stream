@@ -114,6 +114,18 @@ final class ArtworkTests: XCTestCase {
     }
 }
 
+final class FileReadingTests: XCTestCase {
+    func testVideosAreReadOnAnUnmeteredConnectionOnly() {
+        XCTAssertEqual(fileReading(wanted: true, unmetered: true), .on)
+        XCTAssertEqual(fileReading(wanted: true, unmetered: false), .paused)
+    }
+
+    func testTurnedOffIsOffOnAnyConnection() {
+        XCTAssertEqual(fileReading(wanted: false, unmetered: true), .off)
+        XCTAssertEqual(fileReading(wanted: false, unmetered: false), .off)
+    }
+}
+
 final class HistoryTests: XCTestCase {
     func testHistoryIsEveryStartedOrFinishedEpisodeNewestFirstAcrossTitles() {
         let titles = [

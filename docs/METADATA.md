@@ -307,6 +307,52 @@ decode it tiny, which softens it less).
 `10-bit` and `Dual-Audio` out of a release name, and a title's page shows what
 most of its files say. No release group is read.
 
+## What the files say (done)
+
+Everything above needs a provider, and a provider is asked only once the viewer
+allows it, and has nothing for a lecture, a concert or a home video. For those,
+and for every title while enrichment is off, the library shows what its own
+files say. `pstr_core::details` is what is read and how it is used,
+`pstr_stream::files` the fetching.
+
+**Where a picture comes from**, cheapest first, stopping at the first one found:
+
+| Source | Cost |
+|---|---|
+| Kept on this device (`thumbnails/`) | none |
+| `poster.jpg`, `fanart.jpg`, `Film-poster.jpg`, `Film-thumb.jpg` and the like beside the video | one small file |
+| Proton's thumbnail, where the uploader made one and it is not blank | one small request |
+| The cover inside the video (Matroska attachment, MP4 `covr`) | a block or two |
+| A frame at 12%, 35% or 60% of its length, the first that is not blank | two or three blocks |
+
+**Where a description comes from:** the `.nfo` Kodi and Jellyfin keep beside a
+video, then the video's own tags. The running time and the languages of its audio
+and subtitles come from its container, and its quality from its tracks where the
+file name does not state it.
+
+- **It only fills blanks.** `Known::describe` runs after the library is read and
+  joined. A provider's answer outranks an `.nfo`, which outranks a tag, and a
+  tag's title is taken only when it does not read like a release name.
+- **It is never a match.** The records carry `ProviderId::Files`, which is no
+  choice in the settings, is never stored as metadata, never synced and not seen
+  by a match run. `TitleMetadata::is_match` tells the two apart.
+- **Each file is read once per revision.** `file_details` keeps the answer, an
+  empty one and "this one has no frame" included (schema **v17**). `companions`,
+  filled by the crawl, says which pictures and `.nfo` files belong to which video.
+- **A still standing in for a poster is kept as a still**, so the cover inside a
+  video takes its place once the title's page has read the video.
+- **Only what somebody looks at is read**, two videos at a time. A card asks for
+  its picture when it is drawn, and a title's page asks for its details.
+- **`Reading`** turns the reading of videos on or off. The phones have a third
+  state, `Paused`, for a metered connection: it is an error rather than "there is
+  none", so nothing is remembered and the picture is asked for again later.
+- **Frames are libmpv's**, drawn in software by a core of their own:
+  `pstr_player::Frames` on the desktop and `crates/pstr-android/native/pstr_frame.c`
+  in both phone apps. The video's bytes stay in native memory there, as they do
+  when it plays.
+
+`pstr details --file NAME --pictures DIR` shows what is found for one file.
+
 Still to do:
 
 - **Local matching** against the offline database, so only ids leave the

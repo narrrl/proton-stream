@@ -340,6 +340,9 @@ struct TitleView: View {
                             }
                             .padding(.top, 8)
                         }
+                        if let languages = title.languages {
+                            Text(languages).textStyle(.bodySmall).foregroundStyle(scheme.onSurfaceVariant).padding(.top, 8)
+                        }
                         // The picked season, where the provider files it as an entry of its
                         // own: its cover and name, and its synopsis in place of season one's.
                         if let season, season.posterUrl != nil || season.entryName != nil {

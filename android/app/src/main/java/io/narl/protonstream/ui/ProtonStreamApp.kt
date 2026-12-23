@@ -339,6 +339,7 @@ fun ProtonStreamApp(
                                 val similar by produceState(emptyList<String>(), selected.key, state.titles) {
                                     value = model.moreLike(selected.key)
                                 }
+                                LaunchedEffect(selected.key) { model.describe(selected.key) }
                                 TitleScreen(
                                 selected,
                                 playerHost != null,

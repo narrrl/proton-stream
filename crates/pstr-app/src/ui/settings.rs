@@ -60,7 +60,7 @@ pub fn show(
                     playback_form(ui, prefs, actions);
                     subtitle_form(ui, &prefs.playback.subtitle_style, actions);
                     storage_form(ui, prefs, actions);
-                    metadata_form(ui, settings, api_key, actions);
+                    metadata_form(ui, settings, prefs.desktop, api_key, actions);
                     about(ui);
                 });
             });
@@ -883,15 +883,31 @@ fn about(ui: &mut egui::Ui) {
 fn metadata_form(
     ui: &mut egui::Ui,
     settings: &mut MetadataConfig,
+    desktop: DesktopPrefs,
     api_key: &mut String,
     actions: &mut Vec<Action>,
 ) {
     ui::widgets::settings_group(ui, "Posters and descriptions", None, |ui| {
+        let mut read_files = desktop.read_files;
+        ui::widgets::settings_row(
+            ui,
+            "Use what the videos contain",
+            Some(
+                "For a title with no match: its cover, running time, languages and description, and a frame of the video. Nothing is sent anywhere. Reading a video downloads about 4 to 16 MB of it, once.",
+            ),
+            |ui| {
+                if ui::widgets::toggle(ui, &mut read_files, "").changed() {
+                    actions.push(Action::SetDesktopPrefs(DesktopPrefs {
+                        read_files,
+                        ..desktop
+                    }));
+                }
+            },
+        );
         ui.add_space(theme::space::L);
         ui.spacing_mut().item_spacing.y = 6.0;
         ui.label(ui::muted(
-            "A share filled by the Proton Drive desktop client carries no thumbnails, so \
-                 without this every tile is a pair of initials. Turning it on sends the titles \
+            "Films and series can have real posters and synopses. Turning this on sends the titles \
                  in your library — not your files, and nothing about what you have watched — to \
                  the provider you choose, over HTTPS, each time a new one appears. With AniList, \
                  a title it has nothing for is then sent to TVmaze, and the ids AniList matched — \

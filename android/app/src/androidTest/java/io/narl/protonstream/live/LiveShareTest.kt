@@ -1,9 +1,11 @@
 package io.narl.protonstream.live
 
+import android.graphics.BitmapFactory
 import android.graphics.SurfaceTexture
 import android.view.Surface
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import io.narl.protonstream.native.MpvFrameGrabber
 import io.narl.protonstream.playback.NativeMpvHost
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
@@ -107,6 +109,29 @@ class LiveShareTest {
             host.close()
             surface.release()
             texture.release()
+            runBlocking { engine.releaseStream(episode.shareId, episode.volumeId, episode.linkId) }
+        }
+    }
+
+    /**
+     * What a title with no other picture is shown by: a frame decoded by a
+     * core of its own, with no surface, and handed back as a JPEG.
+     */
+    @Test
+    fun aVideoGivesAFrameOfItself() {
+        val episode = playable()
+        val grabber = MpvFrameGrabber.createOrNull()
+        assertNotNull("libmpv did not load", grabber)
+        val stream = runBlocking {
+            engine.openStream(episode.shareId, episode.volumeId, episode.linkId)
+        }
+        try {
+            val picture = grabber!!.grab(stream.nativeHandle(), listOf(0.12, 0.35, 0.6))
+            assertNotNull("the video gave no frame", picture)
+            val bitmap = BitmapFactory.decodeByteArray(picture, 0, picture!!.size)
+            assertNotNull("the frame is not a picture", bitmap)
+            assertTrue("the frame is ${bitmap.width}x${bitmap.height}", bitmap.width in 2..640 && bitmap.height in 2..640)
+        } finally {
             runBlocking { engine.releaseStream(episode.shareId, episode.volumeId, episode.linkId) }
         }
     }

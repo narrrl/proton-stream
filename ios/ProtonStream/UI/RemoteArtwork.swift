@@ -11,8 +11,11 @@ struct ThumbnailSource: Hashable, Sendable {
     let shareId: String
     let volumeId: String
     let linkId: String
+    /// The cover of the title the file stands for, rather than a picture of
+    /// this one file.
+    var poster = false
 
-    var key: String { "\(shareId)/\(linkId)" }
+    var key: String { "\(shareId)/\(linkId)\(poster ? "#poster" : "")" }
 }
 
 extension TitleRecord {
@@ -20,7 +23,9 @@ extension TitleRecord {
     /// are off by default, so for a freshly crawled library this is the only
     /// artwork there is.
     var thumbnailSource: ThumbnailSource? {
-        seasons.lazy.compactMap(\.episodes.first).first.map(\.thumbnailSource)
+        seasons.lazy.compactMap(\.episodes.first).first.map {
+            ThumbnailSource(shareId: $0.shareId, volumeId: $0.volumeId, linkId: $0.linkId, poster: true)
+        }
     }
 }
 
@@ -537,6 +542,9 @@ final class ArtworkLoader: @unchecked Sendable {
         return image
     }
 
+    /// Ask again for every picture that was not there: there is a new place to look.
+    func forgetMissing() { lock.withLock { missing.removeAll() } }
+
     /// Proton's own thumbnail for one file, decoded. A failed call is not
     /// remembered — an unreachable share is transient — but a file with no
     /// thumbnail is, for the session.
@@ -555,7 +563,7 @@ final class ArtworkLoader: @unchecked Sendable {
         let key = source.key
         let fetched: Data?
         do {
-            fetched = try await NativeRuntime.engine().thumbnail(shareId: source.shareId, volumeId: source.volumeId, linkId: source.linkId)
+            fetched = try await NativeRuntime.engine().thumbnail(shareId: source.shareId, linkId: source.linkId, poster: source.poster)
         } catch {
             return nil
         }

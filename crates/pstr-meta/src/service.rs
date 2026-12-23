@@ -105,7 +105,9 @@ impl Source {
 /// choice's, and is re-asked.
 pub fn chain_of(chosen: ProviderId) -> &'static [ProviderId] {
     match chosen {
-        ProviderId::AniList => &[ProviderId::AniList, ProviderId::TvMaze],
+        // The files are no provider to choose: a settings file that says so
+        // means the default.
+        ProviderId::AniList | ProviderId::Files => &[ProviderId::AniList, ProviderId::TvMaze],
         ProviderId::Tmdb => &[ProviderId::Tmdb],
         ProviderId::TvMaze => &[ProviderId::TvMaze],
     }
@@ -162,7 +164,8 @@ impl MetadataService {
             .iter()
             .map(|provider| {
                 Ok(match provider {
-                    ProviderId::AniList => Source::AniList(AniList::new(
+                    // `chain_of` never names the files.
+                    ProviderId::AniList | ProviderId::Files => Source::AniList(AniList::new(
                         http.clone(),
                         config.language.clone(),
                         tmdb().ok(),

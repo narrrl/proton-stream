@@ -27,15 +27,15 @@ use parking_lot::Mutex;
 use pstr_core::account::{DriveEntry, DrivePlace, PendingSignIn, SignIn};
 use pstr_core::appearance::Appearance;
 use pstr_core::catalog::{
-    Catalog, CatalogNode, OfflineFile, TitleTrackPrefs, WatchState, build_rows, build_sidecars,
+    Catalog, OfflineFile, TitleTrackPrefs, WatchState, build_rows, build_sidecars,
 };
 use pstr_core::config::AppDirs;
+use pstr_core::details::{Known, beside};
 use pstr_core::library::{Library, Title, TitleKind};
 use pstr_core::metadata::{EpisodeGuide, MetadataConfig, MetadataRecord, ProviderId};
 use pstr_core::mylist::MyList;
 use pstr_core::prefs::PlaybackPrefs;
 use pstr_core::profile::ProfileChanges;
-use pstr_core::proton_drive_rs::ThumbnailType;
 use pstr_core::proton_sdk::ids::{LinkId, NodeUid, VolumeId};
 use pstr_core::shares::AccountFolder;
 use pstr_core::sync::{SyncReport, WatchSync};
@@ -44,8 +44,7 @@ use pstr_meta::MetadataService;
 
 use crate::desktop_prefs::{DesktopPrefs, DesktopPrefsFile};
 use pstr_stream::{
-    BlockSource, COPY_BLOCKS_IN_FLIGHT, DiskCacheConfig, FileBlocks, LibraryOpener, StreamConfig,
-    StreamSource, VideoStream,
+    COPY_BLOCKS_IN_FLIGHT, DiskCacheConfig, LibraryOpener, StreamConfig, StreamSource, VideoStream,
 };
 use tokio::runtime::Runtime;
 
@@ -209,9 +208,6 @@ impl Fit {
     }
 }
 
-/// The picture-store variant of a Proton thumbnail sized for a card.
-const THUMBNAIL_VARIANT: &str = "card";
-
 /// What the background side tells the UI.
 pub enum Event {
     /// The share list changed on disk.
@@ -271,17 +267,18 @@ pub enum Event {
     Downloaded(String),
     /// That share's crawl was stopped before it stored anything.
     CrawlStopped { share_id: String },
-    /// A decoded Proton thumbnail, keyed as [`thumbnail_key`].
+    /// A decoded picture of a file, keyed as [`crate::files::picture_key`].
     Thumbnail {
         key: String,
         image: egui::ColorImage,
     },
-    /// No thumbnail for this file — remembered, so the grid stops asking.
+    /// No such picture of this file — remembered, so the grid stops asking.
     ThumbnailMissing { key: String },
     /// Everything the catalog knows about titles, keyed by title key.
     Metadata(HashMap<String, MetadataRecord>),
-    /// What the provider said about individual episodes, keyed by title key.
-    EpisodeMetadata(HashMap<String, EpisodeGuide>),
+    /// What the provider said about individual episodes, keyed by title key,
+    /// and what the files say about themselves.
+    EpisodeMetadata(HashMap<String, EpisodeGuide>, Known),
     /// The enrichment settings changed, on disk.
     MetadataConfig(MetadataConfig),
     /// Another device's appearance arrived through sync.
@@ -440,12 +437,10 @@ pub struct Engine {
     /// state) and crawls (rows) write. One lock, held for the length of a
     /// statement.
     pub(crate) catalog: Arc<Mutex<Catalog>>,
-    /// Thumbnail fetches in flight. A fast scroll can ask for a hundred, and
-    /// each is a round-trip plus a decrypt — unbounded, they crowd out the reads
-    /// the player is blocked on.
-    thumbnails: Arc<tokio::sync::Semaphore>,
-    /// Proton thumbnails kept between launches.
-    thumbnail_store: Arc<pstr_core::pictures::PictureStore>,
+    /// Pictures and details out of the shares' own files, kept between launches.
+    /// Bounds its own downloads: a fast scroll can ask for a hundred, and
+    /// unbounded they crowd out the reads the player is blocked on.
+    pub(crate) files: Arc<pstr_stream::files::Files>,
     /// Provider artwork kept between launches.
     poster_store: Arc<pstr_core::pictures::PictureStore>,
     /// Provider lookups in flight. Far tighter than the thumbnail limit, and
@@ -631,16 +626,23 @@ impl Engine {
         });
         #[cfg(feature = "axion")]
         let axion = Arc::new(crate::axion::Slot::open(&dirs));
+        let catalog = Arc::new(Mutex::new(catalog));
+        let files = pstr_stream::files::Files::new(
+            Arc::clone(&catalog),
+            Arc::new(dirs.thumbnail_store()),
+            THUMBNAIL_CONCURRENCY,
+        );
+        files.set_frames(Arc::new(pstr_player::Frames::new(Arc::clone(&runtime))));
+        files.set_reading(crate::files::reading(desktop.read_files));
         let engine = Self {
             runtime,
             store: Arc::new(ShareStore::new(dirs.clone())),
-            thumbnail_store: Arc::new(dirs.thumbnail_store()),
+            files: Arc::new(files),
             poster_store: Arc::new(dirs.poster_store()),
             dirs,
             connection: Arc::new(Mutex::new(None)),
             connecting: Arc::new(tokio::sync::Mutex::new(())),
-            catalog: Arc::new(Mutex::new(catalog)),
-            thumbnails: Arc::new(tokio::sync::Semaphore::new(THUMBNAIL_CONCURRENCY)),
+            catalog,
             lookups: Arc::new(tokio::sync::Semaphore::new(LOOKUP_CONCURRENCY)),
             metadata: Arc::new(Mutex::new(enrichment)),
             enrichment_settled: Arc::new(tokio::sync::watch::channel(!deferred).0),
@@ -1532,7 +1534,7 @@ impl Engine {
     }
 
     /// Open the shares if they are not open. Returns the pieces playback needs.
-    async fn ensure_connected(&self) -> Option<(Arc<SharedLibrary>, StreamSource)> {
+    pub(crate) async fn ensure_connected(&self) -> Option<(Arc<SharedLibrary>, StreamSource)> {
         if let Some(opened) = self.opened() {
             return Some(opened);
         }
@@ -1606,7 +1608,7 @@ impl Engine {
                 Ok((joined, first_seen)) => {
                     let library = joined.library;
                     engine.emit(Event::Metadata(joined.metadata));
-                    engine.emit(Event::EpisodeMetadata(joined.guides));
+                    engine.emit(Event::EpisodeMetadata(joined.guides, joined.known));
                     let targets = download_targets(&library);
                     let added = library.added_at(&first_seen);
                     engine.emit(Event::FirstSeen(first_seen));
@@ -1910,11 +1912,12 @@ impl Engine {
                     (
                         build_rows(&share_id, &nodes),
                         build_sidecars(&share_id, &nodes),
+                        beside::build(&share_id, &nodes),
                     )
                 })
                 .await
         };
-        let Ok((rows, sidecars)) = built else {
+        let Ok((rows, sidecars, companions)) = built else {
             self.fail(
                 &format!("read {name}"),
                 "the crawl's rows could not be built",
@@ -1989,7 +1992,8 @@ impl Engine {
                             for link_id in &stale_links {
                                 catalog.remove_offline_file(&share_id, link_id)?;
                             }
-                            catalog.replace_sidecars(&share_id, &sidecars)
+                            catalog.replace_sidecars(&share_id, &sidecars)?;
+                            catalog.replace_companions(&share_id, &companions)
                         })
                 })
                 .await
@@ -2099,34 +2103,16 @@ impl Engine {
         self.runtime.spawn(async move {
             // A completed local copy is authoritative until the catalog sees a
             // new revision; opening it never needs a public-link session.
-            let offline = {
-                engine
-                    .catalog
-                    .lock()
-                    .offline_file(&target.share_id, &target.link_id)
-                    .ok()
-                    .flatten()
-            };
-            if let Some(file) = offline {
-                let path =
-                    engine
-                        .dirs
-                        .offline_file(&target.share_id, &target.link_id, &file.revision_id);
-                if tokio::fs::metadata(&path)
-                    .await
-                    .map(|m| m.len() == file.block_sizes.iter().sum::<u64>())
-                    .unwrap_or(false)
-                {
-                    let blocks: std::sync::Arc<dyn BlockSource> = std::sync::Arc::new(
-                        FileBlocks::new(file.revision_id, path, file.block_sizes),
-                    );
-                    let uid = node_uid(&target.volume_id, &target.link_id);
-                    engine.emit(Event::PlaybackReady {
-                        target: Box::new(target),
-                        stream: VideoStream::offline(uid, blocks, pstr_stream::DEFAULT_RING_BYTES),
-                    });
-                    return;
-                }
+            if let Some(blocks) = engine
+                .offline_blocks(&target.share_id, &target.link_id)
+                .await
+            {
+                let uid = node_uid(&target.volume_id, &target.link_id);
+                engine.emit(Event::PlaybackReady {
+                    target: Box::new(target),
+                    stream: VideoStream::offline(uid, blocks, pstr_stream::DEFAULT_RING_BYTES),
+                });
+                return;
             }
             let Some((library, source)) = engine.ensure_connected().await else {
                 return;
@@ -2791,94 +2777,6 @@ impl Engine {
                 .close(&share_id, &node_uid(&volume_id, &link_id));
         }
     }
-
-    // ------------------------------------------------------------ thumbnails
-
-    /// Fetch, decode and post a poster for `node`.
-    ///
-    /// The disk cache is checked first and written on success, so a restart
-    /// paints the grid without touching the network. A file with no thumbnail
-    /// answers [`Event::ThumbnailMissing`] — the grid must remember that, or
-    /// every render pays a round-trip per unmatched title.
-    pub fn request_thumbnail(&self, node: &CatalogNode) {
-        let engine = self.clone();
-        let key = thumbnail_key(node);
-        let share_id = node.share_id.clone();
-        let uid = node_uid(&node.volume_id, &node.link_id);
-        let stored = Arc::clone(&self.thumbnail_store);
-
-        self.runtime.spawn(async move {
-            if let Some(bytes) = stored.get(&key, THUMBNAIL_VARIANT).await {
-                match decode_thumbnail(&bytes) {
-                    Ok(decoded) => {
-                        return engine.emit(Event::Thumbnail {
-                            key,
-                            image: decoded.image,
-                        });
-                    }
-                    // A truncated or corrupt cache entry is not worth reporting;
-                    // fall through and fetch it again.
-                    Err(error) => tracing::debug!("cached thumbnail {key}: {error}"),
-                }
-            }
-
-            // Past the cache, so this one costs the network. Wait for a permit
-            // before taking any of the bandwidth playback might want.
-            let permits = Arc::clone(&engine.thumbnails);
-            let Ok(_permit) = permits.acquire().await else {
-                return;
-            };
-
-            let Some((library, _)) = engine.ensure_connected().await else {
-                return;
-            };
-            let Some(client) = library.client(&share_id) else {
-                return engine.emit(Event::ThumbnailMissing { key });
-            };
-
-            // Preview first: it is the one sized for a card. Not every file has
-            // one, and the small thumbnail is better than a grey rectangle.
-            let mut bytes = None;
-            for kind in [ThumbnailType::Preview, ThumbnailType::Thumbnail] {
-                match client.download_thumbnail(&uid, kind).await {
-                    Ok(Some(found)) => {
-                        bytes = Some(found);
-                        break;
-                    }
-                    Ok(None) => {}
-                    Err(error) => tracing::debug!("thumbnail {key} ({kind:?}): {error}"),
-                }
-            }
-            let Some(bytes) = bytes else {
-                // Common, not exceptional: Proton renders thumbnails on upload,
-                // and a share filled by a client that does not attach any — the
-                // FUSE client among them — has none at all. The tile falls back
-                // to initials until a metadata provider gives it a poster.
-                tracing::debug!("no thumbnail for {key}");
-                return engine.emit(Event::ThumbnailMissing { key });
-            };
-
-            match decode_thumbnail(&bytes) {
-                Ok(decoded) => {
-                    stored
-                        .put(
-                            &key,
-                            THUMBNAIL_VARIANT,
-                            decoded.smaller.as_deref().unwrap_or(&bytes),
-                        )
-                        .await;
-                    engine.emit(Event::Thumbnail {
-                        key,
-                        image: decoded.image,
-                    })
-                }
-                Err(error) => {
-                    tracing::debug!("decode thumbnail {key}: {error}");
-                    engine.emit(Event::ThumbnailMissing { key });
-                }
-            }
-        });
-    }
 }
 
 // ---------------------------------------------------------------- enrichment
@@ -2892,6 +2790,8 @@ impl Engine {
     /// applied now. Hardware decoding takes effect from the next file.
     pub fn set_desktop_prefs(&self, prefs: DesktopPrefs) {
         *self.desktop.lock() = prefs;
+        self.files
+            .set_reading(crate::files::reading(prefs.read_files));
         let engine = self.clone();
         self.runtime.spawn(async move {
             let file = Arc::clone(&engine.desktop_file);
@@ -3366,11 +3266,7 @@ fn now() -> i64 {
         .unwrap_or_default()
 }
 
-pub fn thumbnail_key(node: &CatalogNode) -> String {
-    format!("{}-{}", node.share_id, node.link_id)
-}
-
-fn node_uid(volume_id: &str, link_id: &str) -> NodeUid {
+pub(crate) fn node_uid(volume_id: &str, link_id: &str) -> NodeUid {
     NodeUid::new(
         VolumeId::new(volume_id.to_string()),
         LinkId::new(link_id.to_string()),
@@ -3450,9 +3346,9 @@ async fn write_marker_atomically(
 
 /// A picture ready to upload, and — when it had to be scaled down — the
 /// scaled copy encoded again, for the disk cache to keep instead.
-struct Decoded {
-    image: egui::ColorImage,
-    smaller: Option<Vec<u8>>,
+pub(crate) struct Decoded {
+    pub(crate) image: egui::ColorImage,
+    pub(crate) smaller: Option<Vec<u8>>,
 }
 
 /// Decode image bytes into something egui can upload, scaled down to
@@ -3465,12 +3361,12 @@ struct Decoded {
 /// that every launch was most of what painting a cached grid cost. The scaled
 /// copy is handed back so the cache holds that instead, and the next launch
 /// decodes a picture already the size it is drawn at.
-fn decode_thumbnail(bytes: &[u8]) -> anyhow::Result<Decoded> {
+pub(crate) fn decode_thumbnail(bytes: &[u8]) -> anyhow::Result<Decoded> {
     decode_scaled(bytes, THUMBNAIL_MAX_EDGE)
 }
 
 /// [`decode_thumbnail`], to `max_edge` rather than a tile's size.
-fn decode_scaled(bytes: &[u8], max_edge: u32) -> anyhow::Result<Decoded> {
+pub(crate) fn decode_scaled(bytes: &[u8], max_edge: u32) -> anyhow::Result<Decoded> {
     decode_fitted(bytes, Fit::Scaled(max_edge))
 }
 
@@ -3593,7 +3489,7 @@ pub fn describe_failures(failures: &[(String, String)]) -> Option<String> {
 /// Pictures the UI has, plus the ones it has already asked for.
 ///
 /// Two instances exist and they hold different things: one keyed by file for
-/// Proton's own thumbnails, one keyed by title for a provider's artwork. What
+/// the files' own pictures, one keyed by title for a provider's artwork. What
 /// they share is the part that matters — a fast scroll must not re-ask for the
 /// same picture sixty times a second, and a picture that turned out not to exist
 /// must be remembered as not existing. Without that second half, every render

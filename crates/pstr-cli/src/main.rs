@@ -5,6 +5,7 @@
 //! product; this is the thing that tells you *which layer* is broken when it
 //! misbehaves.
 
+mod details;
 mod requests;
 
 use anyhow::{Context, Result};
@@ -158,6 +159,22 @@ enum Command {
     Metadata {
         #[command(subcommand)]
         command: MetadataCommand,
+    },
+    /// Show what a video says about itself, and the pictures it has.
+    ///
+    /// What the apps show for a title no provider described: read from the
+    /// video, and from the pictures and `.nfo` files beside it.
+    Details {
+        /// Substring of a file name or parsed title to read.
+        #[arg(long, value_name = "TEXT")]
+        file: String,
+        /// Restrict the search to one share.
+        #[arg(long)]
+        share: Option<String>,
+        /// Write the pictures into this directory, as `poster`, `backdrop` and
+        /// `still`.
+        #[arg(long, value_name = "DIR")]
+        pictures: Option<std::path::PathBuf>,
     },
     /// Measure what playback would feel like, without a player.
     ///
@@ -463,6 +480,16 @@ async fn run(runtime: std::sync::Arc<tokio::runtime::Runtime>) -> Result<()> {
             println!("removed {id}");
         }
 
+        Command::Details {
+            file,
+            share,
+            pictures,
+        } => {
+            let config = stream_config(&dirs, 0, 128, false);
+            let opened = open_target(&dirs, &store, &file, share.as_deref(), config, None).await?;
+            details::show(&dirs, runtime, opened, pictures.as_deref()).await?;
+        }
+
         Command::Crawl { share, timings } => {
             let wall = std::time::Instant::now();
             let account = accounts.resume().context("resume the account")?;
@@ -493,11 +520,13 @@ async fn run(runtime: std::sync::Arc<tokio::runtime::Runtime>) -> Result<()> {
 
                 let rows = build_rows(&share_id, &nodes);
                 let sidecars = build_sidecars(&share_id, &nodes);
+                let companions = pstr_core::details::beside::build(&share_id, &nodes);
                 let built = started.elapsed();
 
                 catalog
                     .replace_share(&share_id, &rows)
                     .and_then(|()| catalog.replace_sidecars(&share_id, &sidecars))
+                    .and_then(|()| catalog.replace_companions(&share_id, &companions))
                     .with_context(|| format!("store {share_id}"))?;
                 let stored = started.elapsed();
                 total_nodes += nodes.len();
@@ -871,6 +900,7 @@ const CHUNK: u64 = 64 * 1024;
 struct Opened {
     name: String,
     share_id: String,
+    node: pstr_core::catalog::CatalogNode,
     /// Held so the shares stay open for the life of the stream.
     library: std::sync::Arc<SharedLibrary>,
     source: StreamSource,
@@ -957,8 +987,9 @@ async fn open_target(
     let open_ms = started.elapsed().as_secs_f64() * 1000.0;
 
     Ok(Opened {
-        name: target.name,
-        share_id: target.share_id,
+        name: target.name.clone(),
+        share_id: target.share_id.clone(),
+        node: target,
         library,
         source,
         uid,

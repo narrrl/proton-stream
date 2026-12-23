@@ -70,8 +70,14 @@ import kotlinx.coroutines.CoroutineScope
  * Proton renders a thumbnail per file, so any episode of a show is a frame of
  * the right show — the desktop client picks the first for the same reason.
  */
-data class ThumbnailSource(val shareId: String, val volumeId: String, val linkId: String) {
-    val key: String get() = "$shareId/$linkId"
+data class ThumbnailSource(
+    val shareId: String,
+    val volumeId: String,
+    val linkId: String,
+    /** The cover of the title the file stands for, rather than a picture of this one file. */
+    val poster: Boolean = false,
+) {
+    val key: String get() = "$shareId/$linkId" + if (poster) "#poster" else ""
 }
 
 /**
@@ -82,7 +88,7 @@ data class ThumbnailSource(val shareId: String, val volumeId: String, val linkId
  */
 internal val TitleRecord.thumbnailSource: ThumbnailSource?
     get() = seasons.firstNotNullOfOrNull { season -> season.episodes.firstOrNull() }
-        ?.let { ThumbnailSource(it.shareId, it.volumeId, it.linkId) }
+        ?.let { ThumbnailSource(it.shareId, it.volumeId, it.linkId, poster = true) }
 
 /** What one episode offers as a still. */
 internal val EpisodeRecord.thumbnailSource: ThumbnailSource
@@ -456,7 +462,7 @@ internal suspend fun loadThumbnail(source: ThumbnailSource?, edge: Int = MAX_ART
 private suspend fun fetchThumbnail(file: ThumbnailSource, edge: Int): Bitmap? {
     val key = file.key
     val fetched = withContext(Dispatchers.IO) {
-        runCatching { NativeRuntime.engine().thumbnail(file.shareId, file.volumeId, file.linkId) }
+        runCatching { NativeRuntime.engine().thumbnail(file.shareId, file.linkId, file.poster) }
     }
     val bytes = fetched.getOrElse { return null }
     val bitmap = bytes?.let { withContext(Dispatchers.Default) { decodeSampled(it, edge) } }
@@ -586,6 +592,9 @@ private fun prune(directory: File) {
  * wrong for a session is a placeholder that a restart clears.
  */
 private val missing: MutableSet<String> = Collections.synchronizedSet(mutableSetOf())
+
+/** Ask again for every picture that was not there: there is a new place to look. */
+internal fun forgetMissingArtwork() = missing.clear()
 
 /**
  * Decoded posters, so scrolling the grid re-reads neither disk nor decoder.

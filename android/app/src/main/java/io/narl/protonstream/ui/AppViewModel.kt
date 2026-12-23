@@ -854,6 +854,15 @@ class AppViewModel(context: Context, private val workManager: WorkManager) : Vie
         }
     }
 
+    /**
+     * Read what the files of [key] say about it, for its page, and show it. A
+     * file that cannot be read now leaves the page as it is.
+     */
+    suspend fun describe(key: String) {
+        val news = runCatching { NativeRuntime.engine().describeTitle(key) }.getOrDefault(false)
+        if (news) reload()
+    }
+
     /** The keys of the titles most like [key], best first; none if the engine cannot say. */
     suspend fun moreLike(key: String): List<String> =
         runCatching { withContext(Dispatchers.IO) { NativeRuntime.engine().moreLike(key) } }.getOrDefault(emptyList())

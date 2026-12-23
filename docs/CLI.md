@@ -59,6 +59,7 @@ solve the puzzle, then press Enter.
 |---|---|
 | `pstr crawl [--share ID] [--timings]` | Read every share, or one, into the library. `--timings` says where the time went: listing, parsing, storing |
 | `pstr list [--share ID]` | Print what the library holds |
+| `pstr details --file TEXT [--pictures DIR]` | Show what a video and the files beside it say about it. `--pictures` writes its pictures into `DIR` |
 
 ### Posters and descriptions
 

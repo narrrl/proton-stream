@@ -6,6 +6,7 @@
 
 #[cfg(feature = "axion")]
 mod axion;
+mod files;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ffi::c_void;
@@ -21,12 +22,12 @@ use pstr_core::catalog::{
 };
 use pstr_core::chapters::{Chapter, ChapterRole};
 use pstr_core::config::AppDirs;
+use pstr_core::details::Known;
 use pstr_core::library::{Episode, Library, Title, TitleKind};
 use pstr_core::metadata::{
     EpisodeGuide, MetadataConfig, MetadataRecord, ProviderId, TitleMetadata, TitleNames,
 };
 use pstr_core::prefs::PlaybackPrefs;
-use pstr_core::proton_drive_rs::ThumbnailType;
 use pstr_core::proton_sdk::api::HumanVerificationCredential;
 use pstr_core::proton_sdk::ids::{LinkId, VolumeId};
 use pstr_core::shares::AccountFolder;
@@ -740,6 +741,10 @@ pub struct TitleRecord {
     /// `Dual audio` — in that order. Never a release group's name.
     #[uniffi(default = [])]
     pub quality: Vec<String>,
+    /// The languages of its audio and its subtitles, in a line, once a file of
+    /// it has been read.
+    #[uniffi(default = None)]
+    pub languages: Option<String>,
     /// `Airing`, `Finished`, `Upcoming`, `On hiatus` or `Cancelled`: the
     /// shared `TitleDetails::status_label`.
     #[uniffi(default = None)]
@@ -1180,6 +1185,16 @@ impl AndroidStream {
 }
 
 impl AndroidStream {
+    fn new(runtime: Arc<tokio::runtime::Runtime>, stream: VideoStream) -> Self {
+        Self {
+            runtime,
+            stream,
+            cancel: tokio::sync::Notify::new(),
+            native_id: Mutex::new(None),
+            opens: AtomicUsize::new(0),
+        }
+    }
+
     /// Read decrypted bytes strictly inside the native boundary. This is not a
     /// UniFFI export: only `pstr_android_stream_read` may move these bytes, and
     /// it copies them directly into libmpv-owned memory.
@@ -1350,7 +1365,7 @@ pub struct AndroidEngine {
     dirs: AppDirs,
     store: Arc<ShareStore>,
     secrets: Arc<dyn SecretStore>,
-    catalog: Mutex<Catalog>,
+    catalog: Arc<Mutex<Catalog>>,
     /// The live connection, if one has been built for the current generation.
     ///
     /// Deliberately a sync mutex rather than the single-flight lock below: the
@@ -1373,10 +1388,8 @@ pub struct AndroidEngine {
     /// Advances after every successful share-store mutation. A connection is
     /// reusable only while it describes this exact generation of the store.
     share_generation: AtomicU64,
-    /// How many Proton thumbnails may be in flight at once.
-    thumbnails: tokio::sync::Semaphore,
-    /// Proton thumbnails kept between launches.
-    thumbnail_store: pstr_core::pictures::PictureStore,
+    /// Pictures and details out of the videos themselves.
+    files: pstr_stream::files::Files,
     /// The streaming cache's budget in bytes, for the next connection and,
     /// through [`AndroidEngine::set_stream_cache_budget`], the open one.
     cache_budget: AtomicU64,
@@ -1772,7 +1785,14 @@ impl AndroidEngine {
         let crawl_runtime = crawl_runtime()
             .map(Arc::new)
             .map_err(BridgeError::from_display)?;
-        let thumbnail_store = dirs.thumbnail_store();
+        let catalog = Arc::new(Mutex::new(catalog));
+        let files = pstr_stream::files::Files::new(
+            Arc::clone(&catalog),
+            Arc::new(dirs.thumbnail_store()),
+            THUMBNAIL_CONCURRENCY,
+        );
+        // Until the app has said which connection this is.
+        files.set_reading(pstr_stream::files::Reading::Paused);
         #[cfg(feature = "axion")]
         let axion = axion::Slot::open(&dirs, Arc::clone(&secret_store));
 
@@ -1782,7 +1802,7 @@ impl AndroidEngine {
             dirs,
             store,
             secrets: secret_store,
-            catalog: Mutex::new(catalog),
+            catalog,
             connection: Mutex::new(None),
             connecting: tokio::sync::Mutex::new(()),
             reusable_clients: Mutex::new(None),
@@ -1791,8 +1811,7 @@ impl AndroidEngine {
             crawl_stop: tokio::sync::watch::channel(0).0,
             share_publication: Mutex::new(()),
             share_generation: AtomicU64::new(0),
-            thumbnails: tokio::sync::Semaphore::new(THUMBNAIL_CONCURRENCY),
-            thumbnail_store,
+            files,
             cache_budget: AtomicU64::new(DiskCacheConfig::DEFAULT_BUDGET_BYTES),
             download_permits: Arc::new(tokio::sync::Semaphore::new(OFFLINE_DOWNLOAD_CONCURRENCY)),
             progress: Arc::default(),
@@ -2553,7 +2572,7 @@ impl AndroidEngine {
             || pstr_meta::settings::api_key_in(self.secrets.as_ref(), config.provider).is_some();
         Ok(MetadataSettingsRecord {
             enabled: config.enabled,
-            provider: metadata_provider(config.provider),
+            provider: metadata_provider(config.provider).unwrap_or(MetadataProvider::AniList),
             language: config.language,
             ready,
         })
@@ -2940,15 +2959,13 @@ impl AndroidEngine {
         let files = catalog
             .all_offline_files()
             .map_err(BridgeError::from_display)?;
-        let library = pstr_core::seasons::read(&catalog)
-            .map_err(BridgeError::from_display)?
-            .library;
+        let joined = pstr_core::seasons::read(&catalog).map_err(BridgeError::from_display)?;
         let mut episodes = std::collections::HashMap::new();
-        for title in &library.titles {
+        for title in &joined.library.titles {
             for episode in title.episodes() {
                 episodes.insert(
                     (episode.node.share_id.clone(), episode.node.link_id.clone()),
-                    episode_record(episode, &files, None),
+                    episode_record(episode, &files, None, &joined.known),
                 );
             }
         }
@@ -3061,13 +3078,10 @@ impl AndroidEngine {
             let stream = self
                 .open_stream_inner(&share_id, &volume_id, &link_id)
                 .await?;
-            Ok(Arc::new(AndroidStream {
-                runtime: Arc::clone(&self.runtime),
+            Ok(Arc::new(AndroidStream::new(
+                Arc::clone(&self.runtime),
                 stream,
-                cancel: tokio::sync::Notify::new(),
-                native_id: Mutex::new(None),
-                opens: AtomicUsize::new(0),
-            }))
+            )))
         })
         .await
         .map_err(BridgeError::from_display)?
@@ -3127,14 +3141,8 @@ impl AndroidEngine {
             let files = opened
                 .into_iter()
                 .map(|(sidecar, stream)| {
-                    let handle = Arc::new(AndroidStream {
-                        runtime: Arc::clone(&self.runtime),
-                        stream,
-                        cancel: tokio::sync::Notify::new(),
-                        native_id: Mutex::new(None),
-                        opens: AtomicUsize::new(0),
-                    })
-                    .native_handle();
+                    let handle = Arc::new(AndroidStream::new(Arc::clone(&self.runtime), stream))
+                        .native_handle();
                     SubtitleFileRecord {
                         handle,
                         title: sidecar.title.unwrap_or_else(|| "External".to_owned()),
@@ -3193,14 +3201,7 @@ impl AndroidEngine {
             parts
                 .into_iter()
                 .map(|stream| {
-                    Arc::new(AndroidStream {
-                        runtime: Arc::clone(&self.runtime),
-                        stream,
-                        cancel: tokio::sync::Notify::new(),
-                        native_id: Mutex::new(None),
-                        opens: AtomicUsize::new(0),
-                    })
-                    .native_handle()
+                    Arc::new(AndroidStream::new(Arc::clone(&self.runtime), stream)).native_handle()
                 })
                 .collect()
         })
@@ -3303,28 +3304,6 @@ impl AndroidEngine {
         })
         .await
         .map_err(BridgeError::from_display)
-    }
-
-    /// Proton's own thumbnail for one file, decrypted, as encoded image bytes.
-    ///
-    /// This is the poster of last resort, and with metadata lookups off — the
-    /// privacy default — it is the *only* artwork a freshly crawled library
-    /// has. `None` means the file has no thumbnail at all, which is common
-    /// rather than exceptional: Proton renders them at upload time, so a share
-    /// filled by a client that attaches none has none. The caller has to
-    /// remember that answer, or every recomposition pays a round trip for it.
-    pub async fn thumbnail(
-        self: Arc<Self>,
-        share_id: String,
-        volume_id: String,
-        link_id: String,
-    ) -> Result<Option<Vec<u8>>, BridgeError> {
-        let runtime = Arc::clone(&self.runtime);
-        spawned(&runtime, async move {
-            self.thumbnail_inner(&share_id, &volume_id, &link_id).await
-        })
-        .await
-        .map_err(BridgeError::from_display)?
     }
 
     pub async fn crawl(self: Arc<Self>, share_id: Option<String>) -> Result<(), BridgeError> {
@@ -3518,13 +3497,16 @@ impl AndroidEngine {
             .all_offline_files()
             .map_err(BridgeError::from_display)?;
         let first_seen = catalog.first_seen().map_err(BridgeError::from_display)?;
+        let known = catalog.known_details().map_err(BridgeError::from_display)?;
         drop(catalog);
 
         let pstr_core::seasons::Joined {
             library,
             metadata,
             guides,
-        } = pstr_core::seasons::join(Library::build(files, &watch), metadata, guides);
+            known,
+        } = pstr_core::seasons::join(Library::build(files, &watch), metadata, guides)
+            .described_by(known);
         let listed = list.over(&library);
         let all: Vec<&Title> = library.titles.iter().collect();
         let franchises: HashMap<String, Vec<String>> = pstr_core::franchise::group(&all, &metadata)
@@ -3550,6 +3532,7 @@ impl AndroidEngine {
                     &offline,
                     metadata.get(&title.key),
                     guides.get(&title.key),
+                    &known,
                 );
                 record.display_name =
                     pstr_core::browse::display_name(title, &metadata, names).to_owned();
@@ -3687,55 +3670,6 @@ impl AndroidEngine {
         }
         drop(reusable);
         self.share_generation.fetch_add(1, Ordering::AcqRel);
-    }
-
-    async fn thumbnail_inner(
-        &self,
-        share_id: &str,
-        volume_id: &str,
-        link_id: &str,
-    ) -> Result<Option<Vec<u8>>, BridgeError> {
-        // Keyed by share and link rather than revision; see
-        // `pstr_core::pictures`. The same key and variant as the desktop app.
-        let key = format!("{share_id}-{link_id}");
-        if let Some(bytes) = self.thumbnail_store.get(&key, "card").await
-            && !bytes.is_empty()
-        {
-            return Ok(Some(bytes));
-        }
-
-        // Past the cache, so this one costs the network. Take a permit before
-        // any of the bandwidth playback might want.
-        let _permit = self
-            .thumbnails
-            .acquire()
-            .await
-            .map_err(BridgeError::from_display)?;
-        let connection = self.connection().await?;
-        let Some(client) = connection.library.client(share_id) else {
-            return Ok(None);
-        };
-        let uid = node_uid(volume_id, link_id);
-
-        // Preview first: it is the one sized for a card. Not every file has
-        // one, and the smaller thumbnail still beats a placeholder.
-        let mut found = None;
-        for kind in [ThumbnailType::Preview, ThumbnailType::Thumbnail] {
-            match client.download_thumbnail(&uid, kind).await {
-                Ok(Some(bytes)) => {
-                    found = Some(bytes);
-                    break;
-                }
-                Ok(None) => {}
-                Err(error) => log::debug!("thumbnail {share_id}/{link_id} ({kind:?}): {error}"),
-            }
-        }
-        let Some(bytes) = found else {
-            return Ok(None);
-        };
-
-        self.thumbnail_store.put(&key, "card", &bytes).await;
-        Ok(Some(bytes))
     }
 
     fn partial_paths(
@@ -3955,10 +3889,12 @@ impl AndroidEngine {
         let after = tokio::task::block_in_place(|| {
             let rows = build_rows(&id, &nodes);
             let sidecars = build_sidecars(&id, &nodes);
+            let companions = pstr_core::details::beside::build(&id, &nodes);
             let mut catalog = self.catalog.lock();
             catalog
                 .replace_share(&id, &rows)
-                .and_then(|()| catalog.replace_sidecars(&id, &sidecars))?;
+                .and_then(|()| catalog.replace_sidecars(&id, &sidecars))
+                .and_then(|()| catalog.replace_companions(&id, &companions))?;
             catalog.offline_files_for_share(&id)
         })
         .map_err(BridgeError::from_display)?;
@@ -4779,8 +4715,12 @@ fn title_record(
     offline: &std::collections::HashMap<(String, String), pstr_core::catalog::OfflineFile>,
     record: Option<&MetadataRecord>,
     guide: Option<&EpisodeGuide>,
+    known: &Known,
 ) -> TitleRecord {
     let metadata = record.and_then(|record| record.metadata.as_ref());
+    // What the files say is shown like a match and is none: there is no entry
+    // to open or to change.
+    let matched = metadata.filter(|metadata| metadata.is_match());
     let details = metadata.and_then(|found| found.details.as_ref());
     TitleRecord {
         key: title.key.clone(),
@@ -4795,8 +4735,8 @@ fn title_record(
         canonical_name: metadata.map(|metadata| metadata.name.clone()),
         original_name: metadata.and_then(|metadata| metadata.original_name.clone()),
         overview: metadata.and_then(|metadata| metadata.overview.clone()),
-        metadata_provider: metadata.map(|metadata| metadata_provider(metadata.provider)),
-        metadata_id: metadata.map(|metadata| metadata.remote_id.clone()),
+        metadata_provider: matched.and_then(|found| metadata_provider(found.provider)),
+        metadata_id: matched.map(|found| found.remote_id.clone()),
         metadata_year: metadata.and_then(|metadata| metadata.year),
         metadata_kind: metadata.map(|metadata| title_type(metadata.kind)),
         poster_url: metadata.and_then(|metadata| metadata.poster_url.clone()),
@@ -4847,8 +4787,9 @@ fn title_record(
             .collect(),
         logo_url: metadata.and_then(|found| found.logo_url.clone()),
         runtime: details.and_then(|details| details.runtime),
-        quality: title
-            .quality()
+        languages: known.languages_line(title),
+        quality: known
+            .quality(title)
             .badges()
             .into_iter()
             .map(str::to_owned)
@@ -4868,7 +4809,7 @@ fn title_record(
                     episodes: season
                         .episodes
                         .iter()
-                        .map(|episode| episode_record(episode, offline, guide))
+                        .map(|episode| episode_record(episode, offline, guide, known))
                         .collect(),
                     entry_name: art.and_then(|art| art.name.clone()),
                     poster_url: art.and_then(|art| art.poster_url.clone()),
@@ -4880,11 +4821,13 @@ fn title_record(
     }
 }
 
-fn metadata_provider(provider: ProviderId) -> MetadataProvider {
+/// `None` for what the files say, which no provider did.
+fn metadata_provider(provider: ProviderId) -> Option<MetadataProvider> {
     match provider {
-        ProviderId::AniList => MetadataProvider::AniList,
-        ProviderId::Tmdb => MetadataProvider::Tmdb,
-        ProviderId::TvMaze => MetadataProvider::TvMaze,
+        ProviderId::AniList => Some(MetadataProvider::AniList),
+        ProviderId::Tmdb => Some(MetadataProvider::Tmdb),
+        ProviderId::TvMaze => Some(MetadataProvider::TvMaze),
+        ProviderId::Files => None,
     }
 }
 
@@ -4912,7 +4855,8 @@ fn title_kind(kind: TitleType) -> TitleKind {
 
 fn match_record(metadata: TitleMetadata) -> MatchRecord {
     MatchRecord {
-        provider: metadata_provider(metadata.provider),
+        // Always a provider's: only a search's answers are matches to pick.
+        provider: metadata_provider(metadata.provider).unwrap_or(MetadataProvider::AniList),
         remote_id: metadata.remote_id,
         name: metadata.name,
         original_name: metadata.original_name,
@@ -4960,15 +4904,15 @@ fn episode_record(
     episode: &Episode,
     offline: &std::collections::HashMap<(String, String), pstr_core::catalog::OfflineFile>,
     guide: Option<&EpisodeGuide>,
+    known: &Known,
 ) -> EpisodeRecord {
     let node = &episode.node;
     // Matched on the numbering the *filename* states, which is what
     // `EpisodeGuide::get` is careful about — see its documentation for why the
-    // absolute-numbering fallback stops at season one.
-    let named = node
-        .parsed
-        .episode
-        .and_then(|number| guide?.get(node.parsed.season, number));
+    // absolute-numbering fallback stops at season one. What it leaves blank
+    // comes from the file.
+    let named = known.episode(guide, node);
+    let named = named.as_ref();
     EpisodeRecord {
         share_id: node.share_id.clone(),
         volume_id: node.volume_id.clone(),
@@ -5697,6 +5641,108 @@ mod tests {
         );
 
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// What a file says is shown like a provider's answer and is not one: there
+    /// is no entry to open, and the library held from before it was read is not
+    /// served again.
+    #[test]
+    fn what_a_file_says_is_shown_without_being_a_match() {
+        use pstr_core::catalog::CatalogNode;
+        use pstr_core::details::{Described, FileDetails};
+
+        let root = std::env::temp_dir().join(format!(
+            "pstr-android-files-{}-{}",
+            std::process::id(),
+            super::now()
+        ));
+        let engine = AndroidEngine::new(
+            AndroidPaths {
+                config: root.join("config").to_string_lossy().into_owned(),
+                data: root.join("data").to_string_lossy().into_owned(),
+                cache: root.join("cache").to_string_lossy().into_owned(),
+            },
+            Box::<MemorySecrets>::default(),
+        )
+        .expect("engine");
+        engine
+            .catalog
+            .lock()
+            .replace_share(
+                "s",
+                &[CatalogNode {
+                    share_id: "s".into(),
+                    link_id: "a".into(),
+                    volume_id: "v".into(),
+                    parent_link_id: None,
+                    name: "Harvest.mkv".into(),
+                    is_folder: false,
+                    media_type: None,
+                    size: None,
+                    active_revision_id: Some("r1".into()),
+                    parsed: pstr_core::naming::parse("Harvest.mkv"),
+                }],
+            )
+            .expect("crawl");
+        let before = engine.library(None).expect("library");
+        assert_eq!(before[0].overview, None);
+
+        engine
+            .catalog
+            .lock()
+            .set_file_details(
+                "s",
+                "a",
+                Some("r1"),
+                &FileDetails {
+                    described: Described {
+                        overview: Some("Bringing the hay in.".into()),
+                        ..Described::default()
+                    },
+                    width: Some(1920),
+                    height: Some(1080),
+                    audio: vec!["eng".into()],
+                    ..FileDetails::default()
+                },
+            )
+            .expect("read");
+        let after = engine.library(None).expect("library");
+        assert_eq!(after[0].overview.as_deref(), Some("Bringing the hay in."));
+        assert_eq!(after[0].quality, ["1080p"]);
+        assert!(
+            after[0]
+                .languages
+                .as_deref()
+                .is_some_and(|line| line.contains("English"))
+        );
+        assert!(after[0].metadata_provider.is_none());
+        assert!(after[0].metadata_id.is_none());
+        assert!(!after[0].manual_match);
+
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_plain_frame_is_blank_and_a_picture_is_not() {
+        let plain = vec![7_u8; 64 * 64 * 4];
+        let drawn: Vec<u8> = (0..64 * 64_u32)
+            .flat_map(|pixel| [(pixel % 64 * 4) as u8, (pixel / 64 * 4) as u8, 90, 0])
+            .collect();
+        // SAFETY: both hold the 64 × 64 pixels stated.
+        unsafe {
+            assert_eq!(
+                super::files::pstr_android_frame_is_blank(plain.as_ptr(), 64 * 64),
+                1
+            );
+            assert_eq!(
+                super::files::pstr_android_frame_is_blank(drawn.as_ptr(), 64 * 64),
+                0
+            );
+            assert_eq!(
+                super::files::pstr_android_frame_is_blank(std::ptr::null(), 4),
+                1
+            );
+        }
     }
 
     #[test]

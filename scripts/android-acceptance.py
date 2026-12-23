@@ -601,6 +601,11 @@ for _name, _what, _method in (
         "openingAnEpisodeYieldsASeekableRevision",
     ),
     (
+        "frame",
+        "a video gives a frame of itself to be shown by",
+        "aVideoGivesAFrameOfItself",
+    ),
+    (
         "download-cancel-resume",
         "a cancelled download leaves a resumable .part and resumes from it",
         "aCancelledDownloadLeavesAResumablePartFile",

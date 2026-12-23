@@ -321,6 +321,7 @@ struct RootView: View {
         .task(id: [selected.key, "\(model.revision ?? 0)"]) {
             similar = await model.moreLike(selected.key)
         }
+        .task(id: selected.key) { await model.describe(selected.key) }
     }
 }
 

@@ -133,6 +133,7 @@ internal fun SettingsScreen(
     var watchNext by remember { mutableStateOf(settings.watchNext) }
     var videoDecoder by remember { mutableStateOf(settings.videoDecoder) }
     var cacheBudgetGib by remember { mutableStateOf(settings.cacheBudgetGib) }
+    var readFiles by remember { mutableStateOf(settings.readFiles) }
     // Playback preferences are the shared store's, not this app's: they are the
     // same file the desktop client reads, so a language chosen on one is the
     // language the other starts in.
@@ -379,6 +380,16 @@ internal fun SettingsScreen(
                     enabled = state.metadataSettings.enabled && !state.refreshing,
                     onClick = onMatchAgain,
                 )
+                SettingSwitch(
+                    "Use what the videos contain",
+                    "Pictures and details read from your own files where nothing else describes them. Sends nothing to anyone but Proton, and waits for an unmetered connection",
+                    readFiles,
+                ) {
+                    readFiles = it
+                    settings.readFiles = it
+                    if (it) forgetMissingArtwork()
+                    scope.launch(Dispatchers.IO) { runCatching { NativeRuntime.fileReadingChanged() } }
+                }
             }
             SettingsPage.About -> SettingsSubPage(SettingsPage.About, padding, back) {
                 ListItem(

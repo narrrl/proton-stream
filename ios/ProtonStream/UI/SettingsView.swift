@@ -226,6 +226,9 @@ struct SettingsView: View {
             supporting: "Looks every title up again, hand-picked matches excepted",
             enabled: model.metadataSettings.enabled && !model.refreshing
         ) { model.matchTitles(force: true) }
+        SwitchRow(headline: "Use what the videos contain",
+                  supporting: "Pictures and details read from your own files where nothing else describes them. Sends nothing to anyone but Proton, and waits for an unmetered connection",
+                  isOn: $settings.readFiles)
     }
 
     @ViewBuilder private var about: some View {
@@ -276,6 +279,13 @@ private final class SettingsValues {
         }
     }
     var hardwareDecoding: Bool { didSet { store.hardwareDecoding = hardwareDecoding } }
+    var readFiles: Bool {
+        didSet {
+            store.readFiles = readFiles
+            if readFiles { ArtworkLoader.shared.forgetMissing() }
+            FileReadingPolicy.shared.apply()
+        }
+    }
     var cacheBudgetGib: Int { didSet { store.cacheBudgetGib = cacheBudgetGib } }
 
     init() {
@@ -283,6 +293,7 @@ private final class SettingsValues {
         backgroundAudio = store.backgroundAudio
         newEpisodeNotifications = store.newEpisodeNotifications
         hardwareDecoding = store.hardwareDecoding
+        readFiles = store.readFiles
         cacheBudgetGib = store.cacheBudgetGib
     }
 }

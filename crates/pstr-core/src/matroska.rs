@@ -17,13 +17,13 @@
 /// ordered chapter names in its `ChapterSegmentUID`.
 pub type SegmentUid = [u8; 16];
 
-const EBML: u32 = 0x1A45_DFA3;
-const SEGMENT: u32 = 0x1853_8067;
-const SEEK_HEAD: u32 = 0x114D_9B74;
+pub(crate) const EBML: u32 = 0x1A45_DFA3;
+pub(crate) const SEGMENT: u32 = 0x1853_8067;
+pub(crate) const SEEK_HEAD: u32 = 0x114D_9B74;
 const SEEK: u32 = 0x4DBB;
 const SEEK_ID: u32 = 0x53AB;
 const SEEK_POSITION: u32 = 0x53AC;
-const INFO: u32 = 0x1549_A966;
+pub(crate) const INFO: u32 = 0x1549_A966;
 const SEGMENT_UID: u32 = 0x73A4;
 const CHAPTERS: u32 = 0x1043_A770;
 const EDITION_ENTRY: u32 = 0x45B9;
@@ -31,7 +31,7 @@ const EDITION_FLAG_DEFAULT: u32 = 0x45DB;
 const EDITION_FLAG_ORDERED: u32 = 0x45DD;
 const CHAPTER_ATOM: u32 = 0xB6;
 const CHAPTER_SEGMENT_UID: u32 = 0x6E67;
-const CLUSTER: u32 = 0x1F43_B675;
+pub(crate) const CLUSTER: u32 = 0x1F43_B675;
 
 /// How much of a file [`Head::parse`] wants to see. `SeekHead`, `Info` and
 /// `Chapters` sit well inside it in every muxer's output; what does not —
@@ -199,7 +199,7 @@ fn info_uid(info: &[u8]) -> Option<SegmentUid> {
 }
 
 /// The `(SeekID, SeekPosition)` pairs of a `SeekHead`.
-fn seek_entries(data: &[u8]) -> impl Iterator<Item = (u32, u64)> + '_ {
+pub(crate) fn seek_entries(data: &[u8]) -> impl Iterator<Item = (u32, u64)> + '_ {
     children(data)
         .filter(|(id, _)| *id == SEEK)
         .filter_map(|(_, seek)| {
@@ -216,7 +216,7 @@ fn seek_entries(data: &[u8]) -> impl Iterator<Item = (u32, u64)> + '_ {
         })
 }
 
-fn be_uint(bytes: &[u8]) -> Option<u64> {
+pub(crate) fn be_uint(bytes: &[u8]) -> Option<u64> {
     if bytes.len() > 8 {
         return None;
     }
@@ -229,7 +229,7 @@ fn be_uint(bytes: &[u8]) -> Option<u64> {
 
 /// The whole, sized children of a master element's data, in order. Stops at
 /// the first one that is not.
-fn children(data: &[u8]) -> impl Iterator<Item = (u32, &[u8])> {
+pub(crate) fn children(data: &[u8]) -> impl Iterator<Item = (u32, &[u8])> {
     let mut at = 0usize;
     std::iter::from_fn(move || {
         let (id, header, size) = element(data.get(at..)?)?;
@@ -243,7 +243,7 @@ fn children(data: &[u8]) -> impl Iterator<Item = (u32, &[u8])> {
 
 /// An element header: its id, how many bytes the header takes, and the size of
 /// its data — `None` for the all-ones "unknown" size.
-fn element(bytes: &[u8]) -> Option<(u32, usize, Option<u64>)> {
+pub(crate) fn element(bytes: &[u8]) -> Option<(u32, usize, Option<u64>)> {
     let (id, id_len) = vint(bytes, 4, true)?;
     let (size, size_len) = vint(bytes.get(id_len..)?, 8, false)?;
     let unknown = size == (1u64 << (7 * size_len)) - 1;

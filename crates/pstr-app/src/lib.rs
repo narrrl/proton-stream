@@ -24,6 +24,7 @@ pub mod app;
 pub mod axion;
 pub mod desktop_prefs;
 pub mod engine;
+pub mod files;
 pub mod inhibit;
 pub mod instance;
 pub mod media;

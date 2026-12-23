@@ -36,6 +36,8 @@ the share links people send you, on Linux, Windows, Android, Android TV and iOS.
 - **Posters, synopses and shelves**, from AniList or TMDB, **off by default**: shelves such as
   *Directed by* and *From MADHOUSE*, a franchise folded into one tile, and a hand-picked match
   that is never overwritten.
+- **Pictures and details from your own files** for everything else: a `poster.jpg` or `.nfo` beside
+  the video, the cover and tags inside it, or a frame of it. Nothing is looked up for that.
 - **Filters and sorting:** series, films, watching, not started, downloaded; by name, last watched,
   last added, air date, rating or popularity.
 

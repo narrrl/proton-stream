@@ -743,6 +743,14 @@ private fun About(
                 title.quality.forEach { SpecBadge(it) }
             }
         }
+        title.languages?.let {
+            Text(
+                it,
+                Modifier.padding(top = 8.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         // The picked season, where the provider files it as an entry of its
         // own: its cover and name, and its synopsis in place of season one's.
         season?.takeIf { it.posterUrl != null || it.entryName != null }?.let { art ->
