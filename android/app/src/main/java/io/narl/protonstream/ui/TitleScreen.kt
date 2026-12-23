@@ -10,6 +10,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.ui.draw.clipToBounds
@@ -420,6 +422,13 @@ internal fun TitleScreen(
                     }
                 }
             }
+            // On the page and not only under About: the library folds a film
+            // into its series' tile, and this is the way to it from there.
+            if (franchise.size > 1) {
+                item(key = "parts") {
+                    FranchiseChips(franchise, title.key, onOpenTitle, PaddingValues(horizontal = side + 16.dp))
+                }
+            }
             if (tabbed || showing == TitleTab.Episodes) {
                 item(key = "tabs") { tabsAndSeasons() }
             }
@@ -553,12 +562,13 @@ internal fun TitleScreen(
         val barBottom = with(LocalDensity.current) {
             WindowInsets.statusBars.getTop(this) + TITLE_BAR.roundToPx()
         }
-        val pinned by remember(list) {
+        val tabsIndex = if (franchise.size > 1) TABS_INDEX + 1 else TABS_INDEX
+        val pinned by remember(list, tabsIndex) {
             derivedStateOf {
                 val tabs = list.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "tabs" }
                 when {
                     tabs != null -> tabs.offset < barBottom
-                    else -> list.layoutInfo.visibleItemsInfo.firstOrNull()?.let { it.index > TABS_INDEX } == true
+                    else -> list.layoutInfo.visibleItemsInfo.firstOrNull()?.let { it.index > tabsIndex } == true
                 }
             }
         }
@@ -580,8 +590,50 @@ internal fun TitleScreen(
 /** The two halves of a title page with episodes to pick. */
 internal enum class TitleTab(val label: String) { Episodes("Episodes"), About("About") }
 
-/** Where the tabs sit among the list's items: after the backdrop and the heading. */
+/**
+ * Where the tabs sit among the list's items: after the backdrop and the
+ * heading, and one further down under a franchise's chips.
+ */
 private const val TABS_INDEX = 2
+
+/**
+ * The parts of the franchise as one line of chips, in release order with the
+ * open one picked: from a series to its film and back. The covers are under
+ * About; a row of them here put the episodes below the fold.
+ */
+@Composable
+private fun FranchiseChips(
+    franchise: List<TitleRecord>,
+    openKey: String,
+    onOpen: (TitleRecord) -> Unit,
+    contentPadding: PaddingValues,
+) {
+    val here = franchise.indexOfFirst { it.key == openKey }.coerceAtLeast(0)
+    LazyRow(
+        modifier = Modifier.semantics { contentDescription = "In this franchise" },
+        // A long franchise opens on the part shown, not on its first.
+        state = rememberLazyListState(initialFirstVisibleItemIndex = here),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        contentPadding = contentPadding,
+    ) {
+        items(franchise, key = { it.key }) { part ->
+            FilterChip(
+                selected = part.key == openKey,
+                onClick = { if (part.key != openKey) onOpen(part) },
+                label = {
+                    // Cut in the middle: parts of one story often start with
+                    // the same words and differ in the last ones.
+                    Text(
+                        part.displayName,
+                        maxLines = 1,
+                        overflow = TextOverflow.MiddleEllipsis,
+                        modifier = Modifier.widthIn(max = 240.dp),
+                    )
+                },
+            )
+        }
+    }
+}
 
 @Composable
 private fun TitleTabs(tab: TitleTab, onPick: (TitleTab) -> Unit, modifier: Modifier = Modifier) {

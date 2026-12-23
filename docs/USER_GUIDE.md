@@ -188,7 +188,9 @@ The page opens on the episodes, so the next one is on the first screen.
   left: **Resume S02E04 · 18 min left**.
 - Under it are **My List**, **Download** and **More**. **More** has **Start over**, **Change
   match**, **Trailer** and the provider's page.
-- **Episodes** and **About** sit under the buttons. **About** has the full description, the
+- A title with other parts, such as a series with a film, has a row of them under the buttons.
+  Tap one to open it.
+- **Episodes** and **About** sit under that. **About** has the full description, the
   genres, studio and director, the cast and the rest of the franchise. Before you start a show,
   the first two lines of its description show above the tabs; tap them to open **About**.
 - The tabs and the season picker stay at the top of the screen while you scroll a long season.
