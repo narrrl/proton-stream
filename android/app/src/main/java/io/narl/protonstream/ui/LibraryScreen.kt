@@ -1082,10 +1082,11 @@ private fun FeaturedPage(
             Text(
                 copperStar(
                     listOfNotNull(
-                        title.rating?.let { "★ %.1f".format(it) },
+                        title.rating?.let { "$STAR %.1f".format(it) },
                         title.genres.takeIf { it.isNotEmpty() }?.take(3)?.joinToString(", "),
                     ).joinToString("  ·  ").ifEmpty { title.caption() },
                 ),
+                inlineContent = starIcon(),
                 style = MaterialTheme.typography.bodySmall,
                 color = ink,
                 maxLines = 1,

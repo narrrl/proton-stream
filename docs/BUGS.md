@@ -150,6 +150,77 @@ The first hardware run also found four defects in the harness itself and five in
 the release build; they are [B43](#b43--the-acceptance-harness-could-not-run-against-the-shipping-build)
 and [B44](#b44--r8-broke-the-app-under-instrumentation-in-five-places).
 
+### B86 — the phone remote moved the page behind a pop-up
+
+**Symptom.** With a dialog or a menu open on the TV, such as the phone remote's
+own code, the phone's arrows moved the focus on the page behind it, and Back did
+nothing. In a text field the arrows did nothing either.
+
+**Cause.** Three, all of them about where a key goes.
+
+- Keys were dispatched to the activity. A dialog, a menu and a popup are windows
+  of their own.
+- Since Android 13, with `enableOnBackInvokedCallback`, Back is a callback of
+  the window in front. A dispatched `KEYCODE_BACK` reaches nobody.
+- Compose moves the focus out of a text field only for a key from a physical
+  remote.
+
+The dialog with the code also asked for the focus from outside its own content,
+before its button existed, and stayed open after a phone had connected.
+
+**Fix.** `pressFromPhone` finds the last opened window that takes keys and
+gives it the key; Back goes to its back dispatcher.
+`RemoteTextField` handles the arrows itself. The dialog focuses its button, and
+closes once a phone is connected.
+
+**Verified.** `PhoneKeysTest`, and by hand on an Android TV emulator.
+
+### B87 — the TV's keyboard opened by itself
+
+**Symptom.** Signing in on a TV opened the on-screen keyboard at every field the
+focus passed, over the rest of the form. A search from the phone could leave it
+open over the results.
+
+**Cause.** Compose opens the keyboard when a text field takes the focus.
+`RemoteTextField` prevents that, but the sign-in forms and the search page did
+not use it. Nothing put the keyboard away when a phone took over, and the phone
+cannot move about in it. Closed with Back, the keyboard did not come back on OK:
+the field was still open for typing and took the key for itself.
+
+**Fix.** Every field is a `RemoteTextField` now. A key from the phone puts an
+open keyboard away, a search from the phone goes to its results, and the phone
+types into the focused field itself, so the TV's keyboard is not needed. OK
+brings a closed keyboard back.
+
+**Verified.** `PhoneKeysTest`, and by hand on an Android TV emulator.
+
+### B88 — Down on a title's page skipped its buttons
+
+**Symptom.** On a show with a long "Resume" button, the buttons beside it moved
+onto a second row, and Down from Resume jumped past them to the current episode.
+My List and Mark watched were out of reach without going right along the row.
+
+**Cause.** Down on Play always went to the episode, whatever was under it.
+
+**Fix.** Down goes to the next row of the page: buttons, then season chips. The
+jump to the current episode now starts from the last of them.
+
+**Verified.** `TvTest`, with the buttons on one row and on two, and by hand on an
+Android TV emulator with a larger font.
+
+### B89 — symbols showed as emoji
+
+**Symptom.** On some phones and TVs the phone remote's buttons, the star before
+a rating and the check mark in the player's lists were coloured emoji.
+
+**Cause.** They were characters, and the device's font decides how those look.
+
+**Fix.** They are drawn as icons. A test keeps such characters out of the
+remote's page.
+
+**Verified.** `the_page_has_no_character_a_phone_could_draw_as_an_emoji`, and
+the screenshots of both.
+
 ### B85 — styled subtitles on a TV had the wrong font and flickered
 
 **Symptom.** On an Android TV that plays through direct output, styled (ASS)

@@ -21,7 +21,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -43,6 +42,7 @@ import io.narl.protonstream.ui.AccountActions
 import io.narl.protonstream.ui.AppViewModel
 import io.narl.protonstream.ui.DriveBrowserDialog
 import io.narl.protonstream.ui.PasswordField
+import io.narl.protonstream.ui.RemoteTextField
 import io.narl.protonstream.ui.SECURITY_KEY_NOTE
 import io.narl.protonstream.ui.theme.AccentButton
 import io.narl.protonstream.ui.theme.TonalButton
@@ -228,10 +228,10 @@ private fun AxionSignInDialog(onDone: () -> Unit, onDismiss: () -> Unit) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 when (step) {
                     Step.SECOND_FACTOR -> {
-                        OutlinedTextField(
+                        RemoteTextField(
                             code,
                             { code = it },
-                            label = { Text("Code from your authenticator app") },
+                            label = "Code from your authenticator app",
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                         )
@@ -245,14 +245,14 @@ private fun AxionSignInDialog(onDone: () -> Unit, onDismiss: () -> Unit) {
                         PasswordField(mailbox, { mailbox = it }, "Mailbox password")
                     }
                     Step.ADDRESS -> {
-                        OutlinedTextField(
+                        RemoteTextField(
                             address,
                             {
                                 address = it
                                 server = null
                             },
-                            label = { Text("Server address") },
-                            placeholder = { Text("https://drive.example.org") },
+                            label = "Server address",
+                            placeholder = "https://drive.example.org",
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                         )
@@ -267,10 +267,10 @@ private fun AxionSignInDialog(onDone: () -> Unit, onDismiss: () -> Unit) {
                                     color = MaterialTheme.colorScheme.error,
                                 )
                             }
-                            OutlinedTextField(
+                            RemoteTextField(
                                 username,
                                 { username = it },
-                                label = { Text("Email or username") },
+                                label = "Email or username",
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                             )

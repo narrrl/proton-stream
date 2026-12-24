@@ -234,7 +234,7 @@ internal fun SharesScreen(
         AlertDialog(
             onDismissRequest = { renaming = null },
             title = { Text("Rename ${share.name}") },
-            text = { RemoteTextField(name, { name = it }, label = { Text("Name") }, singleLine = true) },
+            text = { RemoteTextField(name, { name = it }, label = "Name", singleLine = true) },
             confirmButton = {
                 AccentButton(enabled = name.isNotBlank(), onClick = {
                     renaming = null
@@ -408,7 +408,7 @@ private fun RepairShareDialog(
                 RemoteTextField(
                     url,
                     { url = it },
-                    label = { Text("Public share URL") },
+                    label = "Public share URL",
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
@@ -416,7 +416,7 @@ private fun RepairShareDialog(
                 RemoteTextField(
                     password,
                     { password = it },
-                    label = { Text("Custom password (optional)") },
+                    label = "Custom password (optional)",
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
@@ -460,7 +460,7 @@ private fun AddShareDialog(
                 RemoteTextField(
                     url,
                     { url = it },
-                    label = { Text("Share link") },
+                    label = "Share link",
                     singleLine = true,
                     // The URL fragment is a secret. Password input disables
                     // IME learning/suggestions while normal long-press paste
@@ -479,14 +479,14 @@ private fun AddShareDialog(
                 RemoteTextField(
                     name,
                     { name = it },
-                    label = { Text("Name (optional)") },
+                    label = "Name (optional)",
                     supportingText = { Text("Defaults to the shared folder's name") },
                     singleLine = true,
                 )
                 RemoteTextField(
                     password,
                     { password = it },
-                    label = { Text("Custom password (optional)") },
+                    label = "Custom password (optional)",
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),

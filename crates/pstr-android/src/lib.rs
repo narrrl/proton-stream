@@ -1647,6 +1647,14 @@ pub enum RemoteKey {
     Menu,
 }
 
+/// A volume button on the phone remote.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum RemoteVolume {
+    Up,
+    Down,
+    Mute,
+}
+
 /// What a phone asked for. See `pstr_core::remote::Command`.
 #[derive(Debug, Clone, PartialEq, uniffi::Enum)]
 pub enum RemoteCommand {
@@ -1655,9 +1663,15 @@ pub enum RemoteCommand {
     SeekBy { seconds: f64 },
     SeekTo { seconds: f64 },
     NextEpisode,
+    PreviousEpisode,
+    Skip,
+    Volume { change: RemoteVolume },
     Audio { id: i64 },
     Subtitle { id: i64 },
     Search { text: String },
+    Type { field: String, text: String },
+    Play { title: String, episode: String },
+    Open { title: String },
 }
 
 /// One track as the phone lists it.
@@ -1666,6 +1680,30 @@ pub struct RemoteTrackRecord {
     pub id: i64,
     pub label: String,
     pub selected: bool,
+}
+
+/// A title the phone can start or open. See `pstr_core::remote::Card`.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct RemoteCardRecord {
+    pub title: String,
+    pub episode: Option<String>,
+    pub name: String,
+    pub line: String,
+    pub progress: Option<f64>,
+}
+
+/// The text field with the focus. See `pstr_core::remote::Field`.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct RemoteFieldRecord {
+    pub label: String,
+    pub secret: bool,
+}
+
+/// What a search found. See `pstr_core::remote::Found`.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct RemoteFoundRecord {
+    pub query: String,
+    pub cards: Vec<RemoteCardRecord>,
 }
 
 /// What is playing, for the phone. See `pstr_core::remote::State`.
@@ -1679,6 +1717,12 @@ pub struct RemoteStateRecord {
     pub audio: Vec<RemoteTrackRecord>,
     pub subtitles: Vec<RemoteTrackRecord>,
     pub has_next: bool,
+    pub has_previous: bool,
+    pub skip: Option<String>,
+    pub volume: bool,
+    pub field: Option<RemoteFieldRecord>,
+    pub shelf: Vec<RemoteCardRecord>,
+    pub found: Option<RemoteFoundRecord>,
 }
 
 #[uniffi::export]
@@ -1703,6 +1747,18 @@ impl PhoneRemote {
             label: track.label,
             selected: track.selected,
         };
+        let cards = |cards: Vec<RemoteCardRecord>| {
+            cards
+                .into_iter()
+                .map(|card| pstr_core::remote::Card {
+                    title: card.title,
+                    episode: card.episode,
+                    name: card.name,
+                    line: card.line,
+                    progress: card.progress,
+                })
+                .collect()
+        };
         self.remote.set_state(pstr_core::remote::State {
             title: state.title,
             subtitle: state.subtitle,
@@ -1712,12 +1768,29 @@ impl PhoneRemote {
             audio: state.audio.into_iter().map(track).collect(),
             subtitles: state.subtitles.into_iter().map(track).collect(),
             has_next: state.has_next,
+            has_previous: state.has_previous,
+            skip: state.skip,
+            volume: state.volume,
+            field: state.field.map(|field| pstr_core::remote::Field {
+                label: field.label,
+                secret: field.secret,
+            }),
+            shelf: cards(state.shelf),
+            found: state.found.map(|found| pstr_core::remote::Found {
+                query: found.query,
+                cards: cards(found.cards),
+            }),
         });
+    }
+
+    /// Whether a phone has the page open now.
+    pub fn connected(&self) -> bool {
+        self.remote.connected()
     }
 
     /// The next thing a phone asks for, or `None` once stopped.
     pub async fn next_command(self: Arc<Self>) -> Option<RemoteCommand> {
-        use pstr_core::remote::{Command, Key};
+        use pstr_core::remote::{Command, Key, Volume};
         let remote = Arc::clone(&self.remote);
         let command = spawned(&self.runtime, async move { remote.next().await })
             .await
@@ -1740,9 +1813,21 @@ impl PhoneRemote {
             Command::SeekBy { seconds } => RemoteCommand::SeekBy { seconds },
             Command::SeekTo { seconds } => RemoteCommand::SeekTo { seconds },
             Command::NextEpisode => RemoteCommand::NextEpisode,
+            Command::PreviousEpisode => RemoteCommand::PreviousEpisode,
+            Command::Skip => RemoteCommand::Skip,
+            Command::Volume { change } => RemoteCommand::Volume {
+                change: match change {
+                    Volume::Up => RemoteVolume::Up,
+                    Volume::Down => RemoteVolume::Down,
+                    Volume::Mute => RemoteVolume::Mute,
+                },
+            },
             Command::Audio { id } => RemoteCommand::Audio { id },
             Command::Subtitle { id } => RemoteCommand::Subtitle { id },
             Command::Search { text } => RemoteCommand::Search { text },
+            Command::Type { field, text } => RemoteCommand::Type { field, text },
+            Command::Play { title, episode } => RemoteCommand::Play { title, episode },
+            Command::Open { title } => RemoteCommand::Open { title },
         })
     }
 

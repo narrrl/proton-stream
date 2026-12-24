@@ -35,17 +35,20 @@ account and player under a UI built on `androidx.tv:tv-material`.
   of the way in and leaves the row above cut in half.
 - `TvTitle`: Play focused when the page opens, Start over, My List, Mark
   watched, season chips, episodes with their stills and synopses, the
-  franchise, and More like this. Down from Play scrolls the list to the
-  episode Play would play and focuses its row, past the chips and every
-  episode before it; the row is composed only once the list reaches it, so
-  the focus waits for it in the page's layout.
+  franchise, and More like this. Down goes through the buttons, which wrap
+  onto a second row (`ButtonRows`), and the season chips. From the last of
+  those it scrolls the list to the episode Play would play and focuses its
+  row, past every episode before it; the row is composed only once the list
+  reaches it, so the focus waits for it in the page's layout.
 - `TvSearch` and `TvBrowse`: the field takes the focus and opens the TV's
   keyboard on OK; results are people, genres, episodes and titles. The mic
   beside it, and the remote's Search key from any page, start the system's
   speech input (`RecognizerIntent`, declared in `<queries>`; no mic where
   none is installed). A search that arrives from outside the field moves the
-  focus to its results, and the field never opens the keyboard for a focus
-  the page hands it, or it would stay up over them.
+  focus to its results.
+- Every text field is a `RemoteTextField`: it takes the focus read-only and
+  opens the TV's keyboard only for OK, so moving over it does not. A plain
+  `OutlinedTextField` opens the keyboard as soon as it has the focus.
 - History, Downloads, Shares and Settings are the phone's pages inside the
   overscan margins (48dp × 27dp). They work with a D-pad and are visited
   rarely enough not to need their own yet. Every target on History and
@@ -72,6 +75,25 @@ opened from, and the shared player handles a remote's keys (key presses keep
 the controls up, Skip intro, Up next, the end card and the error panel take
 the focus, Back puts the controls away first, and fast-forward, rewind, next,
 previous and stop work, through the media session too).
+
+The phone remote (`remote/`, served by `pstr-core::remote`): a page in the
+phone's browser, behind a random path on the TV's private address, which polls
+the state once a second and posts commands.
+
+- `pressFromPhone` sends a key to the app's window in front, through that
+  window's input queue. A dialog, a menu and a popup are windows of their own,
+  so keys sent to the activity would move the page behind them. Back calls the
+  window's back dispatcher: since Android 13 the app hears no `KEYCODE_BACK`.
+  The on-screen keyboard belongs to another app and cannot be driven, so it is
+  put away first.
+- The focused `RemoteTextField` registers itself in `PhoneRemoteTarget`, and
+  the phone types into it. A field for a password is reported as secret and
+  never typed from the phone, because the page is plain HTTP.
+- `remoteOffers` is what the phone can start: Continue watching, and the titles
+  a search found.
+- The page draws its icons as SVG. Characters such as the play triangle or the
+  star are emoji in some fonts, which is also why the app draws its rating star
+  (`copperStar`, `starIcon`) and its check marks (`ChoiceText`).
 
 From outside the app (`TvRequest`, read by `MainActivity` and acted on by
 `TvApp` once the library has loaded):

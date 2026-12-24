@@ -39,8 +39,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.runtime.DisposableEffect
 import uniffi.pstr_android.PhoneRemote
+import uniffi.pstr_android.RemoteCardRecord
+import uniffi.pstr_android.RemoteFoundRecord
 import io.narl.protonstream.remote.PhoneRemoteHost
 import io.narl.protonstream.remote.PhoneRemoteDialog
+import io.narl.protonstream.remote.RemoteOffers
+import io.narl.protonstream.remote.RemotePages
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
@@ -69,7 +73,11 @@ import io.narl.protonstream.playback.mediaKeyAt
 import io.narl.protonstream.playback.rememberPlaying
 import io.narl.protonstream.ui.AccountActions
 import io.narl.protonstream.ui.ActivityBanner
+import io.narl.protonstream.ui.AppUiState
 import io.narl.protonstream.ui.AppViewModel
+import io.narl.protonstream.ui.caption
+import io.narl.protonstream.ui.continueWatching
+import io.narl.protonstream.ui.timeLeft
 import io.narl.protonstream.ui.DownloadsScreen
 import io.narl.protonstream.ui.FocusReturn
 import io.narl.protonstream.ui.HistoryScreen
@@ -289,19 +297,48 @@ fun TvApp(
 
     TvTheme {
         phoneRemote?.let { remote ->
+            val offers = remember(state.titles, state.arrangement, state.query, place) {
+                remoteOffers(state, searching = place == Place.Search)
+            }
             PhoneRemoteHost(
                 remote,
-                onSearch = { text ->
-                    selectedTitleKey = null
-                    browseKind = null
-                    place = Place.Search
-                    model.search(text)
-                },
-                onHome = {
-                    selectedTitleKey = null
-                    browseKind = null
-                    place = Place.Home
-                },
+                offers,
+                RemotePages(
+                    // What it finds is listed on the phone as well, so a video
+                    // plays on until one of them is picked.
+                    onSearch = { text ->
+                        showingPhoneRemote = false
+                        selectedTitleKey = null
+                        browseKind = null
+                        place = Place.Search
+                        model.search(text)
+                        revealing = playingTitleKey == null
+                    },
+                    onHome = {
+                        if (playingTitleKey != null) close()
+                        showingPhoneRemote = false
+                        selectedTitleKey = null
+                        browseKind = null
+                        place = Place.Home
+                    },
+                    onPlay = { key, episode ->
+                        val title = state.byKey[key]
+                        val index = title?.seasons?.flatMap(SeasonRecord::episodes)
+                            ?.indexOfFirst { it.linkId == episode } ?: -1
+                        if (title != null && index >= 0) {
+                            showingPhoneRemote = false
+                            play(title, index)
+                        }
+                    },
+                    onOpen = { key ->
+                        if (key in state.byKey) {
+                            if (playingTitleKey != null) close()
+                            showingPhoneRemote = false
+                            browseKind = null
+                            selectedTitleKey = key
+                        }
+                    },
+                ),
             )
         }
         if (showingPhoneRemote) {
@@ -603,6 +640,35 @@ private fun Page(
         }
     }
 }
+
+/** The Continue watching shelf and, while [searching], what the search found, for the phone. */
+internal fun remoteOffers(state: AppUiState, searching: Boolean): RemoteOffers {
+    val query = state.query.trim()
+    val arrangement = state.arrangement?.takeIf { searching && query.isNotEmpty() && it.query == state.query }
+    return RemoteOffers(
+        shelf = continueWatching(state.titles).take(REMOTE_SHELF_MAX).map { (title, episode) ->
+            RemoteCardRecord(
+                title = title.key,
+                episode = episode.linkId,
+                name = title.displayName,
+                line = listOfNotNull(episode.label, episode.timeLeft()).joinToString(" · "),
+                progress = episode.progress,
+            )
+        },
+        found = arrangement?.let {
+            RemoteFoundRecord(
+                query,
+                it.tiles.mapNotNull { tile -> state.byKey[tile.key] }.take(REMOTE_FOUND_MAX).map { title ->
+                    RemoteCardRecord(title.key, null, title.displayName, title.caption(), null)
+                },
+            )
+        },
+    )
+}
+
+/** As many as a phone shows without the list turning into the library. */
+private const val REMOTE_SHELF_MAX = 6
+private const val REMOTE_FOUND_MAX = 20
 
 /** Long enough for a page's own focus (a title's Play, a card coming back) to land first. */
 private const val FOCUS_SETTLE_MS = 150L

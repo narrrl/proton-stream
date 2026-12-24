@@ -155,7 +155,7 @@ private fun LanguageDialog(headline: String, value: String?, onDismiss: () -> Un
                 RemoteTextField(
                     value = typed,
                     onValueChange = { typed = it },
-                    label = { Text("Another tag") },
+                    label = "Another tag",
                     supportingText = { Text("As it appears in the file, such as \"tgl\"") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),

@@ -101,10 +101,15 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
-    <release version="2.13.1" date="2026-12-24">
+    <release version="2.14.0" date="2026-12-24">
       <description>
-        <p>Styled subtitles on a TV, and a sign-in that lasts.</p>
+        <p>A better phone remote, a TV app that stays out of your way, and a sign-in that lasts.</p>
         <ul>
+          <li>Phone remote: search and pick a result on the phone, continue what you were watching, type into the TV's text boxes, and use previous, next, skip, volume and menu buttons. Hold an arrow to keep moving.</li>
+          <li>Phone remote: keys now reach the pop-up that is open on the TV, not the page behind it, and Back closes it. The pairing pop-up closes by itself once a phone is connected.</li>
+          <li>Android TV: the on-screen keyboard opens only when you press OK on a text box, and closes when you are done.</li>
+          <li>Android TV: on a show, Down goes to the next row of buttons, then to the season, then to the episodes. Before, it could jump past a button in the second row.</li>
+          <li>Icons are drawn by the app, so no device shows them as emoji.</li>
           <li>Android TV: styled subtitles use the fonts inside the video, animated signs no longer flicker, and a line stays where it is when the one below it ends.</li>
           <li>You stay signed in when the system's key store refuses to save a renewed session for a moment. The app saves it again until it succeeds. Before, the next start asked for a new sign-in.</li>
           <li>The OpenPGP library is updated and wipes secrets from memory in more places.</li>

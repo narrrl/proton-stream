@@ -3,13 +3,15 @@
 //! The TV listens on its local network address at a secret path and shows
 //! that address as a QR code. The phone's camera opens it, and the page it
 //! gets is a remote: a D-pad, play and pause, a seek bar, the audio and
-//! subtitle tracks, and a text box that types into the TV's search, which is
-//! the one thing a TV remote is worst at. Nothing is installed on the phone,
-//! so an iPhone is as good a remote as an Android phone.
+//! subtitle tracks, the volume, and what a TV remote is worst at, typing. The
+//! text box searches the library and lists what was found, and while a text
+//! field on the TV has the focus it types into that. What there is to go on
+//! watching starts from the phone too. Nothing is installed on the phone, so an
+//! iPhone is as good a remote as an Android phone.
 //!
-//! The front end tells the server what is playing ([`Remote::set_state`]),
-//! which the page polls, and takes what the phone asks for from
-//! [`Remote::next`].
+//! The front end tells the server what is playing and on offer
+//! ([`Remote::set_state`]), which the page polls, and takes what the phone asks
+//! for from [`Remote::next`].
 //!
 //! ## What protects it
 //!
@@ -32,14 +34,23 @@ use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 use tokio::io::AsyncWriteExt;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{Mutex, mpsc, watch};
 use tokio::task::JoinHandle;
 use tokio::time::timeout;
 
-/// The longest text the phone may type in one go: a search, not a document.
+/// The longest search the phone may send: a search, not a document.
 const TEXT_LIMIT: usize = 200;
+
+/// The longest text the phone may type into a field: a share link with its
+/// password fits many times over.
+const FIELD_LIMIT: usize = 2_000;
+
+/// How long after its last poll a phone still counts as connected. The page
+/// polls every second, and a phone in a pocket stops.
+const CONNECTED_FOR: Duration = Duration::from_secs(5);
 
 /// A key on the remote, as a TV remote has them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -53,6 +64,15 @@ pub enum Key {
     Back,
     Home,
     Menu,
+}
+
+/// What a volume button does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Volume {
+    Up,
+    Down,
+    Mute,
 }
 
 /// What the phone asked for.
@@ -73,6 +93,12 @@ pub enum Command {
         seconds: f64,
     },
     NextEpisode,
+    PreviousEpisode,
+    /// Take the offer in [`State::skip`].
+    Skip,
+    Volume {
+        change: Volume,
+    },
     /// A track id from [`State::audio`]; the front end's own numbering.
     Audio {
         id: i64,
@@ -84,6 +110,22 @@ pub enum Command {
     /// Search for this, as if typed into the TV's search.
     Search {
         text: String,
+    },
+    /// Put this into the text field of [`State::field`], in place of what it
+    /// holds. `field` is the label it was typed for: the focus can have moved
+    /// on before it arrives.
+    Type {
+        field: String,
+        text: String,
+    },
+    /// Play an episode of a [`Card`].
+    Play {
+        title: String,
+        episode: String,
+    },
+    /// Show the page of a [`Card`]'s title on the TV.
+    Open {
+        title: String,
     },
 }
 
@@ -99,16 +141,24 @@ impl Command {
                 Some(Self::SeekTo { seconds })
             }
             Self::SeekBy { .. } | Self::SeekTo { .. } => None,
-            Self::Search { text } => {
-                let text: String = text.chars().filter(|c| !c.is_control()).collect();
-                let text: String = text.trim().chars().take(TEXT_LIMIT).collect();
-                Some(Self::Search {
-                    text: text.trim_end().to_owned(),
-                })
-            }
+            Self::Search { text } => Some(Self::Search {
+                text: one_line(&text, TEXT_LIMIT),
+            }),
+            Self::Type { field, text } => Some(Self::Type {
+                field,
+                text: one_line(&text, FIELD_LIMIT),
+            }),
             other => Some(other),
         }
     }
+}
+
+/// `text` without control characters or space around it, `limit` characters
+/// at most.
+fn one_line(text: &str, limit: usize) -> String {
+    let text: String = text.chars().filter(|c| !c.is_control()).collect();
+    let text: String = text.trim().chars().take(limit).collect();
+    text.trim_end().to_owned()
 }
 
 /// One audio or subtitle track, as the page lists it.
@@ -117,6 +167,36 @@ pub struct Track {
     pub id: i64,
     pub label: String,
     pub selected: bool,
+}
+
+/// A title the phone can start or open.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Card {
+    /// The title's key, for [`Command::Open`] and [`Command::Play`].
+    pub title: String,
+    /// The episode to go on with, where there is one.
+    pub episode: Option<String>,
+    pub name: String,
+    /// What tells it from another of its name: an episode, a year.
+    pub line: String,
+    /// How far through the episode is, from 0 to 1.
+    pub progress: Option<f64>,
+}
+
+/// The text field on the TV that has the focus.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Field {
+    pub label: String,
+    /// A password: the page does not offer to type it, because what it sends
+    /// is not encrypted.
+    pub secret: bool,
+}
+
+/// What a search found.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Found {
+    pub query: String,
+    pub cards: Vec<Card>,
 }
 
 /// What the TV is showing, as the page draws it.
@@ -133,6 +213,16 @@ pub struct State {
     pub audio: Vec<Track>,
     pub subtitles: Vec<Track>,
     pub has_next: bool,
+    pub has_previous: bool,
+    /// What can be skipped now, as its button on the TV says: "Skip opening".
+    pub skip: Option<String>,
+    /// Whether the TV lets an app change its volume.
+    pub volume: bool,
+    pub field: Option<Field>,
+    /// Continue watching, the most recent first.
+    pub shelf: Vec<Card>,
+    /// `None` while nothing is searched for.
+    pub found: Option<Found>,
 }
 
 /// A running remote. Dropping it stops the listener.
@@ -140,6 +230,7 @@ pub struct Remote {
     url: String,
     commands: Mutex<mpsc::Receiver<Command>>,
     state: Arc<watch::Sender<State>>,
+    seen: Arc<parking_lot::Mutex<Option<Instant>>>,
     closed: watch::Sender<bool>,
     accept: JoinHandle<()>,
 }
@@ -148,6 +239,8 @@ struct Shared {
     token: String,
     commands: mpsc::Sender<Command>,
     state: Arc<watch::Sender<State>>,
+    /// When a phone last asked for the state.
+    seen: Arc<parking_lot::Mutex<Option<Instant>>>,
 }
 
 impl Remote {
@@ -165,10 +258,12 @@ impl Remote {
         // rather than queueing a minute of them.
         let (commands, receiver) = mpsc::channel(16);
         let state = Arc::new(watch::Sender::new(State::default()));
+        let seen = Arc::new(parking_lot::Mutex::new(None));
         let shared = Arc::new(Shared {
             token,
             commands,
             state: Arc::clone(&state),
+            seen: Arc::clone(&seen),
         });
         let accept = tokio::spawn(async move {
             while let Ok((stream, _)) = listener.accept().await {
@@ -179,6 +274,7 @@ impl Remote {
             url,
             commands: Mutex::new(receiver),
             state,
+            seen,
             closed: watch::Sender::new(false),
             accept,
         })
@@ -197,6 +293,13 @@ impl Remote {
     /// What is playing now, for the page's next poll.
     pub fn set_state(&self, state: State) {
         self.state.send_replace(state);
+    }
+
+    /// Whether a phone has the page open now.
+    pub fn connected(&self) -> bool {
+        self.seen
+            .lock()
+            .is_some_and(|seen| seen.elapsed() < CONNECTED_FOR)
     }
 
     /// The next thing a phone asks for, or `None` once the remote is closed.
@@ -271,6 +374,7 @@ async fn respond(shared: &Shared, request: Request) -> Vec<u8> {
             SCRIPT.as_bytes(),
         ),
         ("GET", "state") => {
+            *shared.seen.lock() = Some(Instant::now());
             let state = shared.state.borrow().clone();
             let body = serde_json::to_vec(&state).unwrap_or_default();
             reply("200 OK", "application/json", &body)
@@ -416,6 +520,59 @@ mod tests {
         assert!(response.starts_with("HTTP/1.1 400"), "{response}");
         let response = send(remote.url(), "POST", "/command", "rm -rf").await;
         assert!(response.starts_with("HTTP/1.1 400"), "{response}");
+    }
+
+    #[tokio::test]
+    async fn a_phone_counts_as_connected_once_its_page_asks_for_the_state() {
+        let remote = Remote::start(IpAddr::V4(Ipv4Addr::LOCALHOST)).unwrap();
+        send(remote.url(), "GET", "/", "").await;
+        assert!(!remote.connected());
+        send(remote.url(), "GET", "/state", "").await;
+        assert!(remote.connected());
+    }
+
+    #[tokio::test]
+    async fn an_episode_can_be_started_and_a_field_filled_from_the_phone() {
+        let remote = Remote::start(IpAddr::V4(Ipv4Addr::LOCALHOST)).unwrap();
+        for (body, wanted) in [
+            (
+                r#"{"do":"play","title":"t","episode":"e"}"#,
+                Command::Play {
+                    title: "t".into(),
+                    episode: "e".into(),
+                },
+            ),
+            (
+                r#"{"do":"type","field":"Address","text":" https://example.org/x \n"}"#,
+                Command::Type {
+                    field: "Address".into(),
+                    text: "https://example.org/x".into(),
+                },
+            ),
+            (
+                r#"{"do":"volume","change":"mute"}"#,
+                Command::Volume {
+                    change: Volume::Mute,
+                },
+            ),
+            (r#"{"do":"skip"}"#, Command::Skip),
+        ] {
+            let response = send(remote.url(), "POST", "/command", body).await;
+            assert!(response.starts_with("HTTP/1.1 204"), "{body}: {response}");
+            assert_eq!(remote.next().await, Some(wanted));
+        }
+    }
+
+    /// Some phones draw characters such as the play triangle as emoji, so the
+    /// page draws its own icons.
+    #[test]
+    fn the_page_has_no_character_a_phone_could_draw_as_an_emoji() {
+        for c in PAGE.chars().chain(SCRIPT.chars()) {
+            assert!(
+                !matches!(c, '\u{2190}'..='\u{21ff}' | '\u{2300}'..='\u{2bff}' | '\u{fe0f}' | '\u{1f000}'..),
+                "{c:?}"
+            );
+        }
     }
 
     #[test]

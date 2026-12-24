@@ -2,6 +2,12 @@ package io.narl.protonstream.ui
 
 import android.content.res.Configuration
 import androidx.compose.ui.unit.height
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.isSelected
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import io.narl.protonstream.ui.tv.PosterCard
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.onNodeWithTag
@@ -22,10 +28,10 @@ import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
-import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onFirst
@@ -138,7 +144,7 @@ class TvTest {
                 }
             }
         }
-        val field = compose.onNode(hasSetTextAction())
+        val field = compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.EditableText))
         field.requestFocus()
         field.assertIsFocused()
         field.performKeyInput { pressKey(Key.DirectionDown) }
@@ -147,7 +153,7 @@ class TvTest {
 
     @OptIn(ExperimentalComposeUiApi::class)
     @Test
-    fun `down from play on a title's page goes to the episode play would play`() {
+    fun `down from play goes to the season shown and then to the episode play would play`() {
         // Forty episodes, thirty of them seen, the thirty-first half way: the
         // row it lands on is far below the first one in the season.
         val long = ScreenshotTest.title(
@@ -178,10 +184,79 @@ class TvTest {
         play.assertIsFocused()
         play.performKeyInput { pressKey(Key.DirectionDown) }
         compose.waitForIdle()
+        // The season it is in, not whichever chip sits under the button.
+        val season = compose.onNode(hasText("Season 2") and isSelected())
+        season.assertIsFocused()
+        season.performKeyInput { pressKey(Key.DirectionDown) }
+        compose.waitForIdle()
         compose.onNode(hasText("S02E31", substring = true) and SemanticsMatcher.expectValue(
-            androidx.compose.ui.semantics.SemanticsProperties.Focused,
+            SemanticsProperties.Focused,
             true,
         )).assertExists()
+    }
+
+    /** One season, so nothing between the buttons and the episodes. */
+    private fun oneSeason() = ScreenshotTest.title(
+        "one",
+        "One",
+        listOf(
+            SeasonRecord(
+                1u,
+                "Season 1",
+                (1u..40u).map {
+                    ScreenshotTest.episode(1u, it, watched = it < 31u, progress = if (it == 31u) 0.5 else null)
+                },
+            ),
+        ),
+    )
+
+    private fun showTitle(title: uniffi.pstr_android.TitleRecord, width: Dp) = compose.setContent {
+        val modes = LocalInputModeManager.current
+        LaunchedEffect(Unit) { modes.requestInputMode(InputMode.Keyboard) }
+        ProtonStreamTheme {
+            CompositionLocalProvider(LocalArtworkLoading provides false) {
+                Box(Modifier.width(width)) {
+                    TvTheme { TvTitle(title, true, TitleActions({}, { _, _ -> }, { _, _ -> }, { _, _, _ -> }, {})) }
+                }
+            }
+        }
+    }
+
+    private fun isFocusedWith(text: String) = hasText(text, substring = true) and
+        SemanticsMatcher.expectValue(SemanticsProperties.Focused, true)
+
+    @OptIn(ExperimentalComposeUiApi::class)
+    @Test
+    fun `down from play reaches a second row of buttons before the episodes`() {
+        showTitle(oneSeason(), width = 320.dp)
+        val play = compose.onNode(hasText("Resume S01E31", substring = true))
+        val watched = compose.onNode(hasText("Mark watched"))
+        // The buttons wrapped, or this tests nothing.
+        assertTrue(
+            "${play.getBoundsInRoot()} ${watched.getBoundsInRoot()}",
+            watched.getBoundsInRoot().top > play.getBoundsInRoot().bottom,
+        )
+        play.requestFocus()
+        play.performKeyInput { pressKey(Key.DirectionDown) }
+        compose.waitForIdle()
+        compose.onNode(isFocusedWith("S01E31") and hasText("Resume", substring = true).not()).assertDoesNotExist()
+        val lower = compose.onNode(
+            (hasText("My List") or hasText("Mark watched") or hasText("Start over")) and isFocused(),
+        )
+        lower.performKeyInput { pressKey(Key.DirectionDown) }
+        compose.waitForIdle()
+        compose.onNode(isFocusedWith("S01E31")).assertExists()
+    }
+
+    @OptIn(ExperimentalComposeUiApi::class)
+    @Test
+    fun `down from a single row of buttons goes to the episode play would play`() {
+        showTitle(oneSeason(), width = 1_800.dp)
+        val play = compose.onNode(hasText("Resume S01E31", substring = true))
+        play.requestFocus()
+        play.performKeyInput { pressKey(Key.DirectionDown) }
+        compose.waitForIdle()
+        compose.onNode(isFocusedWith("S01E31") and hasText("Resume", substring = true).not()).assertExists()
     }
 
     @Test
@@ -242,7 +317,7 @@ class TvTest {
                 }
             }
         }
-        val field = compose.onNode(hasSetTextAction())
+        val field = compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.EditableText))
         field.requestFocus()
         compose.mainClock.advanceTimeBy(1_000)
         compose.waitForIdle()

@@ -1,1 +1,0 @@
-On a TV, styled subtitles use the fonts inside the video, animated signs no longer flicker, and lines stay in place. You also stay signed in when the system's key store refuses to save a renewed session for a moment: the app saves it again until it succeeds.

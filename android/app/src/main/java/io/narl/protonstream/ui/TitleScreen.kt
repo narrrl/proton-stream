@@ -304,10 +304,11 @@ internal fun TitleScreen(
                                     title.seasonLabel ?: (title.metadataYear ?: title.year)?.toString(),
                                     // A series' running time is its episodes', which each row says.
                                     title.runtime?.takeIf { title.kind == TitleType.FILM }?.let(::formatRuntime),
-                                    title.rating?.let { "★ %.1f".format(it) },
+                                    title.rating?.let { "$STAR %.1f".format(it) },
                                     "${title.watchedCount} of ${title.episodeCount} watched".takeIf { title.episodeCount > 1uL },
                                 ).joinToString("  ·  "),
                             ),
+                            inlineContent = starIcon(),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -1371,7 +1372,13 @@ internal fun ChangeMatchDialog(
                         }
                     }
                 }
-                RemoteTextField(term, { term = it }, Modifier.fillMaxWidth().padding(vertical = 8.dp), singleLine = true)
+                RemoteTextField(
+                    term,
+                    { term = it },
+                    Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                    label = "Title to search for",
+                    singleLine = true,
+                )
                 AccentButton(enabled = term.isNotBlank() && !searching, onClick = {
                     searching = true
                     scope.launch {

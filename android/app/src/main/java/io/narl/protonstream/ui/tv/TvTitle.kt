@@ -1,7 +1,9 @@
 package io.narl.protonstream.ui.tv
 
 import io.narl.protonstream.ui.copperStar
+import io.narl.protonstream.ui.starIcon
 import io.narl.protonstream.ui.theme.CORNER
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,6 +35,7 @@ import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,11 +46,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.boundsInParent
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -94,9 +101,10 @@ internal class TitleActions(
  * that plays it, then its seasons and episodes, then what else is like it.
  *
  * Opens with Play focused, so OK straight away does what most visits are for.
- * Down from Play goes straight to the episode Play would play, past the season
- * chips and the episodes before it: in a season of a hundred that was eighty
- * presses. A season is picked from the chips above the episodes.
+ * Down goes through the page a step at a time: the buttons, which run onto a
+ * second row where "Resume" is long, then the season chips. From the last of
+ * them it goes to the episode Play would play, past the episodes before it: in
+ * a season of a hundred that was eighty presses.
  */
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
@@ -127,6 +135,18 @@ internal fun TvTitle(
     val activeIndex = season?.episodes?.indexOfFirst { it.linkId == upNext?.linkId } ?: -1
     val firstEpisodeItem = if (title.seasons.size > 1) 2 else 1
     val scope = rememberCoroutineScope()
+    val toActive = {
+        val target = firstEpisodeItem + activeIndex
+        scope.launch {
+            // The episode before it stays in sight above, so the row reads as "next".
+            page.scrollToItem((target - 1).coerceAtLeast(0))
+            snapshotFlow { page.layoutInfo.visibleItemsInfo.any { it.index == target } }.first { it }
+            active.tryFocus()
+        }
+    }
+    // Which row of the header's buttons has the focus, and whether it is the last.
+    val rows = remember { ButtonRows() }
+    val pickedSeason = remember { FocusRequester() }
 
     Box(Modifier.fillMaxSize()) {
         PageBackdrop(title, height = 0.85f)
@@ -142,6 +162,7 @@ internal fun TvTitle(
                         TitleName(title, Modifier.fillMaxWidth(HEADER_WIDTH).height(TITLE_LOGO))
                         Text(
                             copperStar(heroLine(title)),
+                            inlineContent = starIcon(),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(top = 8.dp),
@@ -183,7 +204,10 @@ internal fun TvTitle(
                             containerColor = MaterialTheme.colorScheme.surface.copy(alpha = QUIET_BUTTON_ALPHA),
                         )
                         FlowRow(
-                            Modifier.padding(top = 20.dp, end = TV_SIDE),
+                            Modifier
+                                .padding(top = 20.dp, end = TV_SIDE)
+                                .onPlaced { rows.height = it.size.height }
+                                .onDown { title.seasons.size <= 1 && activeIndex >= 0 && rows.onLast && run { toActive(); true } },
                             horizontalArrangement = Arrangement.spacedBy(16.dp),
                             verticalArrangement = Arrangement.spacedBy(16.dp),
                             itemVerticalAlignment = Alignment.CenterVertically,
@@ -199,25 +223,7 @@ internal fun TvTitle(
                                 border = ButtonDefaults.border(focusedBorder = focusBorder(CircleShape)),
                                 enabled = playerReady && playlist.isNotEmpty(),
                                 contentPadding = PaddingValues(horizontal = 32.dp, vertical = 16.dp),
-                                modifier = Modifier
-                                    .focusRequester(play)
-                                    .onPreviewKeyEvent { event ->
-                                        if (event.key != Key.DirectionDown || activeIndex < 0) {
-                                            return@onPreviewKeyEvent false
-                                        }
-                                        if (event.type == KeyEventType.KeyDown) {
-                                            val target = firstEpisodeItem + activeIndex
-                                            scope.launch {
-                                                // The episode before it stays in sight
-                                                // above, so the row reads as "next".
-                                                page.scrollToItem((target - 1).coerceAtLeast(0))
-                                                snapshotFlow { page.layoutInfo.visibleItemsInfo.any { it.index == target } }
-                                                    .first { it }
-                                                active.tryFocus()
-                                            }
-                                        }
-                                        true
-                                    },
+                                modifier = Modifier.focusRequester(play).inRow(rows),
                             ) {
                                 Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(28.dp))
                                 Spacer(Modifier.width(12.dp))
@@ -239,19 +245,32 @@ internal fun TvTitle(
                             // Only where it would do something different: an unstarted
                             // show already starts at the beginning.
                             if (upNext?.resumeAt != null || title.watchedCount > 0uL) {
-                                OutlinedButton(onClick = { actions.onPlay(0) }, enabled = playerReady, colors = quiet) {
+                                OutlinedButton(
+                                    onClick = { actions.onPlay(0) },
+                                    enabled = playerReady,
+                                    colors = quiet,
+                                    modifier = Modifier.inRow(rows),
+                                ) {
                                     Icon(Icons.Default.Replay, contentDescription = null)
                                     Spacer(Modifier.width(8.dp))
                                     Text("Start over", maxLines = 1)
                                 }
                             }
-                            OutlinedButton(onClick = { actions.onSetOnList(title, !title.onList) }, colors = quiet) {
+                            OutlinedButton(
+                                onClick = { actions.onSetOnList(title, !title.onList) },
+                                colors = quiet,
+                                modifier = Modifier.inRow(rows),
+                            ) {
                                 Icon(if (title.onList) Icons.Default.Check else Icons.Default.Add, contentDescription = null)
                                 Spacer(Modifier.width(8.dp))
                                 Text("My List", maxLines = 1)
                             }
                             val allWatched = title.episodeCount > 0uL && title.watchedCount == title.episodeCount
-                            OutlinedButton(onClick = { actions.onSetTitleWatched(title, !allWatched) }, colors = quiet) {
+                            OutlinedButton(
+                                onClick = { actions.onSetTitleWatched(title, !allWatched) },
+                                colors = quiet,
+                                modifier = Modifier.inRow(rows),
+                            ) {
                                 Icon(
                                     if (allWatched) Icons.Default.CheckCircle else Icons.Outlined.CheckCircle,
                                     contentDescription = null,
@@ -264,9 +283,21 @@ internal fun TvTitle(
                 }
                 if (title.seasons.size > 1) {
                     item(key = "seasons") {
-                        TvFilterRow {
+                        // Down onto the chips lands on the season shown, not on
+                        // whichever sits level with the button left.
+                        TvFilterRow(
+                            Modifier
+                                .onDown { activeIndex >= 0 && run { toActive(); true } }
+                                .focusRestorer(pickedSeason)
+                                .focusGroup(),
+                            rememberLazyListState(initialFirstVisibleItemIndex = seasonIndex),
+                        ) {
                             itemsIndexed(title.seasons) { index, it ->
-                                TvFilterChip(selected = index == seasonIndex, onClick = { seasonIndex = index }) {
+                                TvFilterChip(
+                                    selected = index == seasonIndex,
+                                    onClick = { seasonIndex = index },
+                                    modifier = if (index == seasonIndex) Modifier.focusRequester(pickedSeason) else Modifier,
+                                ) {
                                     Text(it.label)
                                 }
                             }
@@ -349,6 +380,29 @@ internal fun TvTitle(
             onDismiss = { titleMenu = null },
         )
     }
+}
+
+/** Where the header's buttons ended up, which wrap onto a second row when they do not fit. */
+private class ButtonRows {
+    /** The height of all the rows, and the bottom edge of the button with the focus. */
+    var height = 0
+    var focusedBottom = 0f
+
+    /** The buttons of a row are centred on it, and a row is taller than its smallest gap. */
+    val onLast: Boolean get() = height - focusedBottom < height / 4f
+}
+
+/** Tell [rows] where this button is while it has the focus. */
+@Composable
+private fun Modifier.inRow(rows: ButtonRows): Modifier {
+    var bottom by remember { mutableFloatStateOf(0f) }
+    return onPlaced { bottom = it.boundsInParent().bottom }
+        .onFocusChanged { if (it.hasFocus) rows.focusedBottom = bottom }
+}
+
+/** Down, for [act] to take: false leaves it to the ordinary focus search. */
+private fun Modifier.onDown(act: () -> Boolean): Modifier = onPreviewKeyEvent { event ->
+    event.key == Key.DirectionDown && event.type == KeyEventType.KeyDown && act()
 }
 
 /**
