@@ -101,6 +101,16 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="2.13.1" date="2026-12-24">
+      <description>
+        <p>Styled subtitles on a TV, and a sign-in that lasts.</p>
+        <ul>
+          <li>Android TV: styled subtitles use the fonts inside the video, animated signs no longer flicker, and a line stays where it is when the one below it ends.</li>
+          <li>You stay signed in when the system's key store refuses to save a renewed session for a moment. The app saves it again until it succeeds. Before, the next start asked for a new sign-in.</li>
+          <li>The OpenPGP library is updated and wipes secrets from memory in more places.</li>
+        </ul>
+      </description>
+    </release>
     <release version="2.13.0" date="2026-12-24">
       <description>
         <p>Pictures and details from your own videos.</p>
