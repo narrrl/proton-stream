@@ -349,6 +349,7 @@ class Player {
         });
         c_boundary([this] { if (events_.joinable()) events_.join(); });
         c_boundary([this] { if (renderer_.joinable()) renderer_.join(); });
+        c_boundary([this] { stop_fonts(); });
         // Before mpv goes: the overlay's thread reads the playback position.
         c_boundary([this] { overlay_.reset(); });
         c_boundary([this] { if (mpv_) mpv_terminate_destroy(mpv_); });
@@ -685,10 +686,56 @@ class Player {
             mpv_get_property(mpv_, "video-params/h", MPV_FORMAT_INT64, &height);
             overlay_->set_video_size(static_cast<int>(width), static_cast<int>(height));
             overlay_->set_events(get_string("sub-text/ass-full"));
+            read_fonts();
         }
         overlay_->set_header(header);
         overlay_->set_active(shown);
         ass_shown_.store(shown);
+    }
+
+    /// Have the overlay draw with the fonts attached to the open file.
+    ///
+    /// Styled subtitles come with their own fonts, and mpv does not say what
+    /// is attached, so they are read from the file here, once per file, on a
+    /// thread of their own. mpv has read them itself by now, which leaves most
+    /// of it to the block cache.
+    void read_fonts() {
+        const std::string path = get_string("path");
+        constexpr std::string_view scheme = "pstr://";
+        uint64_t handle = 0;
+        if (path.starts_with(scheme)) {
+            std::from_chars(path.data() + scheme.size(), path.data() + path.size(), handle);
+        }
+        std::lock_guard lock(fonts_mutex_);
+        if (handle == fonts_handle_) return;
+        end_fonts_thread();
+        fonts_handle_ = handle;
+        overlay_->expect_fonts();
+        fonts_thread_ = std::thread([overlay = overlay_.get(), handle] {
+            std::vector<AssFont> fonts;
+            const auto take = [](void *context, const char *name, const uint8_t *bytes, size_t size) {
+                c_boundary([=] {
+                    static_cast<std::vector<AssFont> *>(context)->push_back(
+                        {name, std::string(reinterpret_cast<const char *>(bytes), size)});
+                });
+            };
+            const bool all = handle && pstr_android_stream_fonts(handle, take, &fonts);
+            __android_log_print(ANDROID_LOG_INFO, "pstr-ass", "%zu fonts from the file%s", fonts.size(),
+                                all ? "" : ", not all could be read");
+            c_boundary([&] { overlay->set_fonts(std::move(fonts)); });
+        });
+    }
+
+    /// Under `fonts_mutex_`.
+    void end_fonts_thread() {
+        if (!fonts_thread_.joinable()) return;
+        pstr_android_stream_fonts_cancel(fonts_handle_);
+        fonts_thread_.join();
+    }
+
+    void stop_fonts() {
+        std::lock_guard lock(fonts_mutex_);
+        end_fonts_thread();
     }
 
     /// Direct output: MediaCodec decodes straight into the app's Surface
@@ -1349,6 +1396,11 @@ class Player {
     std::atomic<bool> direct_mode_{false};
     /// Styled subtitles for direct output; see `refresh_ass`.
     std::unique_ptr<AssOverlay> overlay_;
+    /// Guards the two below: tracks change on the event thread, options from JNI.
+    std::mutex fonts_mutex_;
+    std::thread fonts_thread_;
+    /// The stream whose fonts the overlay has or is getting. 0 for none.
+    uint64_t fonts_handle_ = 0;
     /// The overlay draws this track's subtitles, so the plain line is not.
     std::atomic<bool> ass_shown_{false};
     /// The video chain failed on direct output; see `leave_direct`.

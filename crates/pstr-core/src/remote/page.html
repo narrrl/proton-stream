@@ -15,49 +15,80 @@
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 body { margin: 0; background: var(--bg); color: var(--ink); }
 main { max-width: 480px; margin: 0 auto; padding: max(16px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom)); display: grid; gap: 16px; }
-section { background: var(--card); border-radius: 20px; padding: 16px; }
-h1 { font-size: 1.05rem; margin: 0; }
+section { background: var(--card); border-radius: 20px; padding: 16px; min-width: 0; }
+h1, h2 { font-size: 1.05rem; margin: 0; overflow-wrap: anywhere; }
 .line { color: var(--muted); margin: 4px 0 0; font-size: .9rem; min-height: 1.1em; }
-button { font: inherit; color: var(--ink); background: var(--raised); border: 0; border-radius: 14px; min-height: 48px; min-width: 48px; padding: 0 14px; touch-action: manipulation; }
-button:active { filter: brightness(1.3); }
+button { font: inherit; color: var(--ink); background: var(--raised); border: 0; border-radius: 14px; min-height: 48px; min-width: 48px; padding: 0 14px; touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+button:active, button.held { filter: brightness(1.3); }
+button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 button.accent { background: var(--accent); color: var(--on-accent); }
 button:disabled { opacity: .35; }
+svg { width: 24px; height: 24px; fill: currentColor; display: block; margin: auto; pointer-events: none; }
 .row { display: flex; gap: 8px; align-items: center; justify-content: center; }
-.row > * { flex: 1; }
+.row > * { flex: 1; padding: 0 6px; }
+.row + .row { margin-top: 8px; }
 .seek { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: center; margin: 14px 0 10px; font-variant-numeric: tabular-nums; font-size: .85rem; color: var(--muted); }
 input[type=range] { width: 100%; accent-color: var(--accent); height: 32px; }
 .pad { display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(3, 72px); gap: 8px; max-width: 300px; margin: 0 auto 12px; }
-.pad button { font-size: 1.4rem; border-radius: 18px; }
-.pad .ok { border-radius: 50%; }
+.pad button { border-radius: 18px; }
+.pad svg { width: 32px; height: 32px; }
+.pad .ok { border-radius: 50%; font-weight: 600; }
 .up { grid-column: 2; grid-row: 1; } .left { grid-column: 1; grid-row: 2; } .ok { grid-column: 2; grid-row: 2; }
 .right { grid-column: 3; grid-row: 2; } .down { grid-column: 2; grid-row: 3; }
 form { display: flex; gap: 8px; }
-input[type=search] { flex: 1; min-width: 0; font: inherit; color: var(--ink); background: var(--raised); border: 0; border-radius: 14px; padding: 0 14px; min-height: 48px; }
+form label { flex: 1; min-width: 0; }
+input[type=search], input[type=text] { flex: 1; width: 100%; min-width: 0; font: inherit; color: var(--ink); background: var(--raised); border: 0; border-radius: 14px; padding: 0 14px; min-height: 48px; }
 label { display: grid; gap: 6px; font-size: .85rem; color: var(--muted); }
-select { font: inherit; color: var(--ink); background: var(--raised); border: 0; border-radius: 12px; min-height: 44px; padding: 0 10px; }
+select { font: inherit; color: var(--ink); background: var(--raised); border: 0; border-radius: 12px; min-height: 44px; padding: 0 10px; min-width: 0; width: 100%; }
 .tracks { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+.tracks label { min-width: 0; }
+.cards { list-style: none; margin: 12px 0 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.cards button { width: 100%; text-align: left; padding: 10px 14px; }
+.cards span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cards .about { color: var(--muted); font-size: .85rem; margin-top: 2px; }
+.cards progress { display: block; width: 100%; height: 4px; margin-top: 8px; appearance: none; -webkit-appearance: none; border: 0; border-radius: 2px; overflow: hidden; background: var(--bg); }
+.cards progress::-webkit-progress-bar { background: var(--bg); }
+.cards progress::-webkit-progress-value { background: var(--accent); }
+.cards progress::-moz-progress-bar { background: var(--accent); }
+#type { outline: 2px solid var(--accent); }
 .status { text-align: center; color: var(--muted); font-size: .85rem; margin: 0; }
 [hidden] { display: none !important; }
 </style>
 <script src="remote.js" defer></script>
 </head>
 <body>
+<!-- Drawn rather than typed: phones show several of these characters as emoji. -->
+<svg hidden aria-hidden="true">
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 8l-7 7 1.4 1.4L12 10.8l5.6 5.6L19 15z"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 16l7-7-1.4-1.4L12 13.2 6.4 7.6 5 9z"/></symbol>
+  <symbol id="i-left" viewBox="0 0 24 24"><path d="M8 12l7 7 1.4-1.4L10.8 12l5.6-5.6L15 5z"/></symbol>
+  <symbol id="i-right" viewBox="0 0 24 24"><path d="M16 12L9 5 7.6 6.4l5.6 5.6-5.6 5.6L9 19z"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M6 5h4v14H6zM14 5h4v14h-4z"/></symbol>
+  <symbol id="i-next" viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6zM16 6h2v12h-2z"/></symbol>
+  <symbol id="i-previous" viewBox="0 0 24 24"><path d="M18 18l-8.5-6L18 6zM6 6h2v12H6z"/></symbol>
+  <symbol id="i-quieter" viewBox="0 0 24 24"><path d="M5 9v6h4l5 5V4L9 9zM18.5 12A4.5 4.5 0 0 0 16 8v8a4.5 4.5 0 0 0 2.5-4z"/></symbol>
+  <symbol id="i-louder" viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9zM16.5 12A4.5 4.5 0 0 0 14 8v8a4.5 4.5 0 0 0 2.5-4zM14 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6z"/></symbol>
+  <symbol id="i-mute" viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9zM21 9.4L19.6 8 17 10.6 14.4 8 13 9.4l2.6 2.6L13 14.6l1.4 1.4 2.6-2.6 2.6 2.6 1.4-1.4-2.6-2.6z"/></symbol>
+</svg>
 <main>
   <section aria-label="Now playing">
     <h1 id="title">Nothing playing</h1>
     <p class="line" id="subtitle"></p>
-    <div id="player">
+    <div id="player" hidden>
       <div class="seek">
         <span id="at">0:00</span>
         <input id="seek" type="range" min="0" max="1" step="1" value="0" aria-label="Position">
         <span id="length">0:00</span>
       </div>
       <div class="row">
+        <button id="previous" aria-label="Previous episode"><svg><use href="#i-previous"/></svg></button>
         <button data-seek="-10" aria-label="Back 10 seconds">−10</button>
-        <button class="accent" id="play" aria-label="Play or pause">⏯</button>
+        <button class="accent" id="play" aria-label="Play or pause"><svg><use id="play-icon" href="#i-play"/></svg></button>
         <button data-seek="30" aria-label="Forward 30 seconds">+30</button>
-        <button id="next" aria-label="Next episode">⏭</button>
+        <button id="next" aria-label="Next episode"><svg><use href="#i-next"/></svg></button>
       </div>
+      <div class="row"><button class="accent" id="skip" hidden></button></div>
       <div class="tracks">
         <label>Audio<select id="audio"></select></label>
         <label>Subtitles<select id="subtitles"></select></label>
@@ -65,18 +96,30 @@ select { font: inherit; color: var(--ink); background: var(--raised); border: 0;
     </div>
   </section>
 
+  <section id="type" aria-label="Type on the TV" hidden>
+    <form id="typing">
+      <label for="text"><span id="field"></span><input type="text" id="text" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done"></label>
+    </form>
+    <p class="line" id="secret" hidden>Type a password with the TV's own remote. What this page sends is not encrypted.</p>
+  </section>
+
   <section aria-label="Remote">
     <div class="pad">
-      <button class="up" data-key="up" aria-label="Up">▲</button>
-      <button class="left" data-key="left" aria-label="Left">◀</button>
-      <button class="ok accent" data-key="ok" aria-label="OK">OK</button>
-      <button class="right" data-key="right" aria-label="Right">▶</button>
-      <button class="down" data-key="down" aria-label="Down">▼</button>
+      <button class="up" data-key="up" aria-label="Up"><svg><use href="#i-up"/></svg></button>
+      <button class="left" data-key="left" aria-label="Left"><svg><use href="#i-left"/></svg></button>
+      <button class="ok accent" id="ok" aria-label="OK">OK</button>
+      <button class="right" data-key="right" aria-label="Right"><svg><use href="#i-right"/></svg></button>
+      <button class="down" data-key="down" aria-label="Down"><svg><use href="#i-down"/></svg></button>
     </div>
     <div class="row">
-      <button data-key="back">Back</button>
-      <button data-key="home">Home</button>
-      <button data-key="menu">Menu</button>
+      <button id="back">Back</button>
+      <button id="home">Home</button>
+      <button id="menu">Menu</button>
+    </div>
+    <div class="row" id="volume" hidden>
+      <button data-volume="down" aria-label="Volume down"><svg><use href="#i-quieter"/></svg></button>
+      <button id="mute" aria-label="Mute"><svg><use href="#i-mute"/></svg></button>
+      <button data-volume="up" aria-label="Volume up"><svg><use href="#i-louder"/></svg></button>
     </div>
   </section>
 
@@ -85,6 +128,13 @@ select { font: inherit; color: var(--ink); background: var(--raised); border: 0;
       <input type="search" name="q" placeholder="Search the library" autocomplete="off" enterkeyhint="search" aria-label="Search the library">
       <button class="accent" type="submit">Search</button>
     </form>
+    <p class="line" id="nothing" hidden></p>
+    <ul class="cards" id="found" hidden></ul>
+  </section>
+
+  <section id="continue" aria-label="Continue watching" hidden>
+    <h2>Continue watching</h2>
+    <ul class="cards" id="shelf"></ul>
   </section>
 
   <p class="status" id="status" role="status"></p>

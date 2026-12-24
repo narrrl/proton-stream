@@ -11,13 +11,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -29,11 +27,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.ImeAction
@@ -46,6 +39,7 @@ import androidx.tv.material3.ListItem
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import io.narl.protonstream.ui.AppUiState
+import io.narl.protonstream.ui.RemoteTextField
 import io.narl.protonstream.ui.isEmpty
 import io.narl.protonstream.ui.label
 import io.narl.protonstream.ui.tryFocus
@@ -63,8 +57,8 @@ import uniffi.pstr_android.TitleRecord
  * focus down to what was found. The mic beside it asks the system's speech
  * input, as the remote's Search key does from anywhere ([listen]).
  *
- * A search that came from outside the field — spoken, or the assistant's
- * ([reveal]) — puts the focus on what it found, so the keyboard does not come
+ * A search that came from outside the field — spoken, the assistant's or a
+ * phone's ([reveal]) — puts the focus on what it found, so the keyboard does not come
  * up over the results.
  */
 @OptIn(ExperimentalTvMaterial3Api::class)
@@ -147,31 +141,21 @@ internal fun TvSearch(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                    OutlinedTextField(
-                        value = state.query,
-                        onValueChange = onSearch,
-                        singleLine = true,
-                        placeholder = { androidx.compose.material3.Text("Titles, episodes, people, genres") },
-                        leadingIcon = { androidx.compose.material3.Icon(Icons.Default.Search, contentDescription = null) },
-                            // Not for a focus the page hands the field: a search spoken or sent by
-                            // the assistant moves on to its results, and a keyboard opened on the
-                            // way would stay up over them. Moving onto the field still opens it.
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search, showKeyboardOnFocus = false),
-                        keyboardActions = KeyboardActions(onSearch = { focus.moveFocus(FocusDirection.Down) }),
-                        modifier = Modifier
-                            .weight(1f)
-                            .focusRequester(field)
-                            // A one-line field keeps Down for itself, which on a remote
-                            // leaves what was found out of reach.
-                            .onPreviewKeyEvent { event ->
-                                event.type == KeyEventType.KeyDown &&
-                                    event.key == Key.DirectionDown &&
-                                    focus.moveFocus(FocusDirection.Down)
+                        RemoteTextField(
+                            value = state.query,
+                            onValueChange = onSearch,
+                            singleLine = true,
+                            placeholder = "Titles, episodes, people, genres",
+                            leadingIcon = {
+                                androidx.compose.material3.Icon(Icons.Default.Search, contentDescription = null)
                             },
-                    )
-                    voice?.let { listen ->
-                        IconButton(onClick = listen) { Icon(Icons.Default.Mic, contentDescription = "Search by voice") }
-                    }
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            onImeAction = { focus.moveFocus(FocusDirection.Down) },
+                            modifier = Modifier.weight(1f).focusRequester(field),
+                        )
+                        voice?.let { listen ->
+                            IconButton(onClick = listen) { Icon(Icons.Default.Mic, contentDescription = "Search by voice") }
+                        }
                     }
                 }
                 if (!searched) {

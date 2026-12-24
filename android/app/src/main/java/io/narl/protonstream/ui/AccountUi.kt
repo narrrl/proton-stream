@@ -48,7 +48,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -199,10 +198,10 @@ internal fun SignInDialog(account: AccountUiState, actions: AccountActions, onDi
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 when (state) {
                     AccountState.SecondFactor -> {
-                        OutlinedTextField(
+                        RemoteTextField(
                             code,
                             { code = it },
-                            label = { Text("Code from your authenticator app") },
+                            label = "Code from your authenticator app",
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                         )
@@ -216,10 +215,10 @@ internal fun SignInDialog(account: AccountUiState, actions: AccountActions, onDi
                         PasswordField(mailbox, { mailbox = it }, "Mailbox password")
                     }
                     else -> {
-                        OutlinedTextField(
+                        RemoteTextField(
                             username,
                             { username = it },
-                            label = { Text("Address") },
+                            label = "Address",
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                         )
@@ -258,10 +257,10 @@ internal fun SignInDialog(account: AccountUiState, actions: AccountActions, onDi
 }
 
 @Composable
-internal fun PasswordField(value: String, onChange: (String) -> Unit, label: String) = OutlinedTextField(
+internal fun PasswordField(value: String, onChange: (String) -> Unit, label: String) = RemoteTextField(
     value,
     onChange,
-    label = { Text(label) },
+    label = label,
     singleLine = true,
     visualTransformation = PasswordVisualTransformation(),
     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),

@@ -84,9 +84,9 @@ The app appears in the TV launcher and has a layout of its own for the TV, made 
 - Choose **All titles** in the left menu to go straight to the filters and posters.
   The filled category stays selected as you move the focus ring. Press **OK** to change it.
 - A title's page opens with **Play** (or **Resume**, with the minutes left) ready, so **OK**
-  starts it. **Down** from it goes straight to that episode in the list, however far down the
-  season it is. Move up from there for the season chips, down for the rest of the season and for
-  titles like it.
+  starts it. **Down** goes on to the other buttons if they take a second row, then to the season
+  chips, and from there straight to that episode in the list, however far down the season it is.
+  Below it are the rest of the season and titles like it.
 - **Search** has its own place in the menu on the left. **OK** on the field opens the TV's keyboard,
   the microphone beside it listens instead, and **Down** moves on to what was found. The remote's
   **Search** key opens Search listening, from any page.
@@ -132,6 +132,28 @@ ten minutes, or until a share is added. **Type it instead** opens the ordinary f
 
 You can also sign in, so that shares added on your phone arrive through sync, or send the link
 from a computer with `adb` ([Android](ANDROID.md#android-tv)).
+
+### Your phone as a remote
+
+**Settings → Playback → Phone remote** shows a QR code on the TV. Point your phone's camera at it
+and a remote opens in the phone's browser. Nothing is installed, any phone on the same network
+works, and several can be connected at once. The code goes away by itself once a phone is there.
+
+- The arrows, **OK**, **Back**, **Home** and **Menu** work everywhere the TV's own remote does.
+  Hold an arrow to keep moving, and hold **OK** for the menu. **Home** is the app's home page.
+- While something plays: a bar to drag through the episode, 10 seconds back and 30 forward, the
+  previous and next episode, the button to skip an opening or an ending, and the audio and subtitle
+  tracks.
+- The volume buttons change the TV's volume, on a TV that lets apps do that.
+- **Search the library** shows what it found on the phone and on the TV. Tap a title to open it on
+  the TV. A video keeps playing until you do.
+- **Continue watching** starts an episode on the TV with one tap.
+- When a text field on the TV has the focus, such as a share's name, a box for it appears on the
+  phone. Type passwords, keys and share links with the TV's own remote: what the remote's page sends
+  stays on your network but is not encrypted, so it does not offer to type them.
+
+The remote stays on until you choose **Turn off** in the same place or close the app. Turning it off
+shuts every phone out, and the next code is a new one.
 
 ## Downloads
 

@@ -278,6 +278,32 @@ async fn a_video_is_described_from_its_head_and_its_tail() {
 }
 
 #[tokio::test]
+async fn the_fonts_in_a_video_are_read_and_its_cover_is_not() {
+    let read = |video: Vec<u8>| {
+        move |offset: u64, length: u64| {
+            let start = offset as usize;
+            std::future::ready(Ok(video[start..start + length as usize].to_vec()))
+        }
+    };
+    let video = matroska(Some(&jpeg(9)));
+    let mut fonts = Vec::new();
+    read_fonts(video.len() as u64, read(video), |name, bytes| {
+        fonts.push((name.to_owned(), bytes));
+    })
+    .await
+    .unwrap();
+    assert_eq!(fonts, [("a.ttf".to_owned(), vec![1; 3000])]);
+
+    for without in [matroska(None), jpeg(1)] {
+        read_fonts(without.len() as u64, read(without), |name, _| {
+            panic!("{name} is not in there");
+        })
+        .await
+        .unwrap();
+    }
+}
+
+#[tokio::test]
 async fn a_picture_beside_the_video_costs_no_reading_of_the_video() {
     let it = fixture(
         "beside",

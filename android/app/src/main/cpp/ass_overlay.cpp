@@ -29,6 +29,9 @@ constexpr int kMaxBufferWidth = 1280;
 /// How often animated subtitles (fades, moves, karaoke) are redrawn.
 constexpr auto kFrameInterval = std::chrono::milliseconds(33);
 
+/// How long subtitles wait for the file's own fonts.
+constexpr auto kFontsPatience = std::chrono::seconds(4);
+
 void log_libass(int level, const char *format, va_list args, void *) {
     // 0 fatal, 1 error, 2 warning; the rest is libass talking to itself.
     if (level > 2) return;
@@ -73,6 +76,87 @@ void clear(const ANativeWindow_Buffer &buffer) {
     }
 }
 
+/// The events mpv says are on screen, kept as libass events.
+///
+/// mpv gives the whole set each time it changes. An event that stays keeps its
+/// libass event: libass remembers there where it put the line, and one made
+/// anew would jump when a line beside it ends.
+class Events {
+  public:
+    /// Take over what mpv sent: one `Dialogue:` line per event.
+    void update(ASS_Track *track, const std::string &text) {
+        std::vector<std::string> wanted;
+        for (size_t at = 0; at < text.size();) {
+            const size_t end = std::min(text.find('\n', at), text.size());
+            if (text.compare(at, 9, "Dialogue:") == 0) wanted.push_back(text.substr(at, end - at));
+            at = end + 1;
+        }
+
+        // Which event of the track each wanted line already has.
+        std::vector<bool> stays(lines_.size(), false);
+        std::vector<bool> have(wanted.size(), false);
+        for (size_t i = 0; i < wanted.size(); ++i) {
+            const size_t hash = std::hash<std::string>{}(wanted[i]);
+            for (size_t k = 0; k < lines_.size(); ++k) {
+                // The hash first: a busy sign is hundreds of lines that differ
+                // only near their end, all replaced with every video frame.
+                if (stays[k] || lines_[k].hash != hash || lines_[k].text != wanted[i]) continue;
+                stays[k] = have[i] = true;
+                lines_[k].order = static_cast<int>(i);
+                break;
+            }
+        }
+        for (size_t k = lines_.size(); k-- > 0;) {
+            if (stays[k]) continue;
+            const int event = static_cast<int>(k);
+            ass_free_event(track, event);
+            std::memmove(track->events + event, track->events + event + 1,
+                         sizeof(ASS_Event) * static_cast<size_t>(track->n_events - event - 1));
+            --track->n_events;
+            lines_.erase(lines_.begin() + event);
+        }
+        for (size_t i = 0; i < wanted.size(); ++i) {
+            if (have[i]) continue;
+            const std::string line = wanted[i] + '\n';
+            const int before = track->n_events;
+            ass_process_data(track, line.data(), static_cast<int>(line.size()));
+            if (track->n_events != before + 1) continue;
+            const size_t hash = std::hash<std::string>{}(wanted[i]);
+            lines_.push_back({std::move(wanted[i]), hash, static_cast<int>(i)});
+        }
+        // Drawn in the order mpv has them, whenever each one came.
+        for (size_t k = 0; k < lines_.size(); ++k) track->events[k].ReadOrder = lines_[k].order;
+    }
+
+    /// The track these belonged to is gone.
+    void forget() { lines_.clear(); }
+
+    /// The time to draw at: `now`, held to when all the events show.
+    ///
+    /// mpv alone says when an event goes. Its word for that comes a moment
+    /// after the clock has passed the event's end, and the next event comes
+    /// with it. Going by the clock left the screen empty in between, which a
+    /// sign made of one event per video frame turned into a flicker.
+    static int64_t shown_at(const ASS_Track *track, int64_t now) {
+        int64_t first = INT64_MIN, last = INT64_MAX;
+        for (int i = 0; i < track->n_events; ++i) {
+            const ASS_Event &event = track->events[i];
+            first = std::max<int64_t>(first, event.Start);
+            last = std::min<int64_t>(last, event.Start + event.Duration - 1);
+        }
+        return std::max(first, std::min(now, last));
+    }
+
+  private:
+    struct Line {
+        std::string text;
+        size_t hash;
+        int order;
+    };
+    /// One for each event of the track, in the track's order.
+    std::vector<Line> lines_;
+};
+
 }  // namespace
 
 AssOverlay::AssOverlay(std::function<int64_t()> now_ms)
@@ -105,6 +189,25 @@ void AssOverlay::set_header(std::string header) {
         if (header == header_) return;
         header_ = std::move(header);
         ++header_version_;
+    }
+    cv_.notify_all();
+}
+
+void AssOverlay::expect_fonts() {
+    {
+        std::lock_guard lock(mutex_);
+        fonts_expected_ = true;
+        fonts_deadline_ = std::chrono::steady_clock::now() + kFontsPatience;
+    }
+    cv_.notify_all();
+}
+
+void AssOverlay::set_fonts(std::vector<AssFont> fonts) {
+    {
+        std::lock_guard lock(mutex_);
+        fonts_ = std::move(fonts);
+        ++fonts_version_;
+        fonts_expected_ = false;
     }
     cv_.notify_all();
 }
@@ -142,15 +245,15 @@ void AssOverlay::run() {
     ASS_Library *library = ass_library_init();
     if (!library) return;
     ass_set_message_cb(library, log_libass, nullptr);
-    ASS_Renderer *renderer = ass_renderer_init(library);
-    if (!renderer) {
-        ass_library_done(library);
-        return;
-    }
-    bool fonts_ready = false;
+    // Fonts written into the script itself.
+    ass_set_extract_fonts(library, 1);
+    // Made with the first track, and again for each file's fonts: libass
+    // remembers which font it settled on for a name.
+    ASS_Renderer *renderer = nullptr;
     ASS_Track *track = nullptr;
+    Events shown_events;
     ANativeWindow *window = nullptr;
-    uint64_t header_seen = 0, events_seen = 0;
+    uint64_t header_seen = 0, events_seen = 0, fonts_seen = 0;
     int buffer_width = 0, buffer_height = 0;
     int storage_width = 0, storage_height = 0;
     int video_seen_width = 0, video_seen_height = 0;
@@ -170,41 +273,66 @@ void AssOverlay::run() {
             redraw = true;
             cv_.notify_all();
         }
-        const bool header_changed = header_seen != header_version_;
+        const bool fonts_changed = fonts_seen != fonts_version_;
+        std::vector<AssFont> fonts;
+        if (fonts_changed) fonts.swap(fonts_);
+        fonts_seen = fonts_version_;
+        // With new fonts the track is made anew too: its script may bring some.
+        const bool header_changed = header_seen != header_version_ || fonts_changed;
         const std::string header = header_changed ? header_ : std::string();
         header_seen = header_version_;
         const bool events_changed = events_seen != events_version_ || header_changed;
         const std::string events = events_changed ? events_ : std::string();
         events_seen = events_version_;
+        const bool fonts_expected =
+            fonts_expected_ && std::chrono::steady_clock::now() < fonts_deadline_;
+        const auto fonts_deadline = fonts_deadline_;
         const bool active = active_;
         const int video_width = video_width_, video_height = video_height_;
         video_seen_width = video_width;
         video_seen_height = video_height;
         lock.unlock();
 
+        if (fonts_changed) {
+            if (renderer) ass_renderer_done(renderer);
+            renderer = nullptr;
+            ass_clear_fonts(library);
+            for (AssFont &font : fonts) {
+                ass_add_font(library, font.name.c_str(), font.bytes.data(), static_cast<int>(font.bytes.size()));
+                // libass has its own copy. Not both for longer than needed.
+                std::string().swap(font.bytes);
+            }
+            redraw = true;
+        }
         if (header_changed) {
             if (track) ass_free_track(track);
             track = nullptr;
+            shown_events.forget();
             if (!header.empty()) {
-                if (!fonts_ready) {
-                    // Only now: building the font list costs a moment, and a
-                    // file without an ASS track never needs it.
-                    const char *fallback = access(kDefaultFont, R_OK) == 0 ? kDefaultFont : nullptr;
-                    ass_set_fonts(renderer, fallback, "sans-serif", ASS_FONTPROVIDER_AUTODETECT, nullptr, 1);
-                    fonts_ready = true;
-                }
                 track = ass_new_track(library);
                 if (track) {
                     ass_process_codec_private(track, header.data(), static_cast<int>(header.size()));
+                    // Only styles are wanted of it; `Events` counts on that.
+                    ass_flush_events(track);
                     std::free(track->event_format);
                     track->event_format = strdup(kEventFormat);
                 }
             }
         }
         if (events_changed && track) {
-            ass_flush_events(track);
-            if (!events.empty()) ass_process_data(track, events.data(), static_cast<int>(events.size()));
+            shown_events.update(track, events);
             redraw = true;
+        }
+        if (track && !renderer && !fonts_expected) {
+            // Only now: building the font list costs a moment, and a file
+            // without an ASS track never needs it.
+            renderer = ass_renderer_init(library);
+            if (renderer) {
+                const char *fallback = access(kDefaultFont, R_OK) == 0 ? kDefaultFont : nullptr;
+                ass_set_fonts(renderer, fallback, "sans-serif", ASS_FONTPROVIDER_AUTODETECT, nullptr, 1);
+                if (buffer_width > 0) ass_set_frame_size(renderer, buffer_width, buffer_height);
+                storage_width = storage_height = 0;
+            }
         }
 
         bool animated = false;
@@ -217,12 +345,12 @@ void AssOverlay::run() {
             }
             if (width > 0 && height > 0 && (width != buffer_width || height != buffer_height)) {
                 ANativeWindow_setBuffersGeometry(window, width, height, WINDOW_FORMAT_RGBA_8888);
-                ass_set_frame_size(renderer, width, height);
+                if (renderer) ass_set_frame_size(renderer, width, height);
                 buffer_width = width;
                 buffer_height = height;
                 redraw = true;
             }
-            if (video_width > 0 && video_height > 0 &&
+            if (renderer && video_width > 0 && video_height > 0 &&
                 (video_width != storage_width || video_height != storage_height)) {
                 ass_set_storage_size(renderer, video_width, video_height);
                 storage_width = video_width;
@@ -230,10 +358,13 @@ void AssOverlay::run() {
                 redraw = true;
             }
 
-            const bool drawing = active && track && track->n_events > 0 && buffer_width > 0;
+            const bool drawing = active && !fonts_expected && renderer && track && track->n_events > 0 &&
+                                 buffer_width > 0;
             ASS_Image *images = nullptr;
             int changed = 0;
-            if (drawing) images = ass_render_frame(renderer, track, now_ms_(), &changed);
+            if (drawing) {
+                images = ass_render_frame(renderer, track, Events::shown_at(track, now_ms_()), &changed);
+            }
             animated = drawing;
             if (changed || redraw || (shown && !images)) {
                 ANativeWindow_Buffer buffer;
@@ -249,13 +380,15 @@ void AssOverlay::run() {
         lock.lock();
         const auto pending = [&] {
             return !running_ || window_seen_ != window_epoch_ || header_seen != header_version_ ||
-                   events_seen != events_version_ || active_ != active || video_width_ != video_seen_width ||
-                   video_height_ != video_seen_height;
+                   events_seen != events_version_ || fonts_seen != fonts_version_ || active_ != active ||
+                   video_width_ != video_seen_width || video_height_ != video_seen_height;
         };
         // Events on screen may move or fade between their changes, so they
         // are redrawn on a clock; libass reports when nothing moved.
         if (animated) {
             cv_.wait_for(lock, kFrameInterval, pending);
+        } else if (fonts_expected) {
+            cv_.wait_until(lock, fonts_deadline, pending);
         } else {
             cv_.wait(lock, pending);
         }
@@ -266,6 +399,6 @@ void AssOverlay::run() {
         ANativeWindow_release(window);
     }
     if (track) ass_free_track(track);
-    ass_renderer_done(renderer);
+    if (renderer) ass_renderer_done(renderer);
     ass_library_done(library);
 }

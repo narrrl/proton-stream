@@ -1,13 +1,18 @@
 package io.narl.protonstream.ui
 
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.PlaceholderVerticalAlign
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.foundation.text.appendInlineContent
+import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.input.InputMode
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.AnnotatedString
 import io.narl.protonstream.ui.theme.LocalBrand
 import io.narl.protonstream.R
@@ -154,18 +159,46 @@ internal fun BrandMark(size: Dp, modifier: Modifier = Modifier, alpha: Float = 1
     )
 }
 
+/** Stands for the rating star in a line of facts; [copperStar] draws it. */
+internal const val STAR = '\u2605'
+
 /**
  * A line of facts with its rating star in the suite's copper: the one warm
  * mark on a title, as on the desktop.
+ *
+ * Shown with [starIcon] as the text's inline content, an icon in place of the
+ * character, which some televisions and phones draw as an emoji.
  */
+internal fun copperStar(text: String): AnnotatedString = buildAnnotatedString {
+    text.split(STAR).forEachIndexed { index, part ->
+        if (index > 0) appendInlineContent(STAR_ID, STAR.toString())
+        append(part)
+    }
+}
+
+/** The star of [copperStar], as `Text`'s `inlineContent`. */
 @Composable
-internal fun copperStar(text: String): AnnotatedString {
+internal fun starIcon(): Map<String, InlineTextContent> {
     val copper = LocalBrand.current.highlight
-    return buildAnnotatedString {
-        text.split('★').forEachIndexed { index, part ->
-            if (index > 0) withStyle(SpanStyle(color = copper)) { append('★') }
-            append(part)
+    return remember(copper) {
+        mapOf(
+            STAR_ID to InlineTextContent(Placeholder(1.1.em, 1.1.em, PlaceholderVerticalAlign.TextCenter)) {
+                Icon(Icons.Default.Star, contentDescription = null, tint = copper, modifier = Modifier.fillMaxSize())
+            },
+        )
+    }
+}
+
+private const val STAR_ID = "star"
+
+/** A choice in a list of them, with a check before the one that is set. */
+@Composable
+internal fun ChoiceText(text: String, chosen: Boolean) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        if (chosen) {
+            Icon(Icons.Default.Check, contentDescription = "Selected", modifier = Modifier.padding(end = 8.dp).size(18.dp))
         }
+        Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

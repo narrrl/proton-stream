@@ -1,6 +1,8 @@
 package io.narl.protonstream.ui.tv
 
+import io.narl.protonstream.ui.STAR
 import io.narl.protonstream.ui.copperStar
+import io.narl.protonstream.ui.starIcon
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
@@ -354,6 +356,7 @@ private fun HeroText(title: TitleRecord, modifier: Modifier = Modifier) {
         )
         Text(
             copperStar(heroLine(title)),
+            inlineContent = starIcon(),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
@@ -387,10 +390,10 @@ internal fun TitleName(title: TitleRecord, modifier: Modifier = Modifier) {
     }
 }
 
-/** "2023 · 12 episodes · ★ 8.4 · Drama, Mystery". */
+/** "2023 · 12 episodes · 8.4 · Drama, Mystery", with [STAR] before the rating. */
 internal fun heroLine(title: TitleRecord): String = listOfNotNull(
     title.caption(),
-    title.rating?.let { "★ %.1f".format(it) },
+    title.rating?.let { "$STAR %.1f".format(it) },
     title.genres.take(3).joinToString(", ").takeIf { it.isNotEmpty() },
 ).joinToString(" · ")
 

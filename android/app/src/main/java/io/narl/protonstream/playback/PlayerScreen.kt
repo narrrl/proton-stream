@@ -93,6 +93,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import uniffi.pstr_android.RemoteTrackRecord
 import uniffi.pstr_android.RemoteStateRecord
+import io.narl.protonstream.remote.NothingPlaying
+import io.narl.protonstream.ui.ChoiceText
 import io.narl.protonstream.remote.RemotePlayer
 import io.narl.protonstream.remote.PhoneRemoteTarget
 import androidx.compose.ui.text.font.FontStyle
@@ -416,44 +418,6 @@ fun PlayerScreen(
         }
     }
 
-    // The phone remote drives this player while it is open; see
-    // `remote.PhoneRemoteHost`. It reads the state when it polls, so it is
-    // handed the latest rather than the one this effect started with.
-    val remoteState by rememberUpdatedState(state)
-    val remoteTracks by rememberUpdatedState(tracks)
-    DisposableEffect(nativeHost, index, episodes.size) {
-        val player = object : RemotePlayer {
-            override fun remoteState(): RemoteStateRecord {
-                val now = remoteState
-                fun list(type: String) = remoteTracks.filter { it.type == type }.map {
-                    RemoteTrackRecord(it.id, it.label.ifBlank { "Track ${it.id}" }, it.selected)
-                }
-                return RemoteStateRecord(
-                    title = title.displayName,
-                    subtitle = episode.label,
-                    paused = now.paused,
-                    position = now.position,
-                    duration = now.duration.takeIf { it > 0.0 },
-                    audio = list("audio"),
-                    subtitles = list("sub"),
-                    hasNext = next != null,
-                )
-            }
-            override fun playPause() = nativeHost.setPaused(!remoteState.paused)
-            override fun seekBy(seconds: Double) = nativeHost.seekBy(seconds)
-            override fun seekTo(seconds: Double) = nativeHost.seek(seconds)
-            override fun nextEpisode() = advance()
-            override fun selectAudio(id: Long) {
-                remoteTracks.firstOrNull { it.type == "audio" && it.id == id }?.let(nativeHost::selectTrack)
-            }
-            override fun selectSubtitle(id: Long) {
-                nativeHost.selectTrack(remoteTracks.firstOrNull { it.type == "sub" && it.id == id })
-            }
-        }
-        PhoneRemoteTarget.player = player
-        onDispose { if (PhoneRemoteTarget.player === player) PhoneRemoteTarget.player = null }
-    }
-
     // Autoplay fires on a clean end of file only, and only for this episode's
     // own reading — never on a failure, and never on the outgoing file's.
     // Cancelled from the end-of-file card: the viewer chose to stay.
@@ -626,6 +590,50 @@ fun PlayerScreen(
     val ended = playingThis && state.endReason == EndReason.Eof &&
         (next == null || !autoplay || stay || stopsAfterThis)
     val skipOffer = offer?.takeIf { !autoSkip }
+    // The phone remote drives this player while it is open; see
+    // `remote.PhoneRemoteHost`. It reads the state when it polls, so it is
+    // handed the latest rather than the one this effect started with.
+    val remoteState by rememberUpdatedState(state)
+    val remoteTracks by rememberUpdatedState(tracks)
+    val remoteSkip = rememberUpdatedState(skipOffer)
+    DisposableEffect(nativeHost, index, episodes.size) {
+        val player = object : RemotePlayer {
+            override fun remoteState(): RemoteStateRecord {
+                val now = remoteState
+                fun list(type: String) = remoteTracks.filter { it.type == type }.map {
+                    RemoteTrackRecord(it.id, it.label.ifBlank { "Track ${it.id}" }, it.selected)
+                }
+                return NothingPlaying.copy(
+                    title = title.displayName,
+                    subtitle = episode.label,
+                    paused = now.paused,
+                    position = now.position,
+                    duration = now.duration.takeIf { it > 0.0 },
+                    audio = list("audio"),
+                    subtitles = list("sub"),
+                    hasNext = next != null,
+                    hasPrevious = index > 0,
+                    skip = remoteSkip.value?.label,
+                )
+            }
+            override fun playPause() = nativeHost.setPaused(!remoteState.paused)
+            override fun seekBy(seconds: Double) = nativeHost.seekBy(seconds)
+            override fun seekTo(seconds: Double) = nativeHost.seek(seconds)
+            override fun nextEpisode() = advance()
+            override fun previousEpisode() = retreat()
+            override fun skip() {
+                remoteSkip.value?.let { nativeHost.seek(it.target) }
+            }
+            override fun selectAudio(id: Long) {
+                remoteTracks.firstOrNull { it.type == "audio" && it.id == id }?.let(nativeHost::selectTrack)
+            }
+            override fun selectSubtitle(id: Long) {
+                nativeHost.selectTrack(remoteTracks.firstOrNull { it.type == "sub" && it.id == id })
+            }
+        }
+        PhoneRemoteTarget.player = player
+        onDispose { if (PhoneRemoteTarget.player === player) PhoneRemoteTarget.player = null }
+    }
     // Only one card holds the requester at a time, the first of these.
     val prompt = when {
         playbackError != null -> "error"
@@ -1606,9 +1614,9 @@ private fun SpeedChooser(current: Double, onDismiss: () -> Unit, onSelect: (Doub
                         onClick = { onSelect(rate) },
                         modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
                     ) {
-                        Text(
-                            (if (kotlin.math.abs(rate - current) < 0.001) "✓  " else "") +
-                                if (rate == 1.0) "Normal" else "${rate}×",
+                        ChoiceText(
+                            if (rate == 1.0) "Normal" else "${rate}×",
+                            chosen = kotlin.math.abs(rate - current) < 0.001,
                         )
                     }
                 }
@@ -1662,7 +1670,7 @@ private fun SleepChooser(current: SleepTimer?, onDismiss: () -> Unit, onSelect: 
                         onClick = { onSelect(minutes) },
                         modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
                     ) {
-                        Text((if (minutes == chosen) "✓  " else "") + label)
+                        ChoiceText(label, chosen = minutes == chosen)
                     }
                 }
             }
@@ -1707,11 +1715,9 @@ private fun ChapterChooser(
                         onClick = { onSelect(chapter) },
                         modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
                     ) {
-                        Text(
-                            (if (chapters.getOrNull(current) === chapter) "✓  " else "") +
-                                "${formatTime(chapter.start)}  ${chapter.label}",
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                        ChoiceText(
+                            "${formatTime(chapter.start)}  ${chapter.label}",
+                            chosen = chapters.getOrNull(current) === chapter,
                         )
                     }
                 }
@@ -1958,13 +1964,13 @@ private fun TrackChooser(
                 if (type == "sub") {
                     item {
                         EdgedButton(onClick = { onSelect(null) }, Modifier.fillMaxWidth()) {
-                            Text(if (tracks.none(MpvTrack::selected)) "✓  Off" else "Off")
+                            ChoiceText("Off", chosen = tracks.none(MpvTrack::selected))
                         }
                     }
                 }
                 items(tracks, key = MpvTrack::id) { track ->
                     EdgedButton(onClick = { onSelect(track) }, Modifier.fillMaxWidth()) {
-                        Text(if (track.selected) "✓  ${track.label}" else track.label)
+                        ChoiceText(track.label, chosen = track.selected)
                     }
                 }
             }

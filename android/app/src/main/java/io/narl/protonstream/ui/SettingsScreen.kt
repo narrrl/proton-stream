@@ -623,19 +623,15 @@ private fun MetadataSettingsDialog(
                     style = MaterialTheme.typography.bodySmall,
                 )
                 if (provider == MetadataProvider.TMDB) {
-                    RemoteTextField(language, { language = it }, label = { Text("Language") }, singleLine = true)
+                    RemoteTextField(language, { language = it }, label = "Language", singleLine = true)
                 }
                 RemoteTextField(
                     apiKey,
                     { apiKey = it },
-                    label = {
-                        Text(
-                            when {
-                                provider == MetadataProvider.ANI_LIST -> "TMDB API key (optional)"
-                                current.ready -> "TMDB API key (leave blank to keep)"
-                                else -> "TMDB API key"
-                            },
-                        )
+                    label = when {
+                        provider == MetadataProvider.ANI_LIST -> "TMDB API key (optional)"
+                        current.ready -> "TMDB API key (leave blank to keep)"
+                        else -> "TMDB API key"
                     },
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),

@@ -1,0 +1,5 @@
+Phone remote: search, continue watching, type into text boxes, volume, previous, next and skip. Its keys now reach the pop-up that is open on the TV.
+
+TV: the keyboard opens only when you press OK on a text box. On a show, Down no longer jumps past a button in the second row. Styled subtitles use the fonts inside the video.
+
+Icons no longer show as emoji. You stay signed in when the key store refuses to save for a moment.

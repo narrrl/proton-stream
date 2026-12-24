@@ -20,6 +20,8 @@ import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -142,8 +144,14 @@ private fun tvType(): Typography {
 
 /** Leave a full ring of clear space at both ends and between neighbours. */
 @Composable
-internal fun TvFilterRow(content: LazyListScope.() -> Unit) {
+internal fun TvFilterRow(
+    modifier: Modifier = Modifier,
+    state: LazyListState = rememberLazyListState(),
+    content: LazyListScope.() -> Unit,
+) {
     LazyRow(
+        modifier = modifier,
+        state = state,
         contentPadding = PaddingValues(horizontal = TV_SIDE, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         content = content,
@@ -163,12 +171,17 @@ internal fun Modifier.tvHover(shape: Shape = CircleShape): Modifier {
 /** Selection stays filled while focus travels independently around the controls. */
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
-internal fun TvFilterChip(selected: Boolean, onClick: () -> Unit, label: @Composable () -> Unit) {
+internal fun TvFilterChip(
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    label: @Composable () -> Unit,
+) {
     val c = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(8.dp)
     val ring = focusBorder(shape)
     FilterChip(
-        modifier = Modifier.tvHover(shape),
+        modifier = modifier.tvHover(shape),
         shape = FilterChipDefaults.shape(shape = shape),
         selected = selected,
         onClick = onClick,
