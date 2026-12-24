@@ -4912,14 +4912,15 @@ checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
 
 [[package]]
 name = "pgp"
-version = "0.23.0"
+version = "0.23.1"
+source = "git+https://github.com/narrrl/rpgp?rev=03c2eb395a1a0f3b9dc5d15d1f946358a546db75#03c2eb395a1a0f3b9dc5d15d1f946358a546db75"
 dependencies = [
  "aead",
  "aes 0.9.2",
  "aes-gcm",
  "aes-kw",
  "argon2",
- "base64 0.23.0",
+ "base64 0.22.1",
  "bitfields",
  "block-padding 0.4.2",
  "blowfish",
