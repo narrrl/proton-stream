@@ -12,6 +12,9 @@ endif()
 set(PSTR_FRAME_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../../../../crates/pstr-android/native")
 add_library(pstr_mpv SHARED pstr_mpv.cpp ass_overlay.cpp "${PSTR_FRAME_ROOT}/pstr_frame.c")
 target_include_directories(pstr_mpv PRIVATE "${PSTR_FRAME_ROOT}")
+# Optimised in debug builds too: it fills and blends whole pictures, and on a TV
+# box an unoptimised one is too slow to judge subtitles by.
+set_source_files_properties(ass_overlay.cpp PROPERTIES COMPILE_OPTIONS -O2)
 add_library(mpv SHARED IMPORTED)
 set_target_properties(mpv PROPERTIES
     IMPORTED_LOCATION "${PSTR_MPV_ROOT}/jniLibs/${ANDROID_ABI}/libmpv.so")
