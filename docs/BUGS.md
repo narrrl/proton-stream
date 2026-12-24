@@ -150,6 +150,34 @@ The first hardware run also found four defects in the harness itself and five in
 the release build; they are [B43](#b43--the-acceptance-harness-could-not-run-against-the-shipping-build)
 and [B44](#b44--r8-broke-the-app-under-instrumentation-in-five-places).
 
+### B85 — styled subtitles on a TV had the wrong font and flickered
+
+**Symptom.** On an Android TV that plays through direct output, styled (ASS)
+subtitles showed in a stand-in font, with apostrophes out of place, and signs
+animated frame by frame flickered. The same episodes were fine on a phone.
+
+**Cause.** With direct output mpv draws no subtitles, so `ass_overlay.cpp` draws
+them from the events mpv reports, and it differed from mpv in three ways.
+
+- It never had the fonts attached to the file. mpv does not say what is
+  attached, and libass fell back to a font of the device.
+- mpv reports only the events on screen now. The overlay took an event away when
+  the clock passed its end, a moment before mpv's next report arrived with the
+  event that follows. For a sign made of one event per video frame that is an
+  empty picture between two frames.
+- Each report replaced every event. libass keeps a line's place with its event,
+  so a line above another one jumped down when the lower one ended.
+
+**Fix.** `pstr_stream::files::read_fonts` reads the attached fonts through the
+block cache, and the overlay waits for them, for four seconds at most. An event
+now stays until mpv reports it gone, and one that is in the next report keeps
+its libass event.
+
+**Verified.** The overlay's own code, built on a desktop and fed by a real mpv
+with a sign of one event per frame: with reports 10 ms late, 79 of 231 redraws
+were empty before and none after. Font, size and place match mpv's own drawing.
+Not yet confirmed on a TV.
+
 ### B79 — a loaded file waited for its subtitle files on the desktop
 
 **Symptom.** None reported; found in the same review as B76. Expected: a

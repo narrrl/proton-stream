@@ -10,12 +10,20 @@
 
 #include <android/native_window.h>
 
+#include <chrono>
 #include <condition_variable>
 #include <cstdint>
 #include <functional>
 #include <mutex>
 #include <string>
 #include <thread>
+#include <vector>
+
+/// A font attached to the video.
+struct AssFont {
+    std::string name;
+    std::string bytes;
+};
 
 class AssOverlay {
   public:
@@ -34,6 +42,14 @@ class AssOverlay {
     /// The track's header (`sub-ass-extradata`): script info and styles.
     /// Empty drops the track, which clears the overlay.
     void set_header(std::string header);
+
+    /// The fonts of another file are on their way: nothing is drawn until
+    /// `set_fonts`, or for a few seconds at most, so that no line shows in a
+    /// stand-in font first.
+    void expect_fonts();
+
+    /// The fonts attached to the file, in place of the last file's.
+    void set_fonts(std::vector<AssFont> fonts);
 
     /// The events on screen now, as `sub-text/ass-full` gives them: one
     /// `Dialogue:` line each, with their own start and end.
@@ -60,6 +76,10 @@ class AssOverlay {
     uint64_t header_version_ = 0;
     std::string events_;
     uint64_t events_version_ = 0;
+    std::vector<AssFont> fonts_;
+    uint64_t fonts_version_ = 0;
+    bool fonts_expected_ = false;
+    std::chrono::steady_clock::time_point fonts_deadline_;
     int video_width_ = 0;
     int video_height_ = 0;
     std::thread thread_;

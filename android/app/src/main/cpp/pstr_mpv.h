@@ -1,5 +1,6 @@
 #pragma once
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -16,6 +17,14 @@ int64_t pstr_android_stream_open(uint64_t handle);
 /// waiting is dropped, so this is safe to call speculatively.
 void pstr_android_stream_cancel(uint64_t handle);
 void pstr_android_stream_release(uint64_t handle);
+/// Reads the fonts attached to a video and hands each to `take`, on the
+/// calling thread; name and bytes are borrowed for the call. False when not
+/// all could be read.
+bool pstr_android_stream_fonts(uint64_t handle,
+                               void (*take)(void *context, const char *name, const uint8_t *bytes, size_t size),
+                               void *context);
+/// Ends `pstr_android_stream_fonts` for this stream, now and later.
+void pstr_android_stream_fonts_cancel(uint64_t handle);
 /// Hands back a stream offered to libmpv that it never opened.
 void pstr_android_stream_release_unopened(uint64_t handle);
 #ifdef __cplusplus
