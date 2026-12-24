@@ -1,0 +1,1 @@
+Every title now has a picture. When no provider knows it, or posters and descriptions are off, the picture and the details come from your own files: a poster beside the video, the cover or tags inside it, or a frame of it. A setting turns this off. Posters also arrive before episode lists.

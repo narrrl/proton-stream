@@ -101,6 +101,20 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="2.13.0" date="2026-12-24">
+      <description>
+        <p>Pictures and details from your own videos.</p>
+        <ul>
+          <li>Every title has a picture, also with posters and descriptions off or when no provider knows the title: a poster beside the video, Proton's thumbnail, the cover inside the video, or a frame of it.</li>
+          <li>Names, descriptions, dates, genres and people come from an .nfo file or from the video's own tags, and running time, quality and languages from its tracks. A match from a provider still wins.</li>
+          <li>This reads about 4 to 16 MB of a video, once, for titles you look at. Phones and TVs wait for an unmetered connection, and "Use what the videos contain" in the settings turns it off.</li>
+          <li>Posters arrive sooner: every title is matched before episode lists are fetched.</li>
+          <li>Refreshing a public link no longer opens files that have not changed.</li>
+          <li>A connection that drops while several reads wait for the same key is tried again.</li>
+          <li>Dependencies with known vulnerabilities are updated, among them the TLS library.</li>
+        </ul>
+      </description>
+    </release>
     <release version="2.12.0" date="2026-12-23">
       <description>
         <p>One show, however many folders its seasons are in.</p>
