@@ -9,7 +9,7 @@ mod axion;
 mod files;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::ffi::c_void;
+use std::ffi::{CString, c_char, c_void};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 
@@ -1149,6 +1149,9 @@ pub struct AndroidStream {
     /// block — and a seek issued during one does not take effect until it
     /// finishes.
     cancel: tokio::sync::Notify,
+    /// Set for good once nobody wants the file's fonts any more; see
+    /// [`pstr_android_stream_fonts`].
+    fonts_unwanted: tokio::sync::watch::Sender<bool>,
     /// The registry id this stream was published under, once it has been.
     native_id: Mutex<Option<u64>>,
     /// How many of libmpv's streams have it open. mpv opens one file twice
@@ -1190,6 +1193,7 @@ impl AndroidStream {
             runtime,
             stream,
             cancel: tokio::sync::Notify::new(),
+            fonts_unwanted: tokio::sync::watch::Sender::new(false),
             native_id: Mutex::new(None),
             opens: AtomicUsize::new(0),
         }
@@ -1209,6 +1213,10 @@ impl AndroidStream {
         })
     }
 }
+
+/// Takes one attached font: `context`, its file name (UTF-8, terminated), its
+/// bytes and their count. Name and bytes are borrowed for the call.
+type TakeFont = unsafe extern "C" fn(*mut c_void, *const c_char, *const u8, usize);
 
 static NEXT_NATIVE_STREAM: AtomicU64 = AtomicU64::new(1);
 static NATIVE_STREAMS: OnceLock<Mutex<HashMap<u64, Arc<AndroidStream>>>> = OnceLock::new();
@@ -1282,6 +1290,67 @@ pub extern "C" fn pstr_android_stream_cancel(handle: u64) {
     });
 }
 
+/// Read the fonts attached to a published video, handing each to `take`, on the
+/// calling thread. Blocks for as long as that takes; ends early once
+/// [`pstr_android_stream_fonts_cancel`] is called for the stream or libmpv
+/// closes it. libmpv's own reads, and its cancel of them, are not affected.
+///
+/// Returns `false` when not every font could be read. Those that were have been
+/// handed over.
+///
+/// # Safety
+///
+/// `take` must be callable with `context` until this returns.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pstr_android_stream_fonts(
+    handle: u64,
+    take: TakeFont,
+    context: *mut c_void,
+) -> bool {
+    let Some(stream) = native_streams().lock().get(&handle).cloned() else {
+        return false;
+    };
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let mut unwanted = stream.fonts_unwanted.subscribe();
+        let video = &stream.stream;
+        let reading = pstr_stream::files::read_fonts(
+            video.size(),
+            |offset, length| video.read_range(offset, length),
+            |name, bytes| {
+                let name = CString::new(name).unwrap_or_default();
+                // SAFETY: the caller vouches for `take` and `context`; the name
+                // and the bytes outlive the call.
+                unsafe { take(context, name.as_ptr(), bytes.as_ptr(), bytes.len()) };
+            },
+        );
+        stream.runtime.block_on(async {
+            tokio::select! {
+                biased;
+                _ = unwanted.wait_for(|unwanted| *unwanted) => false,
+                result = reading => match result {
+                    Ok(()) => true,
+                    Err(error) => {
+                        log::warn!("reading a video's fonts failed: {error}");
+                        false
+                    }
+                },
+            }
+        })
+    }));
+    result.unwrap_or(false)
+}
+
+/// Stop reading a stream's fonts, now and later.
+#[unsafe(no_mangle)]
+pub extern "C" fn pstr_android_stream_fonts_cancel(handle: u64) {
+    let _ = std::panic::catch_unwind(|| {
+        let stream = native_streams().lock().get(&handle).cloned();
+        if let Some(stream) = stream {
+            stream.fonts_unwanted.send_replace(true);
+        }
+    });
+}
+
 /// libmpv opened the stream: its size, or `-1` for a handle that is not
 /// published. Counted, so that [`pstr_android_stream_release`] from the close
 /// of one open does not end another.
@@ -1319,6 +1388,9 @@ pub extern "C" fn pstr_android_stream_release(handle: u64) {
             });
             if last { streams.remove(&handle) } else { None }
         };
+        if let Some(stream) = &stream {
+            stream.fonts_unwanted.send_replace(true);
+        }
         drop(stream);
     });
 }
@@ -5421,13 +5493,10 @@ mod tests {
             "revision",
             vec![b"first".to_vec(), b"second".to_vec()],
         ));
-        let stream = Arc::new(AndroidStream {
+        let stream = Arc::new(AndroidStream::new(
             runtime,
-            stream: VideoStream::offline(node_uid("volume", "link"), blocks, 1024),
-            cancel: tokio::sync::Notify::new(),
-            native_id: Mutex::new(None),
-            opens: AtomicUsize::new(0),
-        });
+            VideoStream::offline(node_uid("volume", "link"), blocks, 1024),
+        ));
         let handle = stream.native_handle();
 
         assert_eq!(pstr_android_stream_size(handle), 11);
@@ -5450,13 +5519,10 @@ mod tests {
                 .expect("runtime"),
         );
         let blocks = Arc::new(MemoryBlocks::new("revision", vec![content.to_vec()]));
-        Arc::new(AndroidStream {
+        Arc::new(AndroidStream::new(
             runtime,
-            stream: VideoStream::offline(node_uid("volume", "link"), blocks, 1024),
-            cancel: tokio::sync::Notify::new(),
-            native_id: Mutex::new(None),
-            opens: AtomicUsize::new(0),
-        })
+            VideoStream::offline(node_uid("volume", "link"), blocks, 1024),
+        ))
         .native_handle()
     }
 
@@ -5485,6 +5551,55 @@ mod tests {
         assert_eq!(pstr_android_stream_size(unopened), -1);
         pstr_android_stream_release(opened);
         assert_eq!(pstr_android_stream_size(opened), -1);
+    }
+
+    #[test]
+    fn a_videos_fonts_are_handed_over_until_it_is_closed() {
+        /// One Matroska element with an 8-byte size.
+        fn el(id: &[u8], data: &[u8]) -> Vec<u8> {
+            let size = (data.len() as u64 | 1 << 56).to_be_bytes();
+            [id, &size, data].concat()
+        }
+        unsafe extern "C" fn take(
+            context: *mut c_void,
+            name: *const c_char,
+            bytes: *const u8,
+            size: usize,
+        ) {
+            // SAFETY: the test passes its own vector, and the name and bytes
+            // are valid for the call.
+            unsafe {
+                let name = std::ffi::CStr::from_ptr(name).to_str().unwrap().to_owned();
+                let bytes = std::slice::from_raw_parts(bytes, size).to_vec();
+                (*context.cast::<Vec<(String, Vec<u8>)>>()).push((name, bytes));
+            }
+        }
+
+        let font = [
+            el(&[0x46, 0x6E], b"Hand.otf"),
+            el(&[0x46, 0x60], b"font/otf"),
+            el(&[0x46, 0x5C], &[7; 40]),
+        ]
+        .concat();
+        let attachments = el(&[0x19, 0x41, 0xA4, 0x69], &el(&[0x61, 0xA7], &font));
+        let video = [
+            el(&[0x1A, 0x45, 0xDF, 0xA3], &[]),
+            el(&[0x18, 0x53, 0x80, 0x67], &attachments),
+        ]
+        .concat();
+        let handle = memory_stream(&video);
+        let mut fonts: Vec<(String, Vec<u8>)> = Vec::new();
+        let context = std::ptr::from_mut(&mut fonts).cast();
+
+        // SAFETY: `take` gets the vector it expects, which outlives the calls.
+        assert!(unsafe { pstr_android_stream_fonts(handle, take, context) });
+        assert_eq!(fonts, [("hand.otf".to_owned(), vec![7; 40])]);
+
+        pstr_android_stream_fonts_cancel(handle);
+        assert!(!unsafe { pstr_android_stream_fonts(handle, take, context) });
+        pstr_android_stream_release(handle);
+        assert!(!unsafe { pstr_android_stream_fonts(handle, take, context) });
+        assert_eq!(fonts.len(), 1);
     }
 
     /// The arrangement folds a franchise into its series, and the name

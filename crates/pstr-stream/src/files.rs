@@ -20,6 +20,7 @@
 
 use std::collections::HashSet;
 use std::future::Future;
+use std::ops::ControlFlow;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, OnceLock};
 
@@ -51,6 +52,11 @@ const HEAD_BYTES: u64 = 256 * 1024;
 /// worth downloading them for.
 const ATTACHMENTS_REACH: u64 = 8 * 1024 * 1024;
 const MAX_ATTACHMENTS: usize = 64;
+
+/// The most a file's fonts may take together. They are held in memory, and a
+/// TV has little of it. A font that would go past this is left out.
+const MAX_FONTS_BYTES: u64 = 96 * 1024 * 1024;
+const MAX_FONTS: usize = 512;
 
 /// How the shares are reached. Each front end has its own connection, its own
 /// way of renewing a session and its own offline files.
@@ -612,12 +618,42 @@ where
     let Some(at) = index.attachments.filter(|at| *at < size) else {
         return Ok(());
     };
+    let mut any = None;
+    each_attachment(size, at, ATTACHMENTS_REACH, MAX_ATTACHMENTS, read, |file| {
+        if let Some((picture, cover)) = file.picture() {
+            if cover {
+                any = Some(picture);
+                return ControlFlow::Break(());
+            }
+            any = any.or(Some(picture));
+        }
+        ControlFlow::Continue(())
+    })
+    .await?;
+    found.cover = any;
+    Ok(())
+}
+
+/// Hand `take` the header of each attached file, from the `Attachments`
+/// element at `at`, until it has seen enough: at most `most` files, none
+/// starting further than `reach` into them.
+async fn each_attachment<R, Fut>(
+    size: u64,
+    at: u64,
+    reach: u64,
+    most: usize,
+    read: &R,
+    mut take: impl FnMut(mkv::Attachment) -> ControlFlow<()>,
+) -> Result<()>
+where
+    R: Fn(u64, u64) -> Fut,
+    Fut: Future<Output = Result<Vec<u8>>>,
+{
     let Some((mut at, end)) = mkv::attachments_span(&read(at, 12).await?, at) else {
         return Ok(());
     };
-    let reach = end.min(size).min(at.saturating_add(ATTACHMENTS_REACH));
-    let mut any = None;
-    for _ in 0..MAX_ATTACHMENTS {
+    let reach = end.min(size).min(at.saturating_add(reach));
+    for _ in 0..most {
         if at >= reach {
             break;
         }
@@ -625,16 +661,62 @@ where
         let Some(file) = mkv::attachment(&bytes, at) else {
             break;
         };
-        if let Some((picture, cover)) = file.picture() {
-            if cover {
-                any = Some(picture);
-                break;
-            }
-            any = any.or(Some(picture));
-        }
         at = at.saturating_add(file.length);
+        if take(file).is_break() {
+            break;
+        }
     }
-    found.cover = any;
+    Ok(())
+}
+
+/// Read the fonts attached to a video through `read`, which answers a range of
+/// it, and hand each to `take` with its file name. A file without any, or one
+/// that is not Matroska, is an ordinary answer.
+///
+/// For the one player that draws styled subtitles without mpv: Android's
+/// direct output (`ass_overlay.cpp`). mpv does not say what is attached. It
+/// has read the same bytes itself by then, so most come out of the cache.
+pub async fn read_fonts<R, Fut>(
+    size: u64,
+    read: R,
+    mut take: impl FnMut(&str, Vec<u8>),
+) -> Result<()>
+where
+    R: Fn(u64, u64) -> Fut,
+    Fut: Future<Output = Result<Vec<u8>>>,
+{
+    let head = read(0, HEAD_BYTES.min(size)).await?;
+    let Some(at) = mkv::index(&head)
+        .and_then(|index| index.attachments)
+        .filter(|at| *at < size)
+    else {
+        return Ok(());
+    };
+    let mut fonts = Vec::new();
+    let mut total = 0u64;
+    each_attachment(size, at, u64::MAX, MAX_FONTS, &read, |file| {
+        if let Some(font) = file.font() {
+            let end = font.offset.checked_add(font.length);
+            let with = total.saturating_add(font.length);
+            if end.is_none_or(|end| end > size) {
+                return ControlFlow::Break(());
+            }
+            if with <= MAX_FONTS_BYTES {
+                total = with;
+                fonts.push((file.name, font));
+            } else {
+                tracing::warn!(
+                    bytes = font.length,
+                    "a font was left out, there are too many"
+                );
+            }
+        }
+        ControlFlow::Continue(())
+    })
+    .await?;
+    for (name, font) in fonts {
+        take(&name, read(font.offset, font.length).await?);
+    }
     Ok(())
 }
 

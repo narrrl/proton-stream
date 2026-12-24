@@ -356,4 +356,25 @@ impl Attachment {
             .starts_with("image/")
             .then(|| (data, self.name.starts_with("cover.")))
     }
+
+    /// The font, when it is one: by its type, or by its name for a file muxed
+    /// without the right one. The same rule as mpv's.
+    pub fn font(&self) -> Option<Embedded> {
+        const TYPES: [&str; 10] = [
+            "application/x-truetype-font",
+            "application/vnd.ms-opentype",
+            "application/x-font-otf",
+            "application/x-font-ttf",
+            "application/x-font",
+            "application/font-sfnt",
+            "font/collection",
+            "font/otf",
+            "font/sfnt",
+            "font/ttf",
+        ];
+        const ENDINGS: [&str; 4] = [".ttf", ".ttc", ".otf", ".otc"];
+        let is_font = TYPES.contains(&self.mime.as_str())
+            || ENDINGS.iter().any(|ending| self.name.ends_with(ending));
+        self.data.filter(|data| is_font && data.length > 0)
+    }
 }
