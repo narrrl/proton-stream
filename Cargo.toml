@@ -80,7 +80,7 @@ rusqlite = { version = "0.43", features = ["bundled"] }
 # Windows, the Keychain on macOS), never in the config file next to them.
 # Shared with proton-drive-linux and Proton Gallery, and it reads the entries
 # `keyring` 3 wrote, so nobody is signed out by the move.
-proton-auth-rs = "0.7.0"
+proton-auth-rs = { version = "0.7.2", features = ["session"] }
 proton-base-rs = "0.2"
 proton-media-rs = "0.7.0"
 proton-drive-tree-rs = "0.6.0"
