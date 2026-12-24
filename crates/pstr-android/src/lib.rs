@@ -5032,8 +5032,9 @@ fn episode_record(
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;
+    use std::ffi::{c_char, c_void};
     use std::sync::Arc;
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::atomic::Ordering;
 
     use parking_lot::Mutex;
     use pstr_core::library::TitleKind;
@@ -5066,10 +5067,10 @@ mod tests {
         AccentChoice, AndroidEngine, AndroidPaths, AndroidSecretStore, AndroidStream,
         AppearanceRecord, BridgeError, ChapterKind, ChapterRecord, FlavorChoice, PartialMarker,
         chapter_plan, match_record, news_since, node_uid, normalized_language, palette_record,
-        prepare_partial_file, pstr_android_stream_open, pstr_android_stream_read,
-        pstr_android_stream_release, pstr_android_stream_release_unopened,
-        pstr_android_stream_size, read_partial_marker, resume_position, skip_offer, title_metadata,
-        write_partial_marker,
+        prepare_partial_file, pstr_android_stream_fonts, pstr_android_stream_fonts_cancel,
+        pstr_android_stream_open, pstr_android_stream_read, pstr_android_stream_release,
+        pstr_android_stream_release_unopened, pstr_android_stream_size, read_partial_marker,
+        resume_position, skip_offer, title_metadata, write_partial_marker,
     };
 
     fn appearance_of(flavor: FlavorChoice) -> AppearanceRecord {
