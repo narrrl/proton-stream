@@ -14,18 +14,28 @@ random-access reader, was welded to the *authenticated* client. Undoing that wel
 
 ## Crates
 
+```mermaid
+graph TD
+    APP["pstr-app: desktop (bin proton-stream)"]
+    AND["pstr-android: UniFFI for Android and iOS"]
+    CLI["pstr-cli (bin pstr)"]
+    PLAYER["pstr-player: libmpv"]
+    STREAM["pstr-stream: seekable bytes"]
+    META["pstr-meta: titles and artwork"]
+    CORE["pstr-core: shares, catalog, crawl, sync"]
+    SHARED["proton-media-rs, proton-drive-tree-rs, proton-auth-rs, proton-base-rs"]
+    SDK["proton-drive-rs, proton-sdk"]
+
+    APP --> PLAYER & META
+    CLI --> PLAYER & META
+    AND --> STREAM & META
+    PLAYER --> STREAM
+    STREAM --> CORE
+    META --> CORE
+    CORE --> SHARED --> SDK
 ```
-pstr-app (bin: proton-stream)     pstr-cli (bin: pstr)
-     │                                  │
-     ├── pstr-player ── libmpv          │
-     │       │  stream_cb + render API  │
-     │       ▼                          │
-     └── pstr-stream ───────────────────┤
-             │                          │
-             └── pstr-core ─────────────┘
-                     │
-              proton-drive-rs ──▶ proton-sdk
-```
+
+An arrow means "depends on". Where a crate also depends on one further down, the arrow is left out.
 
 - **`pstr-core`** — the share list and its secrets, the catalog database, the
   filename parser, and the crawl. Knows nothing about playback or pixels.
@@ -53,6 +63,9 @@ pstr-app (bin: proton-stream)     pstr-cli (bin: pstr)
   time (`tracks.rs`) and selected through `aid`/`sid`; the *language* of a choice
   is carried to the next file with `alang`/`slang`, which is what makes "Japanese
   audio" hold for the rest of a season.
+- **`pstr-meta`** — what the providers say about a title, and the artwork.
+- **`pstr-android`** — the interface the Android and iOS apps use, generated with
+  UniFFI. The phones bring their own player; see [MOBILE.md](MOBILE.md).
 - **`pstr-app`** — the egui UI. Three threads' worth of work kept apart: the UI
   thread only draws, an `Engine` runs everything with a network or a disk in it
   on the tokio runtime and answers with events, and a player thread owns mpv for
