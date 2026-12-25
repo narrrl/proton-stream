@@ -139,9 +139,25 @@ added at 0), newest by air date, highest rated, most popular.
 provider id — their own, a related one, or one their episode walk passed
 through. The grid folds each franchise into its lead (the first series to air,
 else the first film) with a `+N` badge; the stack button beside the sort turns
-that off. The title page shows the whole franchise in release order. On the
-library this was built against: Evangelion ×4, Made in Abyss ×4, Heaven's Feel
+that off. On the library this was built against: Evangelion ×4, Made in Abyss ×4, Heaven's Feel
 ×3, Mushishi with its OVA, Jujutsu Kaisen with *0*, Chainsaw Man with *Reze*.
+
+**Watch order.** `pstr_core::franchise::parts` turns a franchise into the one
+list every title page shows: each season of each title, each film and each
+special is a part, whether the library holds it as a season or as a title of its
+own. Release order: a title's start date, and for a later season its own
+entry's, else its first episode's air date, else its entry's year, never before
+the season it follows; season 0 and files that state no season go last. A name
+loses what the franchise shares (`Dawn of the Deep Soul`, `Magia Record`)
+unless too little is left to read, and a season whose entry says nothing more is
+`Season 2`. `TitleDetails::relations` keeps what each related entry is
+(`SIDE_STORY`, `SUMMARY`, `ALTERNATIVE`, and `SPIN_OFF`, which still groups
+nothing): walked outwards from the lead, it says which parts are a side story, a
+recap or a retelling, and *Next* passes over those. It raised
+`TitleDetails::REVISION` to 4, so stored matches are fetched again by id on the
+next match run; until then the list only lacks those words. The desktop's
+`ui::watch_order`, Android's `WatchOrder` and `TvTitle`, and iOS's `WatchOrder`
+draw it, the last three from `TitleRecord::franchise`.
 
 **Shelves.** `pstr_core::shelves::pick`: airing now, then directors, studios
 and genres, each only when it spans three *franchises* — Made in Abyss's four
@@ -189,7 +205,7 @@ returns the grid's tiles and the shelves as keys into `library`'s titles, and
 each `TitleRecord` carries its display name, franchise and details. The
 library's bar has a sort menu with the franchise toggle in it; the grid shows
 `+N` on a folded tile and up to three shelves above it; the title page has the
-same facts, tags and franchise row as the desktop's; *Title names* is in
+same facts, tags and watch order as the desktop's; *Title names* is in
 Settings → Appearance. Android's grid is always covers, so it has no
 *Library tiles* choice.
 

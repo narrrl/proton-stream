@@ -3,7 +3,6 @@ package io.narl.protonstream.ui.tv
 import io.narl.protonstream.ui.copperStar
 import io.narl.protonstream.ui.starIcon
 import io.narl.protonstream.ui.theme.CORNER
-import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -46,7 +46,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -67,21 +66,28 @@ import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.OutlinedButton
 import androidx.tv.material3.OutlinedButtonDefaults
+import androidx.tv.material3.SelectableSurfaceDefaults
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import io.narl.protonstream.ui.RemoteArtwork
+import io.narl.protonstream.ui.Stands
 import io.narl.protonstream.ui.formatRuntime
 import io.narl.protonstream.ui.heading
+import io.narl.protonstream.ui.hereIndex
 import io.narl.protonstream.ui.nextUpIndex
 import io.narl.protonstream.ui.onMenuKey
+import io.narl.protonstream.ui.stands
 import io.narl.protonstream.ui.statusText
 import io.narl.protonstream.ui.theme.AccentProgress
+import io.narl.protonstream.ui.thumbnailFrom
 import io.narl.protonstream.ui.thumbnailSource
 import io.narl.protonstream.ui.timeLeft
 import io.narl.protonstream.ui.tryFocus
+import io.narl.protonstream.ui.watched
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import uniffi.pstr_android.EpisodeRecord
+import uniffi.pstr_android.FranchisePartRecord
 import uniffi.pstr_android.SeasonRecord
 import uniffi.pstr_android.TitleRecord
 
@@ -94,15 +100,18 @@ internal class TitleActions(
     /** Several episodes seen or unseen at once, named for the message. */
     val onMarkEpisodes: (List<EpisodeRecord>, Boolean, String) -> Unit,
     val onOpenTitle: (TitleRecord) -> Unit,
+    /** Go to a part of the franchise that is on another title's page. */
+    val onOpenPart: (FranchisePartRecord) -> Unit = {},
 )
 
 /**
  * One title on a television: its backdrop behind it, what it is and the button
- * that plays it, then its seasons and episodes, then what else is like it.
+ * that plays it, then the parts of its franchise in order, the episodes of the
+ * one picked, and what else is like it.
  *
  * Opens with Play focused, so OK straight away does what most visits are for.
  * Down goes through the page a step at a time: the buttons, which run onto a
- * second row where "Resume" is long, then the season chips. From the last of
+ * second row where "Resume" is long, then the watch order. From the last of
  * them it goes to the episode Play would play, past the episodes before it: in
  * a season of a hundred that was eighty presses.
  */
@@ -112,7 +121,9 @@ internal fun TvTitle(
     title: TitleRecord,
     playerReady: Boolean,
     actions: TitleActions,
-    franchise: List<TitleRecord> = emptyList(),
+    /** The season to open on, for one picked on another title's page. */
+    openSeason: Int? = null,
+    titleOf: (String) -> TitleRecord? = { null },
     moreLike: List<TitleRecord> = emptyList(),
     page: LazyListState = rememberLazyListState(),
 ) {
@@ -121,8 +132,9 @@ internal fun TvTitle(
     val upNext = playlist.getOrNull(nextUp)
     var seasonIndex by remember(title.key) {
         mutableIntStateOf(
-            title.seasons.indexOfFirst { season -> season.episodes.any { it.linkId == upNext?.linkId } }
-                .coerceAtLeast(0),
+            openSeason?.takeIf { it in title.seasons.indices }
+                ?: title.seasons.indexOfFirst { season -> season.episodes.any { it.linkId == upNext?.linkId } }
+                    .coerceAtLeast(0),
         )
     }
     val season = title.seasons.getOrNull(seasonIndex)
@@ -133,7 +145,9 @@ internal fun TvTitle(
     // The row of the episode Play would play, where the picked season holds it.
     val active = remember { FocusRequester() }
     val activeIndex = season?.episodes?.indexOfFirst { it.linkId == upNext?.linkId } ?: -1
-    val firstEpisodeItem = if (title.seasons.size > 1) 2 else 1
+    val parts = title.franchise
+    val here = parts.hereIndex(title.key, seasonIndex)
+    val firstEpisodeItem = if (parts.isNotEmpty()) 2 else 1
     val scope = rememberCoroutineScope()
     val toActive = {
         val target = firstEpisodeItem + activeIndex
@@ -146,7 +160,7 @@ internal fun TvTitle(
     }
     // Which row of the header's buttons has the focus, and whether it is the last.
     val rows = remember { ButtonRows() }
-    val pickedSeason = remember { FocusRequester() }
+    val shownPart = remember { FocusRequester() }
 
     Box(Modifier.fillMaxSize()) {
         PageBackdrop(title, height = 0.85f)
@@ -207,7 +221,7 @@ internal fun TvTitle(
                             Modifier
                                 .padding(top = 20.dp, end = TV_SIDE)
                                 .onPlaced { rows.height = it.size.height }
-                                .onDown { title.seasons.size <= 1 && activeIndex >= 0 && rows.onLast && run { toActive(); true } },
+                                .onDown { parts.isEmpty() && activeIndex >= 0 && rows.onLast && run { toActive(); true } },
                             horizontalArrangement = Arrangement.spacedBy(16.dp),
                             verticalArrangement = Arrangement.spacedBy(16.dp),
                             itemVerticalAlignment = Alignment.CenterVertically,
@@ -281,25 +295,29 @@ internal fun TvTitle(
                         }
                     }
                 }
-                if (title.seasons.size > 1) {
-                    item(key = "seasons") {
-                        // Down onto the chips lands on the season shown, not on
+                if (parts.isNotEmpty()) {
+                    item(key = "parts") {
+                        // Down onto the row lands on the part shown, not on
                         // whichever sits level with the button left.
-                        TvFilterRow(
+                        CardRow(
+                            listOfNotNull("Watch order", "${here + 1} of ${parts.size}".takeIf { here >= 0 }).joinToString("  ·  "),
                             Modifier
-                                .onDown { activeIndex >= 0 && run { toActive(); true } }
-                                .focusRestorer(pickedSeason)
-                                .focusGroup(),
-                            rememberLazyListState(initialFirstVisibleItemIndex = seasonIndex),
+                                .padding(top = 16.dp)
+                                .onDown { activeIndex >= 0 && run { toActive(); true } },
+                            rememberLazyListState(initialFirstVisibleItemIndex = here.coerceAtLeast(0)),
+                            enter = shownPart,
                         ) {
-                            itemsIndexed(title.seasons) { index, it ->
-                                TvFilterChip(
-                                    selected = index == seasonIndex,
-                                    onClick = { seasonIndex = index },
-                                    modifier = if (index == seasonIndex) Modifier.focusRequester(pickedSeason) else Modifier,
-                                ) {
-                                    Text(it.label)
-                                }
+                            itemsIndexed(parts, key = { _, part -> "${part.key}#${part.season}" }) { at, part ->
+                                PartCard(
+                                    part,
+                                    at + 1,
+                                    parts.stands(at, here),
+                                    titleOf(part.key),
+                                    onClick = {
+                                        if (part.key == title.key) seasonIndex = part.season.toInt() else actions.onOpenPart(part)
+                                    },
+                                    modifier = if (at == here) Modifier.focusRequester(shownPart) else Modifier,
+                                )
                             }
                         }
                     }
@@ -319,19 +337,6 @@ internal fun TvTitle(
                                 .padding(top = if (index == 0) 16.dp else 0.dp)
                                 .then(if (index == activeIndex) Modifier.focusRequester(active) else Modifier),
                         )
-                    }
-                }
-                if (franchise.size > 1) {
-                    item(key = "franchise") {
-                        CardRow("In this franchise", Modifier.padding(top = 24.dp)) {
-                            items(franchise, key = { it.key }) { other ->
-                                PosterCard(
-                                    other,
-                                    { if (other.key != title.key) actions.onOpenTitle(other) },
-                                    { titleMenu = other },
-                                )
-                            }
-                        }
                     }
                 }
                 if (moreLike.isNotEmpty()) {
@@ -489,11 +494,100 @@ private fun EpisodeLine(
     }
 }
 
+/**
+ * One part of the franchise: its cover, its place in the order and what it is.
+ * The phone's card, at a television's size.
+ */
+@Composable
+private fun PartCard(
+    part: FranchisePartRecord,
+    place: Int,
+    stands: Stands,
+    title: TitleRecord?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(CORNER.dp)
+    val here = stands == Stands.Here
+    Surface(
+        selected = here,
+        onClick = { if (!here) onClick() },
+        modifier = modifier.size(PART_WIDTH, PART_HEIGHT),
+        shape = SelectableSurfaceDefaults.shape(shape),
+        colors = SelectableSurfaceDefaults.colors(
+            containerColor = scheme.surfaceVariant,
+            contentColor = scheme.onSurface,
+            focusedContainerColor = scheme.surfaceVariant,
+            focusedContentColor = scheme.onSurface,
+            selectedContainerColor = scheme.secondaryContainer,
+            selectedContentColor = scheme.onSurface,
+            focusedSelectedContainerColor = scheme.secondaryContainer,
+            focusedSelectedContentColor = scheme.onSurface,
+        ),
+        scale = SelectableSurfaceDefaults.scale(focusedScale = 1.03f, focusedSelectedScale = 1.03f),
+        border = SelectableSurfaceDefaults.border(
+            focusedBorder = focusBorder(shape),
+            focusedSelectedBorder = focusBorder(shape),
+        ),
+    ) {
+        Row(Modifier.fillMaxSize()) {
+            RemoteArtwork(
+                part.posterUrl,
+                part.name,
+                Modifier.fillMaxHeight().aspectRatio(2f / 3f).clearAndSetSemantics {},
+                fallback = part.thumbnailFrom(title),
+                labelled = false,
+                maxEdge = PART_HEIGHT,
+            )
+            Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp).weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        listOfNotNull(place.toString(), stands.word).joinToString("  ·  "),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (stands == Stands.Elsewhere) scheme.onSurfaceVariant else scheme.border,
+                        maxLines = 1,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (part.watched) {
+                        Icon(
+                            Icons.Default.CheckCircle,
+                            contentDescription = "Watched",
+                            tint = scheme.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
+                Text(
+                    part.name,
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    part.facts,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                part.progress?.takeIf { !part.watched }?.let { seen ->
+                    AccentProgress(progress = { seen.toFloat() }, modifier = Modifier.padding(top = 6.dp))
+                }
+            }
+        }
+    }
+}
+
 /** How far across the header runs, leaving the backdrop clear to its right. */
 private const val HEADER_WIDTH = 0.62f
 
 /** How far across an episode runs: a line of synopsis, not a paragraph. */
 private const val EPISODE_WIDTH = 0.8f
+
+private val PART_WIDTH = 300.dp
+private val PART_HEIGHT = 112.dp
 
 private val TITLE_LOGO = 88.dp
 private val STILL_WIDTH = 176.dp

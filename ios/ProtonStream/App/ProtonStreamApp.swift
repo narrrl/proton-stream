@@ -92,6 +92,9 @@ struct RootView: View {
     // so a reload that renames a season updates the open screen.
     @SceneStorage("destination") private var destination: Destination = .library
     @SceneStorage("selectedTitle") private var selectedTitleKey: String?
+    /// The part of a franchise that title was opened at from another one's
+    /// page: which season to show, until the page is left.
+    @State private var selectedPart: FranchisePartRecord?
     @State private var incomingLink: String?
     @State private var host = PlayerHost.shared
     /// What a genre, studio or director chip opened, over the library pane,
@@ -181,6 +184,9 @@ struct RootView: View {
             destination = .shares
             selectedTitleKey = nil
             if host.isOpen { host.minimized = true }
+        }
+        .onChange(of: selectedTitleKey) { _, key in
+            if selectedPart?.key != key { selectedPart = nil }
         }
     }
 
@@ -306,7 +312,12 @@ struct RootView: View {
             title: selected,
             onPlay: { _, index in host.play(selected, at: index) },
             onBack: { withAnimation(.easeOut(duration: 0.25)) { selectedTitleKey = nil } },
-            franchise: selected.franchise.compactMap { model.index.byKey[$0] },
+            openSeason: selectedPart.flatMap { $0.key == selected.key ? Int($0.season) : nil },
+            onOpenPart: { part in
+                selectedPart = part
+                selectedTitleKey = part.key
+            },
+            titleOf: { model.index.byKey[$0] },
             onOpenTitle: { selectedTitleKey = $0.key },
             moreLike: similar.compactMap { model.index.byKey[$0] },
             onBrowse: { facet in

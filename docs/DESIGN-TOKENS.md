@@ -229,7 +229,7 @@ of egui's own in new code:
   description on the left and the control on the right (the libadwaita
   preferences pattern `proton-drive-linux` uses).
 - `segmented`: pills on a shared track, for picking one of a few values
-  (library filter, season).
+  (library filter, the season in the player's episode list).
 - `chip`: a small rounded fact, such as a genre.
 - `watched_mark`, `download_button`: the round icon buttons on an episode row.
 

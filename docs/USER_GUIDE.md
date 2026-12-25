@@ -130,8 +130,8 @@ one title with its seasons in order:
 
 - A season has the number AniList gives it. The second half of a season goes in with the first
   half when its files count on from there. An arc that is no numbered season shows its own name.
-- Films, specials and shows that continue under another name stay titles of their own, under **In
-  this franchise**.
+- Films, specials and shows that continue under another name stay titles of their own. They stand
+  between the seasons in the [watch order](#watch-order) on each title's page.
 - A folder whose episode numbers are already taken, such as a second copy of a season, stays a
   title of its own.
 - Your files and folders in Drive are not changed, and what you have watched stays watched.
@@ -159,13 +159,12 @@ top.
   several folders has one match for each: choose the **Folder** first. **More on AniList** opens
   the title's page there.
 - In a window about 1,150 points wide or wider, the page is two columns: the picture, the name,
-  the buttons, the description, the franchise and the cast on the left, and the seasons and
-  their episodes on the right. Each column scrolls on its own, and the list opens on the episode
-  that plays next. The season buttons stay at the top of the list while it scrolls. In a
-  narrower window it is one page, as before.
+  the buttons, the description and the cast on the left, and the watch order and the episodes on
+  the right. Each column scrolls on its own, and the list opens on the episode that plays next.
+  The watch order stays at the top of the list while it scrolls. In a narrower window it is one
+  page, as before.
 - Each season has **Mark season watched** and **Download season**. A film, or any title that is
-  a single file, has neither: the buttons under its name do the same. A show with more than five
-  seasons lists them in a drop-down instead of a row of buttons.
+  a single file, has neither: the buttons under its name do the same.
 - With posters and descriptions on, a chip under the name says where the show stands: **Airing**
   with the day the next episode comes out, **Finished**, **Upcoming**, **On hiatus** or
   **Cancelled**. For an anime whose seasons AniList lists separately, this is the latest season
@@ -176,7 +175,6 @@ top.
 - Each episode shows a tick when you have watched it, at the end of its row and in the corner of
   its picture. Right-click an episode and choose **Mark
   watched up to here** to tick it and every episode before it.
-- **In this franchise** lists the other parts of the series, when posters and descriptions are on.
 - **More like this**, under the episodes, lists titles in your library that share the most with
   this one: its director, studio, genres, tags and format. It leaves out the title's own
   franchise, and shows one title from each other franchise. It needs posters and descriptions.
@@ -195,6 +193,28 @@ top.
   on the library's banner the poster itself beside it.
 - Small marks under the name say what most of the files are, when their names say it: **4K**,
   **1080p**, **HDR**, **10-bit** or **Dual audio**.
+
+### Watch order
+
+<img src="../images/desktop-watch-order.png" alt="The watch order on a film's page: the series and the films in one numbered row" width="820">
+
+A title that is part of something larger has a **Watch order** row over its episodes: every season,
+film and special of the franchise that is in your library, in the order they came out. It is the
+same row on every title's page, on the desktop, the phone, the TV and iOS, and the only place to
+change season.
+
+- Each card has its own poster, its place in the order, its name without the part all of them
+  share, and what it is: **Season 2**, **Film**, **OVA** or **Special**, with the year.
+- The card you are on is marked **Here** and the one to go on to **Next**. **Next** passes over a
+  recap or a side story while you follow the main story.
+- **Side story**, **Spin-off**, **Recap** and **Retelling** mark what stands beside the main story,
+  as AniList has it. Titles matched before this version get these words the next time the app looks
+  up posters and descriptions.
+- A bar shows how much of a part you have watched, and a tick that you have watched all of it.
+- Choosing a season of the title you are on changes the episodes under the row. Choosing anything
+  else opens its page.
+- A title that stands alone has no such row. Without posters and descriptions, only the seasons of
+  one show are known to belong together, so the row holds those.
 
 ### Titles without a match
 
@@ -221,12 +241,13 @@ The page opens on the episodes, so the next one is on the first screen.
   left: **Resume S02E04 · 18 min left**.
 - Under it are **My List**, **Download** and **More**. **More** has **Start over**, **Change
   match**, **Trailer** and the provider's page.
-- A title with other parts, such as a series with a film, has a row of them under the buttons.
-  Tap one to open it.
+- A title with other parts, such as more seasons or a film, has the [watch order](#watch-order)
+  under the buttons. Tap a card to go to it.
 - **Episodes** and **About** sit under that. **About** has the full description, the
-  genres, studio and director, the cast and the rest of the franchise. Before you start a show,
-  the first two lines of its description show above the tabs; tap them to open **About**.
-- The tabs and the season picker stay at the top of the screen while you scroll a long season.
+  genres, studio and director, and the cast. Before you start a show, the first two lines of its
+  description show above the tabs; tap them to open **About**.
+- The tabs, and the buttons for the whole season, stay at the top of the screen while you scroll a
+  long season.
 - Each episode row shows its number and name, how long it runs and how much is left. Tap the
   row to play it. The **⋮** button, or a long press, has **Mark watched**, **Mark watched up to
   here** and **Show details**, which adds the air date, the file size and the episode's

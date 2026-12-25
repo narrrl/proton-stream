@@ -88,6 +88,7 @@ import io.narl.protonstream.ui.label
 import io.narl.protonstream.ui.tryFocus
 import kotlinx.coroutines.delay
 import uniffi.pstr_android.BrowseFacet
+import uniffi.pstr_android.FranchisePartRecord
 import uniffi.pstr_android.SeasonRecord
 import uniffi.pstr_android.TitleRecord
 
@@ -134,6 +135,9 @@ fun TvApp(
     val snackbars = remember { SnackbarHostState() }
     var place by rememberSaveable { mutableStateOf(Place.Home) }
     var selectedTitleKey by rememberSaveable { mutableStateOf<String?>(null) }
+    // The part of a franchise that title was opened at from another one's page:
+    // which season to show, until the page is left.
+    var selectedPart by remember { mutableStateOf<FranchisePartRecord?>(null) }
     var playingTitleKey by rememberSaveable { mutableStateOf<String?>(null) }
     // The episode by its share and link, not its place in the playlist: a
     // reload can put another episode at that place. See `PlayingEpisode`.
@@ -262,6 +266,7 @@ fun TvApp(
             openedFrom?.let(returnTo) ?: run { returnFocusTo = lastTitle }
             openedFrom = null
         }
+        if (selectedPart?.key != selectedTitleKey) selectedPart = null
         lastTitle = selectedTitleKey
     }
     // A card that is no longer in its row — the shelf emptied, a filter hid
@@ -428,6 +433,11 @@ fun TvApp(
                         ) {
                             Page(
                                 selectedTitle = selectedTitle,
+                                openSeason = selectedPart?.takeIf { it.key == selectedTitleKey }?.season?.toInt(),
+                                onOpenPart = { part ->
+                                    selectedPart = part
+                                    selectedTitleKey = part.key
+                                },
                                 browsing = browsing,
                                 place = place,
                                 model = model,
@@ -497,6 +507,8 @@ fun TvApp(
 @Composable
 private fun Page(
     selectedTitle: TitleRecord?,
+    openSeason: Int?,
+    onOpenPart: (FranchisePartRecord) -> Unit,
     browsing: BrowseFacet?,
     place: Place,
     model: AppViewModel,
@@ -537,8 +549,10 @@ private fun Page(
                     onSetTitleWatched = model::setTitleWatched,
                     onMarkEpisodes = model::markEpisodes,
                     onOpenTitle = homeActions.onOpen,
+                    onOpenPart = onOpenPart,
                 ),
-                franchise = selectedTitle.franchise.mapNotNull(state.byKey::get),
+                openSeason = openSeason,
+                titleOf = state.byKey::get,
                 moreLike = similar.mapNotNull(state.byKey::get),
                 page = titlePage,
             )

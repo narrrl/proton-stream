@@ -10,7 +10,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.derivedStateOf
@@ -94,19 +93,17 @@ import io.narl.protonstream.ui.theme.EdgedButton
 import io.narl.protonstream.ui.theme.QuietButton
 import io.narl.protonstream.ui.theme.TonalButton
 import io.narl.protonstream.ui.theme.solid
-import androidx.compose.foundation.border
 import uniffi.pstr_android.BrowseFacet
 import uniffi.pstr_android.CastRecord
 import androidx.compose.material.icons.filled.Movie
 import uniffi.pstr_android.TitleRecord
 import uniffi.pstr_android.TitleType
 import uniffi.pstr_android.EpisodeRecord
+import uniffi.pstr_android.FranchisePartRecord
 import uniffi.pstr_android.SeasonRecord
 import uniffi.pstr_android.MatchRecord
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.material3.FilterChip
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.ui.graphics.Brush
@@ -133,8 +130,11 @@ internal fun TitleScreen(
     padding: PaddingValues,
     /** Several episodes seen or unseen at once, named for the message. */
     onMarkEpisodes: (List<EpisodeRecord>, Boolean, String) -> Unit = { _, _, _ -> },
-    /** Every title of its franchise, in release order, this one included. */
-    franchise: List<TitleRecord> = emptyList(),
+    /** The season to open on, for one picked on another title's page; the one Play would play in otherwise. */
+    openSeason: Int? = null,
+    /** Go to a part of the franchise that is on another title's page. */
+    onOpenPart: (FranchisePartRecord) -> Unit = {},
+    titleOf: (String) -> TitleRecord? = { null },
     onOpenTitle: (TitleRecord) -> Unit = {},
     onSetOnList: (TitleRecord, Boolean) -> Unit = { _, _ -> },
     /** The titles most like it, best first. */
@@ -173,8 +173,9 @@ internal fun TitleScreen(
     // that matters.
     var seasonIndex by remember(title.key) {
         mutableStateOf(
-            title.seasons.indexOfFirst { season -> season.episodes.any { it.linkId == upNext?.linkId } }
-                .coerceAtLeast(0),
+            openSeason?.takeIf { it in title.seasons.indices }
+                ?: title.seasons.indexOfFirst { season -> season.episodes.any { it.linkId == upNext?.linkId } }
+                    .coerceAtLeast(0),
         )
     }
     val season = title.seasons.getOrNull(seasonIndex)
@@ -219,23 +220,22 @@ internal fun TitleScreen(
         val tabbed = playlist.size > 1
         var tab by rememberSaveable(title.key) { mutableStateOf(initialTab) }
         val showing = if (tabbed) tab else TitleTab.About
-        val seasonPicker = @Composable { modifier: Modifier ->
+        val seasonBar = @Composable { modifier: Modifier ->
             SeasonBar(
                 title = title,
                 seasonIndex = seasonIndex,
-                onPick = { seasonIndex = it },
                 onMarkEpisodes = onMarkEpisodes,
                 onDownload = { episodes, label -> download(episodes, label) },
                 modifier = modifier,
             )
         }
-        val tabsAndSeasons = @Composable {
+        val tabsAndSeason = @Composable {
             Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)) {
                 if (tabbed) {
                     TitleTabs(tab, { tab = it }, Modifier.padding(horizontal = side + 16.dp))
                 }
                 if (showing == TitleTab.Episodes) {
-                    seasonPicker(Modifier.padding(start = side + 16.dp, end = side + 4.dp, top = 4.dp))
+                    seasonBar(Modifier.padding(start = side + 16.dp, end = side + 4.dp, top = 4.dp))
                 }
             }
         }
@@ -423,15 +423,24 @@ internal fun TitleScreen(
                     }
                 }
             }
-            // On the page and not only under About: the library folds a film
-            // into its series' tile, and this is the way to it from there.
-            if (franchise.size > 1) {
+            // Over the tabs, so it is there whichever is open: the library folds
+            // a film into its series' tile, and this is the way to it.
+            if (title.franchise.isNotEmpty()) {
                 item(key = "parts") {
-                    FranchiseChips(franchise, title.key, onOpenTitle, PaddingValues(horizontal = side + 16.dp))
+                    WatchOrder(
+                        title.franchise,
+                        here = title.franchise.hereIndex(title.key, seasonIndex),
+                        onOpen = { part ->
+                            if (part.key == title.key) seasonIndex = part.season.toInt() else onOpenPart(part)
+                        },
+                        contentPadding = PaddingValues(horizontal = side + 16.dp),
+                        modifier = Modifier.padding(top = 8.dp),
+                        titleOf = titleOf,
+                    )
                 }
             }
             if (tabbed || showing == TitleTab.Episodes) {
-                item(key = "tabs") { tabsAndSeasons() }
+                item(key = "tabs") { tabsAndSeason() }
             }
             when (showing) {
                 TitleTab.Episodes -> season?.let { shown ->
@@ -491,25 +500,6 @@ internal fun TitleScreen(
                             }
                         }
                     }
-                    if (franchise.size > 1) {
-                        item(key = "franchise") {
-                            Column(Modifier.padding(top = 12.dp)) {
-                                Text(
-                                    "In this franchise",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    modifier = Modifier.padding(horizontal = side + 16.dp),
-                                )
-                                LazyRow(
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                    contentPadding = PaddingValues(start = side + 16.dp, end = side + 16.dp, top = 10.dp),
-                                ) {
-                                    items(franchise, key = { it.key }) { member ->
-                                        FranchiseTile(member, here = member.key == title.key) { onOpenTitle(member) }
-                                    }
-                                }
-                            }
-                        }
-                    }
                     // A film has its one file here, under what it is about,
                     // where its download can be followed.
                     if (!tabbed) {
@@ -549,21 +539,20 @@ internal fun TitleScreen(
                             contentPadding = PaddingValues(start = side + 16.dp, end = side + 16.dp, top = 10.dp),
                         ) {
                             items(moreLike, key = { it.key }) { other ->
-                                FranchiseTile(other, here = false) { onOpenTitle(other) }
+                                CoverTile(other) { onOpenTitle(other) }
                             }
                         }
                     }
                 }
             }
         }
-        // The tabs and the season picker stay under the bar once the list has
-        // scrolled them up to it: a forty-episode season is a long way back up
-        // to change season. Drawn over the list rather than as a sticky item,
+        // The tabs and what is done to the whole season stay under the bar once
+        // the list has scrolled them up to it. Drawn over the list rather than as a sticky item,
         // so pinning them moves nothing.
         val barBottom = with(LocalDensity.current) {
             WindowInsets.statusBars.getTop(this) + TITLE_BAR.roundToPx()
         }
-        val tabsIndex = if (franchise.size > 1) TABS_INDEX + 1 else TABS_INDEX
+        val tabsIndex = if (title.franchise.isNotEmpty()) TABS_INDEX + 1 else TABS_INDEX
         val pinned by remember(list, tabsIndex) {
             derivedStateOf {
                 val tabs = list.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "tabs" }
@@ -574,7 +563,7 @@ internal fun TitleScreen(
             }
         }
         if (pinned && (tabbed || showing == TitleTab.Episodes)) {
-            Box(Modifier.padding(top = with(LocalDensity.current) { barBottom.toDp() })) { tabsAndSeasons() }
+            Box(Modifier.padding(top = with(LocalDensity.current) { barBottom.toDp() })) { tabsAndSeason() }
         }
         TitleBar(title.displayName, list, with(LocalDensity.current) { backdropHeight.toPx() }, onBack)
     }
@@ -593,48 +582,9 @@ internal enum class TitleTab(val label: String) { Episodes("Episodes"), About("A
 
 /**
  * Where the tabs sit among the list's items: after the backdrop and the
- * heading, and one further down under a franchise's chips.
+ * heading, and one further down under a franchise's parts.
  */
 private const val TABS_INDEX = 2
-
-/**
- * The parts of the franchise as one line of chips, in release order with the
- * open one picked: from a series to its film and back. The covers are under
- * About; a row of them here put the episodes below the fold.
- */
-@Composable
-private fun FranchiseChips(
-    franchise: List<TitleRecord>,
-    openKey: String,
-    onOpen: (TitleRecord) -> Unit,
-    contentPadding: PaddingValues,
-) {
-    val here = franchise.indexOfFirst { it.key == openKey }.coerceAtLeast(0)
-    LazyRow(
-        modifier = Modifier.semantics { contentDescription = "In this franchise" },
-        // A long franchise opens on the part shown, not on its first.
-        state = rememberLazyListState(initialFirstVisibleItemIndex = here),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        contentPadding = contentPadding,
-    ) {
-        items(franchise, key = { it.key }) { part ->
-            FilterChip(
-                selected = part.key == openKey,
-                onClick = { if (part.key != openKey) onOpen(part) },
-                label = {
-                    // Cut in the middle: parts of one story often start with
-                    // the same words and differ in the last ones.
-                    Text(
-                        part.displayName,
-                        maxLines = 1,
-                        overflow = TextOverflow.MiddleEllipsis,
-                        modifier = Modifier.widthIn(max = 240.dp),
-                    )
-                },
-            )
-        }
-    }
-}
 
 @Composable
 private fun TitleTabs(tab: TitleTab, onPick: (TitleTab) -> Unit, modifier: Modifier = Modifier) {
@@ -669,36 +619,28 @@ internal fun playLabel(playerReady: Boolean, upNext: EpisodeRecord?, started: Bo
     else -> "Play ${upNext.label}"
 }
 
-/** The season chips or list, and what can be done to the whole season. */
+/** Which season is on screen, and what can be done to the whole of it. */
 @Composable
 private fun SeasonBar(
     title: TitleRecord,
     seasonIndex: Int,
-    onPick: (Int) -> Unit,
     onMarkEpisodes: (List<EpisodeRecord>, Boolean, String) -> Unit,
     onDownload: (List<EpisodeRecord>, String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val season = title.seasons.getOrNull(seasonIndex)
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        if (title.seasons.size > SEASON_CHIPS || LocalDensity.current.fontScale > 1.3f) {
-            // A long-running show's row of chips is a scroll of its own; past a
-            // handful it is a list to pick from.
-            SeasonList(title.seasons, seasonIndex, onPick, Modifier.weight(1f))
-        } else {
-            LazyRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                // By position: two seasons can share a label, and a repeated
-                // key is a crash in a lazy list.
-                itemsIndexed(title.seasons, key = { index, _ -> index }) { index, entry ->
-                    FilterChip(
-                        selected = index == seasonIndex,
-                        onClick = { onPick(index) },
-                        label = { Text(entry.label) },
-                    )
-                }
-            }
-        }
         season?.let {
+            Text(
+                listOfNotNull(
+                    it.label.takeIf { title.seasons.size > 1 },
+                    if (it.episodes.size == 1) "1 episode" else "${it.episodes.size} episodes",
+                ).joinToString("  ·  "),
+                style = MaterialTheme.typography.titleSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
             // For someone joining the show partway, who would otherwise tick
             // every earlier episode one by one.
             val seen = it.episodes.all(EpisodeRecord::watched)
@@ -946,19 +888,15 @@ private fun CastTile(member: CastRecord, onActor: (String) -> Unit) {
     }
 }
 
-/**
- * One part of the franchise, or one title like this one: its cover, what it is
- * and when. In the franchise row this title's own is marked rather than left
- * out, so the row says where it sits in the story.
- */
+/** One title like this one: its cover, what it is and when. */
 @Composable
-private fun FranchiseTile(title: TitleRecord, here: Boolean, onClick: () -> Unit) {
+private fun CoverTile(title: TitleRecord, onClick: () -> Unit) {
     Column(
         Modifier
             .width(96.dp)
             .focusHighlight(MaterialTheme.shapes.medium, grow = true)
             .clip(TileShape)
-            .clickable(enabled = !here, onClick = onClick),
+            .clickable(onClick = onClick),
     ) {
         RemoteArtwork(
             title.posterUrl ?: title.backdropUrl,
@@ -966,14 +904,7 @@ private fun FranchiseTile(title: TitleRecord, here: Boolean, onClick: () -> Unit
             Modifier
                 .fillMaxWidth()
                 .aspectRatio(2f / 3f)
-                .clip(MaterialTheme.shapes.medium)
-                .then(
-                    if (here) {
-                        Modifier.border(2.dp, LocalBrand.current.accentInk, MaterialTheme.shapes.medium)
-                    } else {
-                        Modifier
-                    },
-                ),
+                .clip(MaterialTheme.shapes.medium),
             fallback = title.thumbnailSource,
             // A 96 dp wide 2:3 poster's height.
             maxEdge = 144.dp,
@@ -981,7 +912,6 @@ private fun FranchiseTile(title: TitleRecord, here: Boolean, onClick: () -> Unit
         Text(
             title.displayName,
             style = MaterialTheme.typography.labelMedium,
-            fontWeight = if (here) FontWeight.SemiBold else null,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(top = 6.dp),
@@ -1011,39 +941,6 @@ internal fun statusText(title: TitleRecord): Pair<String, Boolean>? {
     if (at == null || episode == null) return label to live
     val day = java.time.Instant.ofEpochSecond(at).atZone(java.time.ZoneId.systemDefault())
     return "$label  ·  episode $episode " + day.format(java.time.format.DateTimeFormatter.ofPattern("EEE d MMM")) to live
-}
-
-/** The most seasons picked from a row of chips; past it, a list. The desktop's `SEASON_PILLS`. */
-private const val SEASON_CHIPS = 5
-
-/** The season shown, as a button that opens the list of all of them. */
-@Composable
-private fun SeasonList(seasons: List<SeasonRecord>, picked: Int, onPick: (Int) -> Unit, modifier: Modifier = Modifier) {
-    var open by remember { mutableStateOf(false) }
-    Box(modifier) {
-        FilterChip(
-            selected = true,
-            onClick = { open = true },
-            label = { Text(seasons.getOrNull(picked)?.label.orEmpty()) },
-            trailingIcon = { Icon(Icons.Default.ArrowDropDown, contentDescription = null) },
-        )
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            seasons.forEachIndexed { index, season ->
-                DropdownMenuItem(
-                    text = { Text(season.label) },
-                    onClick = {
-                        open = false
-                        onPick(index)
-                    },
-                    trailingIcon = if (index == picked) {
-                        { Icon(Icons.Default.Check, contentDescription = "Shown") }
-                    } else {
-                        null
-                    },
-                )
-            }
-        }
-    }
 }
 
 /** How wide the page's text and controls run on a window wider than a phone. */

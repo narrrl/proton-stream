@@ -187,6 +187,11 @@ pub struct TitleDetails {
     /// the prequels and sequels. What a show's seasons are joined by; see
     /// `crate::seasons`.
     pub line: Vec<String>,
+    /// What the entries it is related to are to it: a recap, a side story. Not
+    /// only those of [`TitleDetails::related`]: a spin-off is in here, and does
+    /// not make two titles one franchise. What the parts of a franchise are
+    /// called by; see [`crate::franchise::parts`].
+    pub relations: Vec<Relation>,
     /// Minutes: an episode's length for a series, the whole running time for
     /// a film.
     pub runtime: Option<u32>,
@@ -211,6 +216,15 @@ pub struct TitleDetails {
     /// [`TitleDetails::chain`].
     #[serde(skip)]
     pub seasons: Vec<SeasonArt>,
+}
+
+/// One entry another one names, and what it is to it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Relation {
+    pub id: String,
+    /// As the provider writes it: `SEQUEL`, `SIDE_STORY`, `SUMMARY`.
+    pub kind: String,
 }
 
 /// One character, and who voices them.
@@ -261,8 +275,9 @@ impl TitleDetails {
     /// [`TitleDetails::revision`]. Raise it with a field that existing
     /// records should be fetched again for. `1` added
     /// [`TitleDetails::runtime`], `2` [`TitleDetails::cast`] and
-    /// [`TitleDetails::trailer`], `3` [`TitleDetails::line`].
-    pub const REVISION: u32 = 3;
+    /// [`TitleDetails::trailer`], `3` [`TitleDetails::line`], `4`
+    /// [`TitleDetails::relations`].
+    pub const REVISION: u32 = 4;
 
     /// Whether these were written by this build's [`TitleDetails::REVISION`]
     /// or a later one.

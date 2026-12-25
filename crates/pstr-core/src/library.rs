@@ -132,6 +132,20 @@ impl Season {
             (None, None) => "Episodes".to_string(),
         }
     }
+
+    /// How much of it is seen, a part-watched episode counting for its part:
+    /// `None` when nothing is, `1.0` when all of it is.
+    pub fn progress(&self) -> Option<f64> {
+        let seen: f64 = self
+            .episodes
+            .iter()
+            .map(|episode| match episode.is_watched() {
+                true => 1.0,
+                false => episode.resume_at().and(episode.progress()).unwrap_or(0.0),
+            })
+            .sum();
+        (seen > 0.0).then(|| seen / self.episodes.len() as f64)
+    }
 }
 
 /// A series or a film: everything under one title, across every share.
@@ -701,6 +715,37 @@ mod tests {
         let title = &library.titles[0];
         let links: Vec<_> = title.episodes().map(|e| e.node.link_id.as_str()).collect();
         assert_eq!(links, ["movie", "e1", "e2"]);
+    }
+
+    #[test]
+    fn a_season_says_how_much_of_it_is_seen() {
+        let state = |position_secs, watched| WatchState {
+            position_secs,
+            duration_secs: Some(1_000.0),
+            watched,
+            updated_at: 1,
+        };
+        let progress = |states: &[(&str, WatchState)]| {
+            let nodes = ["a", "b"].iter().zip(1..).map(|(link, episode)| {
+                let name = format!("Show - {episode}.mkv");
+                node("s", link, &name, Some(1), Some(episode))
+            });
+            let watch = states
+                .iter()
+                .map(|(link, state)| (("s".to_owned(), (*link).to_owned()), *state))
+                .collect();
+            Library::build(nodes.collect(), &watch).titles[0].seasons[0].progress()
+        };
+        assert_eq!(progress(&[]), None);
+        assert_eq!(progress(&[("a", state(1_000.0, true))]), Some(0.5));
+        assert_eq!(
+            progress(&[("a", state(1_000.0, true)), ("b", state(500.0, false))]),
+            Some(0.75)
+        );
+        assert_eq!(
+            progress(&[("a", state(1_000.0, true)), ("b", state(1_000.0, true))]),
+            Some(1.0)
+        );
     }
 
     fn in_folder(mut node: CatalogNode, folder: &str) -> CatalogNode {

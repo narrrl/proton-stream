@@ -722,9 +722,10 @@ pub struct TitleRecord {
     /// still ahead.
     pub next_episode: Option<u32>,
     pub next_airing_at: Option<i64>,
-    /// Every title of its franchise, in release order, its own key included;
-    /// empty for a title that stands alone.
-    pub franchise: Vec<String>,
+    /// Every season, film and special of its franchise in the order they came
+    /// out, its own included; empty for a title that is all there is. The one
+    /// list a title's page shows: see `pstr_core::franchise::parts`.
+    pub franchise: Vec<FranchisePartRecord>,
     /// Where Continue watching picks this title up, as an index into its
     /// episodes in display order: the part-watched one, or the one after the
     /// episode finished last. `None` keeps it off the shelf. See
@@ -766,6 +767,24 @@ pub struct TitleRecord {
     /// one that is a single folder. Each has a match of its own to change.
     #[uniffi(default = [])]
     pub parts: Vec<TitlePartRecord>,
+}
+
+/// One entry of a franchise's list: `pstr_core::franchise::Part`. The page
+/// numbers them by their place in it.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FranchisePartRecord {
+    /// The title it is on the page of, and which of its seasons it is.
+    pub key: String,
+    pub season: u32,
+    /// `Season 2`, `Dawn of the Deep Soul`.
+    pub name: String,
+    /// `Film · Recap · 2019`.
+    pub facts: String,
+    pub poster_url: Option<String>,
+    /// How much of it is seen, `1.0` for all of it; `None` when not started.
+    pub progress: Option<f64>,
+    /// The part to go on to after this one, as an index into the list.
+    pub next: Option<u32>,
 }
 
 /// One folder of a joined title: `pstr_core::library::TitlePart`.
@@ -3687,18 +3706,17 @@ impl AndroidEngine {
             .described_by(known);
         let listed = list.over(&library);
         let all: Vec<&Title> = library.titles.iter().collect();
-        let franchises: HashMap<String, Vec<String>> = pstr_core::franchise::group(&all, &metadata)
-            .into_iter()
-            .filter(|franchise| franchise.members.len() > 1)
-            .flat_map(|franchise| {
-                let keys: Vec<String> = franchise
-                    .members
-                    .iter()
-                    .map(|&index| all[index].key.clone())
-                    .collect();
-                keys.clone().into_iter().map(move |key| (key, keys.clone()))
-            })
-            .collect();
+        let mut franchises: HashMap<String, Vec<FranchisePartRecord>> =
+            pstr_core::franchise::all_parts(&all, &metadata, &guides, names)
+                .into_iter()
+                .map(|(key, parts)| {
+                    let parts = parts
+                        .into_iter()
+                        .map(|part| franchise_part_record(part, &library))
+                        .collect();
+                    (key, parts)
+                })
+                .collect();
         let now = now();
         let badges = pstr_core::news::badges(&library.titles, &first_seen, now);
         let titles: Vec<TitleRecord> = library
@@ -3714,7 +3732,7 @@ impl AndroidEngine {
                 );
                 record.display_name =
                     pstr_core::browse::display_name(title, &metadata, names).to_owned();
-                record.franchise = franchises.get(&title.key).cloned().unwrap_or_default();
+                record.franchise = franchises.remove(&title.key).unwrap_or_default();
                 record.on_list = listed.contains(&title.key);
                 record.badge = badges.get(&title.key).map(|badge| badge.label());
                 if let Some(details) = metadata
@@ -4999,6 +5017,26 @@ fn title_record(
     }
 }
 
+fn franchise_part_record(
+    part: pstr_core::franchise::Part,
+    library: &Library,
+) -> FranchisePartRecord {
+    let progress = library
+        .get(&part.key)
+        .and_then(|title| title.seasons.get(part.season))
+        .and_then(|season| season.progress());
+    let index = |at: usize| u32::try_from(at).unwrap_or(u32::MAX);
+    FranchisePartRecord {
+        season: index(part.season),
+        next: part.next.map(index),
+        progress,
+        key: part.key,
+        name: part.name,
+        facts: part.facts,
+        poster_url: part.poster_url,
+    }
+}
+
 /// `None` for what the files say, which no provider did.
 fn metadata_provider(provider: ProviderId) -> Option<MetadataProvider> {
     match provider {
@@ -5794,7 +5832,16 @@ mod tests {
         let titles = engine.library(Some("frieren".into())).expect("library");
         assert_eq!(titles.len(), 1);
         assert_eq!(titles[0].display_name, "Frieren");
-        assert_eq!(titles[0].franchise.len(), 2);
+        // One list for the page: the series, here, and its film after it.
+        let parts = &titles[0].franchise;
+        assert_eq!(parts.len(), 2);
+        assert_eq!(
+            (parts[0].name.as_str(), parts[0].next),
+            ("Frieren", Some(1))
+        );
+        assert_eq!(parts[1].key, "made in abyss dawn of the deep soul");
+        assert_eq!(parts[1].facts, "Film");
+        assert_eq!(parts[1].progress, None);
 
         let mut appearance = engine.appearance().expect("appearance");
         appearance.names = super::TitleNamesChoice::Library;

@@ -19,7 +19,7 @@ use std::ops::Range;
 
 use pstr_core::library::{self, TitleKind};
 use pstr_core::metadata::{
-    Airing, CastMember, Enrichment, EpisodeGuide, EpisodeMetadata, ProviderId, SeasonArt,
+    Airing, CastMember, Enrichment, EpisodeGuide, EpisodeMetadata, ProviderId, Relation, SeasonArt,
     TitleDetails, TitleMetadata, Trailer,
 };
 use serde::Deserialize;
@@ -912,6 +912,19 @@ impl Media {
                 .collect()
         };
 
+        let relations = edges
+            .iter()
+            .filter_map(|edge| {
+                let kind = edge.relation_type.as_deref()?;
+                let node = edge.node.as_ref()?;
+                let named = STORY_RELATIONS.contains(&kind) || kind == "SPIN_OFF";
+                (named && node.kind.as_deref() == Some("ANIME")).then(|| Relation {
+                    id: node.id.to_string(),
+                    kind: kind.to_owned(),
+                })
+            })
+            .collect();
+
         let details = TitleDetails {
             romaji: self.title.romaji.clone(),
             banner_url: self.banner_image,
@@ -991,6 +1004,7 @@ impl Media {
             next_airing_at: self.next_airing_episode.and_then(|next| next.airing_at),
             related: related(&STORY_RELATIONS),
             line: related(&LINE_RELATIONS),
+            relations,
             chain: Vec::new(),
             seasons: Vec::new(),
         };
@@ -1257,6 +1271,37 @@ mod tests {
                 banner_image: None,
             }),
         }
+    }
+
+    /// A spin-off says what it is, and still makes no franchise of two shows;
+    /// a manga is neither.
+    #[test]
+    fn an_entry_keeps_what_the_others_are_to_it() {
+        let media: Media = serde_json::from_str(
+            r#"{ "id": 9756, "title": { "english": "Puella Magi Madoka Magica" },
+                "relations": { "edges": [
+                    { "relationType": "ADAPTATION", "node": { "id": 1, "type": "MANGA" } },
+                    { "relationType": "SEQUEL", "node": { "id": 11981, "type": "ANIME" } },
+                    { "relationType": "ALTERNATIVE", "node": { "id": 11977, "type": "ANIME" } },
+                    { "relationType": "SPIN_OFF", "node": { "id": 104051, "type": "ANIME" } }
+                ] } }"#,
+        )
+        .unwrap();
+        let details = media.into_candidate().metadata.details.unwrap();
+        assert_eq!(details.related, ["11981", "11977"]);
+        let said: Vec<_> = details
+            .relations
+            .iter()
+            .map(|relation| (relation.kind.as_str(), relation.id.as_str()))
+            .collect();
+        assert_eq!(
+            said,
+            [
+                ("SEQUEL", "11981"),
+                ("ALTERNATIVE", "11977"),
+                ("SPIN_OFF", "104051"),
+            ]
+        );
     }
 
     /// Attack on Titan's relations: an adaptation, two compilation films, a
