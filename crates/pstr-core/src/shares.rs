@@ -1076,7 +1076,15 @@ impl SharedLibrary {
                     .filter(|id| watch.trees[**id].is_affected_by(&poll))
                     .map(|id| (*id).to_owned()),
             );
-            watch.cursors.insert(volume, poll.cursor);
+            if poll.access_lost {
+                // Reported once, so the recrawl can say what is wrong with the
+                // folder. Every later poll would only be refused again; a crawl
+                // that works seeds the feed anew.
+                tracing::warn!("the event feed of a shared volume is closed to this account");
+                watch.cursors.remove(&volume);
+            } else {
+                watch.cursors.insert(volume, poll.cursor);
+            }
         }
         changed
     }
