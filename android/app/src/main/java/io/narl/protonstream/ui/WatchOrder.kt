@@ -34,7 +34,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import io.narl.protonstream.ui.theme.AccentProgress
 import io.narl.protonstream.ui.theme.LocalBrand
 import uniffi.pstr_android.FranchisePartRecord
@@ -108,8 +107,12 @@ private fun PartCard(part: FranchisePartRecord, place: Int, stands: Stands, titl
     val scheme = MaterialTheme.colorScheme
     val shape = MaterialTheme.shapes.medium
     val here = stands == Stands.Here
-    // Its four lines and their margins, at the size the text is.
-    val height = with(LocalDensity.current) { PART_LINES.toDp() } + 16.dp
+    // Its place, two lines of name and what it is, at the size the text is.
+    // Line by line: large type grows less than small type does.
+    val type = MaterialTheme.typography
+    val height = with(LocalDensity.current) {
+        type.labelMedium.lineHeight.toDp() + type.bodyMedium.lineHeight.toDp() * 2 + type.labelSmall.lineHeight.toDp()
+    } + 18.dp
     Box(
         Modifier
             .size(width = PART_WIDTH, height = height)
@@ -176,6 +179,3 @@ private fun PartCard(part: FranchisePartRecord, place: Int, stands: Stands, titl
 
 private val PART_WIDTH: Dp = 224.dp
 private val PART_COVER: Dp = 60.dp
-
-/** Its place, two lines of name and what it is. */
-private val PART_LINES = 74.sp
