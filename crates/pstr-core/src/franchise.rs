@@ -231,9 +231,13 @@ pub fn parts(
         for (place, (index, season)) in in_order.into_iter().enumerate() {
             let extras = several && is_extras(season);
             let art = details.and_then(|details| details.season(season.number));
-            if (place > 0 || art.is_some())
-                && !extras
-                && let Some(aired) = season_date(title, season, art, metadata, guides)
+            let aired = (!extras && (place > 0 || art.is_some()))
+                .then(|| season_date(title, season, art, metadata, guides))
+                .flatten();
+            // Nothing says when: it goes behind the one before it, and that
+            // one's year is not its own.
+            let own_date = aired.is_some() || (place == 0 && date != UNDATED);
+            if let Some(aired) = aired
                 && (date == UNDATED || aired > date)
             {
                 // Never before the season it follows, whatever its files or
@@ -270,7 +274,7 @@ pub fn parts(
             let year = art
                 .and_then(|art| art.year)
                 .map(|year| year.to_string())
-                .or_else(|| (date != UNDATED).then(|| date.chars().take(4).collect()))
+                .or_else(|| own_date.then(|| date.chars().take(4).collect()))
                 .filter(|_| !extras);
             let facts: Vec<String> = [
                 Some(match numbered {
@@ -301,7 +305,12 @@ pub fn parts(
         }
     }
     // Stable, so what came out in one year stays in the order of its titles.
-    dated.sort_by(|left, right| left.0.cmp(&right.0));
+    // Where nothing says which came first, that is the show.
+    let show_key = &members[lead].key;
+    dated.sort_by(|left, right| {
+        let order = |entry: &(String, bool, Part)| (entry.0.clone(), entry.2.key != *show_key);
+        order(left).cmp(&order(right))
+    });
 
     let in_story: Vec<bool> = dated.iter().map(|(_, in_story, _)| *in_story).collect();
     dated
@@ -1100,7 +1109,7 @@ mod tests {
                 "2 Journey's Dawn | Film · Recap · 2019 > 3",
                 "3 Dawn of the Deep Soul | Film · 2020 > 4",
                 "4 The Golden City of the Scorching Sun | Season 2 · 2022 > 5",
-                "5 Season 3 | TV · 2022 > 6",
+                "5 Season 3 | TV > 6",
                 "6 Other episodes | Extras",
             ]
         );
@@ -1135,6 +1144,28 @@ mod tests {
             ]
         );
         assert_eq!(parts[2].season, 0);
+    }
+
+    /// A provider that dates neither the show nor its film: the show first.
+    #[test]
+    fn a_film_nobody_dates_goes_after_the_show() {
+        let film = title("a film", TitleKind::Film);
+        let show = title("show", TitleKind::Series);
+        let show = Title {
+            seasons: vec![season(Some(1))],
+            ..show
+        };
+        let film = Title {
+            seasons: vec![season(None)],
+            ..film
+        };
+        let parts = parts(
+            &[&film, &show],
+            &HashMap::new(),
+            &HashMap::new(),
+            TitleNames::English,
+        );
+        assert_eq!(lines(&parts), ["1 show | Series > 2", "2 a film | Film"]);
     }
 
     /// Names in the form the viewer picked: a season whose entry is only known

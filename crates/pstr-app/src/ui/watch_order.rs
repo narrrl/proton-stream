@@ -222,12 +222,17 @@ fn card(
     );
 
     if let Some(seen) = progress.filter(|_| !watched) {
-        let foot = Rect::from_min_max(egui::pos2(rect.left(), rect.bottom() - 4.0), rect.max);
-        let painter = painter.with_clip_rect(foot.intersect(ui.clip_rect()));
-        painter.rect_filled(rect, radius, egui::Color32::from_black_alpha(110));
-        let mut played = rect;
-        played.set_width(rect.width() * seen.clamp(0.0, 1.0) as f32);
-        theme::accent_fill(&painter, played, radius, 0.0);
+        // On the cover, as on the phone: along the card's foot its empty part
+        // read as a piece missing from the card.
+        let bar = Rect::from_min_max(
+            egui::pos2(frame.left() + 6.0, frame.bottom() - 10.0),
+            frame.max - Vec2::splat(6.0),
+        );
+        let round = CornerRadius::same(theme::radius::BAR);
+        painter.rect_filled(bar, round, egui::Color32::from_black_alpha(160));
+        let mut played = bar;
+        played.set_width(bar.width() * seen.clamp(0.0, 1.0) as f32);
+        theme::accent_fill(&painter, played, round, 0.0);
     }
     if stands == Stands::Here {
         painter.rect_stroke(
