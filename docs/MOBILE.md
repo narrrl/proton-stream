@@ -73,7 +73,7 @@ The app appears in the TV launcher and has a layout of its own for the TV, made 
   <tr>
     <td><img src="../images/android-tv-home.png" alt="Home on a TV" width="400"></td>
     <td><img src="../images/android-tv-title.png" alt="A title page on a TV" width="400"></td>
-    <td><img src="../images/android-tv-browse.png" alt="Every title of a genre on a TV" width="400"></td>
+    <td><img src="../images/android-tv-browse.png" alt="All titles on a TV" width="400"></td>
   </tr>
 </table>
 

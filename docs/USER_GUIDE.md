@@ -196,6 +196,8 @@ top.
 
 ### Watch order
 
+<img src="../images/desktop-watch-order.png" alt="The watch order on a film's page: the series and the films in one numbered row" width="820">
+
 A title that is part of something larger has a **Watch order** row over its episodes: every season,
 film and special of the franchise that is in your library, in the order they came out. It is the
 same row on every title's page, on the desktop, the phone, the TV and iOS, and the only place to
