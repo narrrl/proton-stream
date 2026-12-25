@@ -31,11 +31,11 @@ authors = ["Nils Pukropp <contact@narl.io>"]
 opt-level = 2
 
 [workspace.dependencies]
-proton-sdk = { version = "0.18.0" }
-proton-drive-rs = { version = "0.18.0" }
+proton-sdk = { version = "0.19.0" }
+proton-drive-rs = { version = "0.19.0" }
 # Axion, the self-hosted server, and its own API (`/axion/v1`). Only in a
 # build with the `axion` feature; the Proton build does not link it.
-axion-client = { version = "0.3.0" }
+axion-client = { version = "0.4.0" }
 
 # Internal crates.
 pstr-core = { path = "crates/pstr-core" }
@@ -62,15 +62,15 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 directories = "5"
 # Local dates for the history page. Already in the tree through the SDK.
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
-sha2 = "0.10"
+sha2 = "0.11"
 # The id a watch-history file is named by. Already in the tree through the SDK.
-getrandom = "0.3"
+getrandom = "0.4"
 # The QR code a TV shows for adding a share from a phone (`pstr-core::handoff`):
 # the module matrix only, which the front end draws.
 qrcode = { version = "0.15", default-features = false }
 # The payload of a `pstr://` invite (`pstr-core::invite`). Already in the tree
 # through the SDK.
-base64 = "0.22"
+base64 = "0.23"
 # `bundled` so a Windows build needs no system SQLite.
 # The suite links one bundled SQLite (cargo allows one `links = "sqlite3"` per
 # graph), so this follows proton-rs.
@@ -80,10 +80,10 @@ rusqlite = { version = "0.43", features = ["bundled"] }
 # Windows, the Keychain on macOS), never in the config file next to them.
 # Shared with proton-drive-linux and Proton Gallery, and it reads the entries
 # `keyring` 3 wrote, so nobody is signed out by the move.
-proton-auth-rs = { version = "0.7.2", features = ["session"] }
+proton-auth-rs = { version = "0.8.0", features = ["session"] }
 proton-base-rs = "0.2"
-proton-media-rs = "0.7.0"
-proton-drive-tree-rs = "0.6.0"
+proton-media-rs = "0.8.0"
+proton-drive-tree-rs = "0.7.0"
 clap = { version = "4", features = ["derive"] }
 # The UI. `glow` rather than `wgpu` because step two of the player hands mpv an
 # `MPV_RENDER_API_TYPE_OPENGL` context, and that has to be the same context
