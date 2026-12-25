@@ -60,7 +60,8 @@ targets:
         SWIFT_OBJC_BRIDGING_HEADER: ProtonStream/Bridge/ProtonStream-Bridging-Header.h
         HEADER_SEARCH_PATHS: $(PROJECT_DIR)/build/generated $(PROJECT_DIR)/../crates/pstr-android/native
         "LIBRARY_SEARCH_PATHS[sdk=iphoneos*]": $(PROJECT_DIR)/../target/aarch64-apple-ios/release
-        "LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]": $(PROJECT_DIR)/../target/aarch64-apple-ios-sim/release
+        "LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*][arch=arm64]": $(PROJECT_DIR)/../target/aarch64-apple-ios-sim/release
+        "LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*][arch=x86_64]": $(PROJECT_DIR)/../target/x86_64-apple-ios/release
         OTHER_LDFLAGS: -lpstr_android
     info:
       path: ProtonStream/Info.plist

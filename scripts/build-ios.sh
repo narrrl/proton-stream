@@ -11,7 +11,12 @@ repo_root="$(cd -- "$script_dir/.." && pwd)"
 ios_dir="$repo_root/ios"
 generated="$ios_dir/build/generated"
 target=aarch64-apple-ios
-simulator=aarch64-apple-ios-sim
+# The simulator runs what the Mac itself runs.
+if [[ "$(uname -m)" == arm64 ]]; then
+  simulator=aarch64-apple-ios-sim simulator_arch=arm64
+else
+  simulator=x86_64-apple-ios simulator_arch=x86_64
+fi
 
 usage() {
   echo "usage: $0 {rust|bindings|ipa|all|test}"
@@ -101,7 +106,7 @@ run_tests() {
   xcodebuild -project "$ios_dir/ProtonStream.xcodeproj" -scheme ProtonStream \
     -destination "platform=iOS Simulator,name=$device" \
     -derivedDataPath "$ios_dir/build/DerivedData" \
-    CODE_SIGNING_ALLOWED=NO \
+    ARCHS="$simulator_arch" CODE_SIGNING_ALLOWED=NO \
     test
 }
 
