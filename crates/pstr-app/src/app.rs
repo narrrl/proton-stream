@@ -468,9 +468,9 @@ pub struct LibraryView {
     pub matches: Vec<usize>,
     /// In a grouped grid, how many other titles a tile stands for, by index.
     pub folded: HashMap<usize, usize>,
-    /// Every title in a franchise of more than one, by key: the keys of the
-    /// whole franchise in release order, its own included.
-    pub franchises: HashMap<String, Vec<String>>,
+    /// The parts of each title's franchise in order, by its key: what its page
+    /// lists. Nothing for a title that is all there is.
+    pub franchises: HashMap<String, Vec<pstr_core::franchise::Part>>,
     /// The rows above the grid, as a heading and indices.
     pub shelves: Vec<(String, Vec<usize>)>,
     /// Every played episode, newest first, for the history page.
@@ -610,22 +610,17 @@ impl LibraryView {
             return;
         }
         let metadata = inputs.metadata;
+        let renamed = self
+            .built_with
+            .is_none_or(|(_, _, _, names)| names != inputs.names);
+        if self.stale || renamed {
+            let all: Vec<&Title> = library.titles.iter().collect();
+            self.franchises =
+                pstr_core::franchise::all_parts(&all, metadata, inputs.guides, inputs.names);
+        }
         if self.stale {
             self.similar = None;
             self.pictured = ui::library::pictured(library, metadata);
-            let all: Vec<&Title> = library.titles.iter().collect();
-            self.franchises = pstr_core::franchise::group(&all, metadata)
-                .into_iter()
-                .filter(|franchise| franchise.members.len() > 1)
-                .flat_map(|franchise| {
-                    let keys: Vec<String> = franchise
-                        .members
-                        .iter()
-                        .map(|&index| all[index].key.clone())
-                        .collect();
-                    keys.clone().into_iter().map(move |key| (key, keys.clone()))
-                })
-                .collect();
             let index: HashMap<&str, usize> = library
                 .titles
                 .iter()
@@ -3173,7 +3168,11 @@ impl eframe::App for App {
                             library,
                             key,
                             ui::title::Context {
-                                franchise: view.franchises.get(key.as_str()).map(Vec::as_slice),
+                                parts: view
+                                    .franchises
+                                    .get(key.as_str())
+                                    .map(Vec::as_slice)
+                                    .unwrap_or_default(),
                                 similar: view
                                     .similar
                                     .as_ref()

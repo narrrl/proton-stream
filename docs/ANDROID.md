@@ -34,10 +34,10 @@ account and player under a UI built on `androidx.tv:tv-material`.
   way a launcher does, in place of Compose's TV default, which stops a third
   of the way in and leaves the row above cut in half.
 - `TvTitle`: Play focused when the page opens, Start over, My List, Mark
-  watched, season chips, episodes with their stills and synopses, the
-  franchise, and More like this. Down goes through the buttons, which wrap
-  onto a second row (`ButtonRows`), and the season chips. From the last of
-  those it scrolls the list to the episode Play would play and focuses its
+  watched, the watch order (the phone's `WatchOrder`, at a television's
+  size), episodes with their stills and synopses, and More like this. Down
+  goes through the buttons, which wrap onto a second row (`ButtonRows`), and
+  the watch order, onto the part shown. From there it scrolls the list to the episode Play would play and focuses its
   row, past every episode before it; the row is composed only once the list
   reaches it, so the focus waits for it in the page's layout.
 - `TvSearch` and `TvBrowse`: the field takes the focus and opens the TV's

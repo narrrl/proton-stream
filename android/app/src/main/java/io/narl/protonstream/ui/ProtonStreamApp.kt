@@ -92,6 +92,7 @@ import androidx.work.WorkManager
 import io.narl.protonstream.ui.theme.QuietButton
 import io.narl.protonstream.ui.theme.accentNavigationColors
 import uniffi.pstr_android.BrowseFacet
+import uniffi.pstr_android.FranchisePartRecord
 import uniffi.pstr_android.TitleRecord
 import uniffi.pstr_android.EpisodeRecord
 import uniffi.pstr_android.SeasonRecord
@@ -148,6 +149,9 @@ fun ProtonStreamApp(
     // copy of it.
     var destination by rememberSaveable { mutableStateOf(Destination.Library) }
     var selectedTitleKey by rememberSaveable { mutableStateOf<String?>(null) }
+    // The part of a franchise that title was opened at from another one's page:
+    // which season to show, until the page is left.
+    var selectedPart by remember { mutableStateOf<FranchisePartRecord?>(null) }
     var playingTitleKey by rememberSaveable { mutableStateOf<String?>(null) }
     // The episode by its share and link, not its place in the playlist: a
     // reload can put another episode at that place. See `PlayingEpisode`.
@@ -227,6 +231,7 @@ fun ProtonStreamApp(
     var lastTitle by remember { mutableStateOf(selectedTitleKey) }
     LaunchedEffect(selectedTitleKey) {
         if (selectedTitleKey == null) returnFocusTo = lastTitle
+        if (selectedPart?.key != selectedTitleKey) selectedPart = null
         lastTitle = selectedTitleKey
     }
     NavigationSuiteScaffold(
@@ -352,7 +357,12 @@ fun ProtonStreamApp(
                                 model::setWatched,
                                 body,
                                 onMarkEpisodes = model::markEpisodes,
-                                franchise = selected.franchise.mapNotNull(state.byKey::get),
+                                openSeason = selectedPart?.takeIf { it.key == selected.key }?.season?.toInt(),
+                                onOpenPart = { part ->
+                                    selectedPart = part
+                                    selectedTitleKey = part.key
+                                },
+                                titleOf = state.byKey::get,
                                 onOpenTitle = { selectedTitleKey = it.key },
                                 onSetOnList = model::setOnList,
                                 moreLike = similar.mapNotNull(state.byKey::get),

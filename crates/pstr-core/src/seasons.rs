@@ -218,7 +218,7 @@ fn names(found: &TitleMetadata) -> impl Iterator<Item = &str> {
 }
 
 /// A number as an entry's name writes it.
-fn number(word: &str) -> Option<u32> {
+pub(crate) fn number(word: &str) -> Option<u32> {
     Some(match word {
         "one" => 1,
         "two" | "ii" => 2,
@@ -234,7 +234,7 @@ fn number(word: &str) -> Option<u32> {
     })
 }
 
-fn ordinal(word: &str) -> Option<u32> {
+pub(crate) fn ordinal(word: &str) -> Option<u32> {
     let digits = word.trim_end_matches(|c: char| c.is_ascii_alphabetic());
     matches!(&word[digits.len()..], "st" | "nd" | "rd" | "th")
         .then(|| digits.parse().ok())
@@ -243,7 +243,7 @@ fn ordinal(word: &str) -> Option<u32> {
 
 /// Take a name apart: the words of the show's own name, and the season the
 /// rest states.
-fn read_name(name: &str) -> (Vec<String>, Option<u32>) {
+pub(crate) fn read_name(name: &str) -> (Vec<String>, Option<u32>) {
     let words: Vec<String> = title_key(name).split(' ').map(str::to_owned).collect();
     let next = |at: usize| words.get(at + 1).map(String::as_str);
     let mut end = words.len();
@@ -275,7 +275,7 @@ fn read_name(name: &str) -> (Vec<String>, Option<u32>) {
     (words[..end].to_vec(), season)
 }
 
-fn show_name(name: &str) -> Vec<String> {
+pub(crate) fn show_name(name: &str) -> Vec<String> {
     read_name(name).0
 }
 
@@ -540,6 +540,11 @@ impl Plan {
             extend(&mut details.related, &other.related);
             extend(&mut details.line, &other.line);
             extend(&mut details.chain, &other.chain);
+            for relation in &other.relations {
+                if !details.relations.contains(relation) {
+                    details.relations.push(relation.clone());
+                }
+            }
         }
         if let Some(latest) = entries.last().and_then(|entry| entry.details.as_ref()) {
             details.status.clone_from(&latest.status);

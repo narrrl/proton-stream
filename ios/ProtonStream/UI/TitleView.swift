@@ -16,8 +16,9 @@ struct TitleView: View {
     private let playlist: [EpisodeRecord]
     let onPlay: ([EpisodeRecord], Int) -> Void
     let onBack: () -> Void
-    /// Every title of its franchise, in release order, this one included.
-    var franchise: [TitleRecord] = []
+    /// Go to a part of the franchise that is on another title's page.
+    var onOpenPart: (FranchisePartRecord) -> Void = { _ in }
+    var titleOf: (String) -> TitleRecord? = { _ in nil }
     var onOpenTitle: (TitleRecord) -> Void = { _ in }
     /// The titles most like it, best first.
     var moreLike: [TitleRecord] = []
@@ -47,7 +48,9 @@ struct TitleView: View {
         title: TitleRecord,
         onPlay: @escaping ([EpisodeRecord], Int) -> Void,
         onBack: @escaping () -> Void,
-        franchise: [TitleRecord] = [],
+        openSeason: Int? = nil,
+        onOpenPart: @escaping (FranchisePartRecord) -> Void = { _ in },
+        titleOf: @escaping (String) -> TitleRecord? = { _ in nil },
         onOpenTitle: @escaping (TitleRecord) -> Void = { _ in },
         moreLike: [TitleRecord] = [],
         onBrowse: @escaping (BrowseFacet) -> Void = { _ in }
@@ -55,16 +58,20 @@ struct TitleView: View {
         self.title = title
         self.onPlay = onPlay
         self.onBack = onBack
-        self.franchise = franchise
+        self.onOpenPart = onOpenPart
+        self.titleOf = titleOf
         self.onOpenTitle = onOpenTitle
         self.moreLike = moreLike
         self.onBrowse = onBrowse
-        // One season on screen at a time, opened on the one Play would land in.
+        // One season on screen at a time, opened on the one picked on another
+        // title's page, else on the one Play would land in.
         let playlist = title.playlist
         self.playlist = playlist
         let nextUp = nextUpIndex(playlist, continueIndex: title.continueIndex)
         let upNext = playlist.indices.contains(nextUp) ? playlist[nextUp] : nil
-        _seasonIndex = State(initialValue: max(title.seasons.firstIndex { $0.episodes.contains { $0.linkId == upNext?.linkId } } ?? 0, 0))
+        let playing = title.seasons.firstIndex { $0.episodes.contains { $0.linkId == upNext?.linkId } } ?? 0
+        let asked = openSeason.flatMap { title.seasons.indices.contains($0) ? $0 : nil }
+        _seasonIndex = State(initialValue: asked ?? playing)
     }
 
     var body: some View {
@@ -83,13 +90,20 @@ struct TitleView: View {
                     backdrop(height: backdropHeight + geometry.safeAreaInsets.top, barFrom: backdropHeight - 2 * titleBarHeight)
                     heading(playlist: playlist, nextUp: nextUp, upNext: upNext)
                         .padding(.horizontal, side + 16)
-                    // On the page and not only under About: the library folds
-                    // a film into its series' tile, and this is the way to it
-                    // from there.
-                    if franchise.count > 1 {
-                        franchiseChips(side: side)
+                    // The library folds a film into its series' tile, and this
+                    // is the way to it from there.
+                    if !title.franchise.isEmpty {
+                        WatchOrder(
+                            parts: title.franchise,
+                            here: title.franchise.firstIndex { $0.key == title.key && Int($0.season) == seasonIndex },
+                            side: side + 16,
+                            titleOf: titleOf
+                        ) { part in
+                            if part.key == title.key { seasonIndex = Int(part.season) } else { onOpenPart(part) }
+                        }
+                        .padding(.top, 12)
                     }
-                    seasonChips(season: season, side: side)
+                    seasonBar(season: season, side: side)
                     if let season {
                         ForEach(Array(season.episodes.enumerated()), id: \.element.linkId) { position, episode in
                             EpisodeRow(
@@ -317,7 +331,7 @@ struct TitleView: View {
 
     /// What the title is, for someone deciding whether to watch it: its
     /// other names, the picked season's entry, the synopsis, what it is filed
-    /// under, who made it and who is in it, and the rest of its franchise.
+    /// under, who made it and who is in it.
     private func aboutSheet(season: SeasonRecord?) -> some View {
         NavigationStack {
             ScrollView {
@@ -414,10 +428,6 @@ struct TitleView: View {
                     if !title.cast.isEmpty {
                         castRow(side: 0)
                     }
-                    if franchise.count > 1 {
-                        coverRow("In this franchise", franchise, side: 0)
-                            .padding(.top, 16)
-                    }
                 }
                 .padding(.vertical, 16)
             }
@@ -487,8 +497,7 @@ struct TitleView: View {
         .padding(.top, 16)
     }
 
-    /// A row of covers: the franchise, with this title marked, or the titles
-    /// like it.
+    /// A row of covers, each opening its title.
     private func coverRow(_ heading: String, _ members: [TitleRecord], side: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(heading).textStyle(.titleMedium).foregroundStyle(scheme.onSurface)
@@ -496,8 +505,8 @@ struct TitleView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: 12) {
                     ForEach(members, id: \.key) { member in
-                        FranchiseTile(title: member, here: member.key == title.key)
-                            .tapAndHold { if member.key != title.key { onOpenTitle(member) } }
+                        CoverTile(title: member)
+                            .tapAndHold { onOpenTitle(member) }
                     }
                 }
                 .padding(.horizontal, side + 16)
@@ -506,64 +515,16 @@ struct TitleView: View {
         .padding(.top, 12)
     }
 
-    /// The parts of the franchise as one line of chips, in release order with
-    /// the open one picked: from a series to its film and back. The covers are
-    /// under About; a row of them here put the episodes below the fold.
-    private func franchiseChips(side: CGFloat) -> some View {
-        ScrollViewReader { row in
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(franchise, id: \.key) { part in
-                        FilterChip(label: part.displayName, selected: part.key == title.key, maxTextWidth: 240) {
-                            if part.key != title.key { onOpenTitle(part) }
-                        }
-                        .id(part.key)
-                    }
-                }
-                .padding(.horizontal, side + 16)
-            }
-            // A long franchise opens on the part shown, not on its first.
-            .onAppear { row.scrollTo(title.key) }
-        }
-        .padding(.top, 12)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("In this franchise")
-    }
-
-    private func seasonChips(season: SeasonRecord?, side: CGFloat) -> some View {
+    /// Which season is on screen, and what can be done to the whole of it.
+    private func seasonBar(season: SeasonRecord?, side: CGFloat) -> some View {
         HStack(spacing: 0) {
-            if title.seasons.count > seasonChipsMax || typeSize >= .xLarge {
-                // A long-running show's row of chips is a scroll of its own;
-                // past a handful it is a list to pick from.
-                Menu {
-                    Picker("Season", selection: $seasonIndex) {
-                        ForEach(Array(title.seasons.enumerated()), id: \.offset) { index, entry in
-                            Text(entry.label).tag(index)
-                        }
-                    }
-                } label: {
-                    HStack(spacing: 4) {
-                        Text(title.seasons.indices.contains(seasonIndex) ? title.seasons[seasonIndex].label : "")
-                        Image(systemName: "chevron.down").font(.system(size: 12, weight: .semibold))
-                    }
-                    .textStyle(.labelLarge)
-                    .foregroundStyle(scheme.onSecondaryContainer)
-                    .padding(.horizontal, 12)
-                    .frame(minHeight: 44)
-                    .background(scheme.secondaryContainer, in: RoundedRectangle(cornerRadius: Corner.standard))
-                }
-                Spacer(minLength: 0)
-            } else {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        // By position: two seasons can share a label.
-                        ForEach(Array(title.seasons.enumerated()), id: \.offset) { index, entry in
-                            FilterChip(label: entry.label, selected: index == seasonIndex) { seasonIndex = index }
-                        }
-                    }
-                }
-            }
             if let season {
+                let count = season.episodes.count == 1 ? "1 episode" : "\(season.episodes.count) episodes"
+                Text(title.seasons.count > 1 ? "\(season.label)  ·  \(count)" : count)
+                    .textStyle(.titleSmall)
+                    .foregroundStyle(scheme.onSurface)
+                    .lineLimit(1)
+                Spacer(minLength: 8)
                 // For someone joining the show partway, who would otherwise
                 // tick every earlier episode one by one.
                 let seen = season.episodes.allSatisfy(\.watched)
@@ -581,30 +542,10 @@ struct TitleView: View {
     }
 }
 
-/// Its content at its own width, up to `width`. A scrolling row offers its
-/// children all the width there is, so a frame's maximum would not cut the text.
-private struct WidthCap: Layout {
-    let width: CGFloat
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        guard let content = subviews.first else { return .zero }
-        let ideal = content.sizeThatFits(.unspecified)
-        guard ideal.width > width else { return ideal }
-        return content.sizeThatFits(ProposedViewSize(width: width, height: nil))
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
-    }
-}
-
 /// Material's filter chip: outlined, or filled with a tick when selected.
 struct FilterChip: View {
     let label: String
     let selected: Bool
-    /// How wide the label may run before it is cut in the middle: names of one
-    /// franchise often start with the same words and differ in the last ones.
-    var maxTextWidth: CGFloat?
     let action: () -> Void
     @Environment(\.scheme) private var scheme
 
@@ -612,13 +553,7 @@ struct FilterChip: View {
         Button(action: action) {
             HStack(spacing: 6) {
                 if selected { Image(systemName: "checkmark").font(.system(size: 13, weight: .semibold)) }
-                if let maxTextWidth {
-                    WidthCap(width: maxTextWidth) {
-                        Text(label).textStyle(.labelLarge).lineLimit(1).truncationMode(.middle)
-                    }
-                } else {
-                    Text(label).textStyle(.labelLarge)
-                }
+                Text(label).textStyle(.labelLarge)
             }
             .padding(.horizontal, 12)
             .frame(minHeight: 44)
@@ -632,11 +567,9 @@ struct FilterChip: View {
     }
 }
 
-/// One part of the franchise: its cover, what it is and when. This title's own
-/// is marked rather than left out, so the row says where it sits in the story.
-private struct FranchiseTile: View {
+/// One title like this one: its cover, what it is and when.
+private struct CoverTile: View {
     let title: TitleRecord
-    let here: Bool
     @Environment(\.scheme) private var scheme
 
     var body: some View {
@@ -644,10 +577,7 @@ private struct FranchiseTile: View {
             RemoteArtwork(title.posterUrl ?? title.backdropUrl, title.displayName, fallback: title.thumbnailSource)
                 .aspectRatio(2 / 3, contentMode: .fit)
                 .clipShape(RoundedRectangle(cornerRadius: Corner.standard))
-                .overlay {
-                    if here { RoundedRectangle(cornerRadius: Corner.standard).strokeBorder(scheme.accentInk, lineWidth: 2) }
-                }
-            Text(title.displayName).textStyle(.labelMedium, semibold: here).foregroundStyle(scheme.onSurface)
+            Text(title.displayName).textStyle(.labelMedium).foregroundStyle(scheme.onSurface)
                 .lineLimit(2).padding(.top, 6)
             Text([title.formatLabel ?? (title.kind == .film ? "Film" : "Series"), (title.metadataYear ?? title.year).map(String.init)]
                 .compactMap { $0 }.joined(separator: " · "))
@@ -657,10 +587,6 @@ private struct FranchiseTile: View {
         .contentShape(Rectangle())
     }
 }
-
-/// The most seasons picked from a row of chips; past it, a list. Android's
-/// `SEASON_CHIPS`.
-private let seasonChipsMax = 5
 
 /// What the status chip says — "Airing · episode 7 Sat 11 Oct", "Finished" —
 /// and whether more is coming. Android's `statusText`.

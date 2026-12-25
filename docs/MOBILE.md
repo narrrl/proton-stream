@@ -84,8 +84,9 @@ The app appears in the TV launcher and has a layout of its own for the TV, made 
 - Choose **All titles** in the left menu to go straight to the filters and posters.
   The filled category stays selected as you move the focus ring. Press **OK** to change it.
 - A title's page opens with **Play** (or **Resume**, with the minutes left) ready, so **OK**
-  starts it. **Down** goes on to the other buttons if they take a second row, then to the season
-  chips, and from there straight to that episode in the list, however far down the season it is.
+  starts it. **Down** goes on to the other buttons if they take a second row, then to the watch
+  order (the seasons and films of the franchise, on the one you are at), and from there straight to
+  that episode in the list, however far down the season it is.
   Below it are the rest of the season and titles like it.
 - **Search** has its own place in the menu on the left. **OK** on the field opens the TV's keyboard,
   the microphone beside it listens instead, and **Down** moves on to what was found. The remote's

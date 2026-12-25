@@ -313,7 +313,8 @@ private fun Badge(text: String, modifier: Modifier = Modifier) {
  * Coming back into the row, from above or below, lands on the card that last
  * had the focus rather than the first: the row remembers where it was, as a
  * television's own launcher does. [state] is kept by the caller so the row is
- * still scrolled where it was after a title page has been open over it.
+ * still scrolled where it was after a title page has been open over it. Coming
+ * into it for the first time lands on [enter] where it is given.
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
@@ -321,6 +322,7 @@ internal fun CardRow(
     heading: String,
     modifier: Modifier = Modifier,
     state: LazyListState = rememberLazyListState(),
+    enter: FocusRequester = FocusRequester.Default,
     content: LazyListScope.() -> Unit,
 ) {
     Column(modifier) {
@@ -335,7 +337,7 @@ internal fun CardRow(
             ScrollsTo(TV_SIDE) {
                 LazyRow(
                     state = state,
-                    modifier = Modifier.focusRestorer(),
+                    modifier = Modifier.focusRestorer(enter),
                     // Room around the cards for one to grow into when it is focused.
                     contentPadding = PaddingValues(horizontal = TV_SIDE, vertical = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(20.dp),

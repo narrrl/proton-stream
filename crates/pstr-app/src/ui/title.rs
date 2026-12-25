@@ -1,5 +1,6 @@
 //! One title: the still, what it is, and every episode under it.
 
+use pstr_core::franchise::Part;
 use pstr_core::library::{Episode, Library, Season, Title, TitleKind};
 
 use pstr_core::metadata::{SeasonArt, TitleMetadata};
@@ -9,7 +10,7 @@ use crate::engine::{DownloadItem, DownloadKey, DownloadState};
 use crate::playback::PlaybackTarget;
 use crate::theme;
 use crate::ui::widgets::Named;
-use crate::ui::{self, Art, Card};
+use crate::ui::{self, Art, Card, watch_order};
 
 pub struct OfflineView<'a> {
     pub downloads: &'a [DownloadItem],
@@ -18,8 +19,9 @@ pub struct OfflineView<'a> {
 
 /// Where the title stands beyond its own files.
 pub struct Context<'a> {
-    /// The keys of its whole franchise in release order, if it has one.
-    pub franchise: Option<&'a [String]>,
+    /// Every season, film and special of its franchise, in order; empty when
+    /// it is all there is. See `pstr_core::franchise::parts`.
+    pub parts: &'a [Part],
     /// The keys of the titles most like it, best first.
     pub similar: &'a [String],
     pub on_list: bool,
@@ -35,7 +37,7 @@ pub fn show(
     actions: &mut Vec<Action>,
 ) {
     let Context {
-        franchise,
+        parts,
         similar,
         on_list,
     } = context;
@@ -61,9 +63,6 @@ pub fn show(
             .cloned()
     });
     let similar: Vec<&Title> = similar.iter().filter_map(|key| library.get(key)).collect();
-    let franchise: Vec<&Title> = franchise
-        .map(|keys| keys.iter().filter_map(|key| library.get(key)).collect())
-        .unwrap_or_default();
 
     // Wide, the page is two columns: what the title is on the left, and the
     // season and its episodes on the right, each scrolling on its own. One
@@ -110,14 +109,14 @@ pub fn show(
                     },
                     actions,
                 );
-                franchise_section(ui, art, title, &franchise, actions);
                 cast_section(ui, art, title, actions);
             });
         let mut list_ui = ui.new_child(column(list));
-        // The season's bar stays above the list rather than scrolling with
-        // it: the list opens on the episode that plays next, often far down,
-        // and the season picker was scrolled out of sight with it.
+        // The parts and the season's bar stay above the list rather than
+        // scrolling with it: the list opens on the episode that plays next,
+        // often far down, and they were scrolled out of sight with it.
         list_ui.add_space(theme::space::S);
+        watch_order::show(&mut list_ui, art, library, title, parts, actions);
         let picked = season_bar(&mut list_ui, title, &offline, actions);
         egui::ScrollArea::vertical()
             .id_salt(("title page", key))
@@ -151,7 +150,7 @@ pub fn show(
                 actions,
             );
             ui.add_space(theme::space::XL);
-            franchise_section(ui, art, title, &franchise, actions);
+            watch_order::show(ui, art, library, title, parts, actions);
             episodes_section(ui, art, title, &offline, actions);
             cast_section(ui, art, title, actions);
             // Under the episodes rather than over them: it is where to go
@@ -160,7 +159,7 @@ pub fn show(
         });
 }
 
-/// One season at a time, picked from a row of pills, rather than every season
+/// One season at a time, picked in [`watch_order`], rather than every season
 /// stacked as a collapsing header: a four-season show was a page of headers to
 /// scroll past to reach the one being watched. The one opened first is the one
 /// with the next episode.
@@ -168,7 +167,7 @@ pub fn show(
 /// Kept under an id of the title's own, so it is the same season in either
 /// layout, and read before the header is drawn, because a season that is a
 /// provider entry of its own brings its own cover and synopsis.
-fn picked_season(ui: &egui::Ui, title: &Title) -> usize {
+pub(super) fn picked_season(ui: &egui::Ui, title: &Title) -> usize {
     let default = title
         .next_up()
         .and_then(|next| {
@@ -185,7 +184,7 @@ fn picked_season(ui: &egui::Ui, title: &Title) -> usize {
         .min(title.seasons.len().saturating_sub(1))
 }
 
-fn season_id(title: &Title) -> egui::Id {
+pub(super) fn season_id(title: &Title) -> egui::Id {
     egui::Id::new(("season", &title.key))
 }
 
@@ -208,33 +207,11 @@ const INFO_MAX: f32 = 680.0;
 /// Between the two columns of a split page: the band behind the left one
 /// fades out in it, so the list does not start where the picture stops.
 const SPLIT_GAP: f32 = 40.0;
-/// How wide the season's pills, its episode count and its two buttons need
-/// to share one line.
-const SEASON_BAR_WIDTH: f32 = 900.0;
+/// How wide the season's name, its episode count and its two buttons need to
+/// share one line.
+const SEASON_BAR_WIDTH: f32 = 560.0;
 /// The widest the episode list runs.
 const EPISODE_COLUMN: f32 = 1_000.0;
-
-/// The other parts of its franchise, this one marked.
-fn franchise_section(
-    ui: &mut egui::Ui,
-    art: &mut Art<'_>,
-    title: &Title,
-    members: &[&Title],
-    actions: &mut Vec<Action>,
-) {
-    if members.len() > 1 {
-        ui::section(ui, "In this franchise");
-        cover_row(
-            ui,
-            art,
-            ("franchise", &title.key),
-            Some(title),
-            members,
-            actions,
-        );
-        ui.add_space(theme::space::XL);
-    }
-}
 
 /// Who is in it, when the provider said.
 fn cast_section(ui: &mut egui::Ui, art: &mut Art<'_>, title: &Title, actions: &mut Vec<Action>) {
@@ -264,12 +241,12 @@ fn similar_section(
     if !similar.is_empty() {
         ui.add_space(theme::space::L);
         ui::section(ui, "More like this");
-        cover_row(ui, art, ("similar", &title.key), None, similar, actions);
+        cover_row(ui, art, ("similar", &title.key), similar, actions);
         ui.add_space(theme::space::L);
     }
 }
 
-/// The season picker, what can be done to the whole season, and its
+/// The season on screen, what can be done to the whole of it, and its
 /// episodes.
 fn episodes_section(
     ui: &mut egui::Ui,
@@ -282,16 +259,15 @@ fn episodes_section(
     episode_list(ui, art, title, picked, offline, false, actions);
 }
 
-/// The season picker and what can be done to the whole season. Returns the
-/// season picked.
+/// Which season is on screen and what can be done to the whole of it. Returns
+/// its index.
 fn season_bar(
     ui: &mut egui::Ui,
     title: &Title,
     offline: &OfflineView<'_>,
     actions: &mut Vec<Action>,
 ) -> usize {
-    let mut picked = picked_season(ui, title);
-    let picked_id = season_id(title);
+    let picked = picked_season(ui, title);
     let Some(season) = title.seasons.get(picked) else {
         return picked;
     };
@@ -303,39 +279,11 @@ fn season_bar(
     if !single {
         ui::bar_row(ui, |ui| {
             if title.seasons.len() > 1 {
-                let labels: Vec<String> =
-                    title.seasons.iter().map(|season| season.label()).collect();
-                let choices: Vec<(usize, &str)> = labels
-                    .iter()
-                    .enumerate()
-                    .map(|(index, label)| (index, label.as_str()))
-                    .collect();
-                // A long-running show's row of pills ran off the page; past a
-                // handful it is a list to pick from instead.
-                let chosen = if choices.len() > SEASON_PILLS {
-                    ui::dropdown(ui, labels[picked].as_str(), 0.0, |ui| {
-                        let mut chosen = None;
-                        egui::ScrollArea::vertical()
-                            .max_height(360.0)
-                            .show(ui, |ui| {
-                                for &(index, label) in &choices {
-                                    if ui.selectable_label(index == picked, label).clicked() {
-                                        chosen = Some(index);
-                                        ui.close();
-                                    }
-                                }
-                            });
-                        chosen
-                    })
-                    .flatten()
-                } else {
-                    ui::widgets::segmented(ui, picked, &choices)
-                };
-                if let Some(index) = chosen {
-                    picked = index;
-                    ui.data_mut(|data| data.insert_temp(picked_id, index));
-                }
-                ui.add_space(theme::space::L);
+                ui.label(
+                    theme::Role::Subhead
+                        .rich(season.label())
+                        .color(theme::text()),
+                );
             }
             ui.label(ui::muted(ui::library::plural(
                 season.episodes.len(),
@@ -348,7 +296,7 @@ fn season_bar(
                 });
             }
         });
-        // In a narrow column the season's buttons ran over its pills; they get a
+        // In a narrow column the season's buttons ran over its name; they get a
         // line of their own instead.
         if !roomy {
             ui.add_space(theme::space::S);
@@ -490,14 +438,11 @@ fn cast_row(
     });
 }
 
-/// A row of covers: every title of the franchise in release order, with
-/// `current` marked rather than left out, so the row says where it sits in
-/// the story — or, with no `current`, the titles like this one.
+/// A row of covers, each opening its title.
 fn cover_row(
     ui: &mut egui::Ui,
     art: &mut Art<'_>,
     id: impl std::hash::Hash + std::fmt::Debug,
-    current: Option<&Title>,
     members: &[&Title],
     actions: &mut Vec<Action>,
 ) {
@@ -505,7 +450,6 @@ fn cover_row(
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = theme::CARD_GAP;
             for member in members {
-                let here = current.is_some_and(|current| member.key == current.key);
                 let picture = art.poster(member);
                 let found = art
                     .metadata
@@ -530,13 +474,13 @@ fn cover_row(
                         name: art.name(member),
                         subtitle: format!("{what}{year}"),
                         progress: member.resume().and_then(|e| e.progress()).map(|v| v as f32),
-                        badge: here.then(|| "Here".to_owned()),
+                        badge: None,
                         badge_warm: false,
                         width: 128.0,
                         aspect: theme::POSTER_ASPECT,
                     },
                 );
-                if !here && response.clicked() {
+                if response.clicked() {
                     actions.push(Action::Goto(Page::Title(member.key.clone())));
                 }
             }
@@ -1232,9 +1176,6 @@ fn meta_line(title: &Title, found: Option<&TitleMetadata>) -> String {
     }
     parts.join("  ·  ")
 }
-
-/// The most seasons picked from a row of pills; past it, a list.
-const SEASON_PILLS: usize = 5;
 
 /// Unix seconds, now.
 fn now() -> i64 {

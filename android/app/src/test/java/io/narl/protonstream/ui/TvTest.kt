@@ -32,6 +32,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onFirst
@@ -154,37 +155,13 @@ class TvTest {
     @OptIn(ExperimentalComposeUiApi::class)
     @Test
     fun `down from play goes to the season shown and then to the episode play would play`() {
-        // Forty episodes, thirty of them seen, the thirty-first half way: the
-        // row it lands on is far below the first one in the season.
-        val long = ScreenshotTest.title(
-            "long",
-            "Long",
-            listOf(
-                SeasonRecord(1u, "Season 1", (1u..2u).map { ScreenshotTest.episode(1u, it, watched = true) }),
-                SeasonRecord(
-                    2u,
-                    "Season 2",
-                    (1u..40u).map {
-                        ScreenshotTest.episode(2u, it, watched = it < 31u, progress = if (it == 31u) 0.5 else null)
-                    },
-                ),
-            ),
-        )
-        compose.setContent {
-            val modes = LocalInputModeManager.current
-            LaunchedEffect(Unit) { modes.requestInputMode(InputMode.Keyboard) }
-            ProtonStreamTheme {
-                CompositionLocalProvider(LocalArtworkLoading provides false) {
-                    TvTheme { TvTitle(long, true, TitleActions({}, { _, _ -> }, { _, _ -> }, { _, _, _ -> }, {})) }
-                }
-            }
-        }
+        showParts(longShow()) {}
         val play = compose.onNode(hasText("Resume S02E31", substring = true))
         play.requestFocus()
         play.assertIsFocused()
         play.performKeyInput { pressKey(Key.DirectionDown) }
         compose.waitForIdle()
-        // The season it is in, not whichever chip sits under the button.
+        // The season it is in, not whichever card sits under the button.
         val season = compose.onNode(hasText("Season 2") and isSelected())
         season.assertIsFocused()
         season.performKeyInput { pressKey(Key.DirectionDown) }
@@ -193,6 +170,74 @@ class TvTest {
             SemanticsProperties.Focused,
             true,
         )).assertExists()
+    }
+
+    @OptIn(ExperimentalComposeUiApi::class)
+    @Test
+    fun `ok on a season of the watch order shows it and ok on a film opens it`() {
+        var opened: String? = null
+        showParts(longShow()) { opened = it }
+        val here = compose.onNode(hasText("Season 2") and isSelected())
+        here.requestFocus()
+        here.performKeyInput { pressKey(Key.DirectionRight) }
+        compose.waitForIdle()
+        compose.onNode(isFocusedWith("The Film")).performKeyInput { pressKey(Key.DirectionCenter) }
+        compose.waitForIdle()
+        assertEquals("long-film", opened)
+        opened = null
+
+        compose.onNode(isFocusedWith("The Film")).performKeyInput {
+            pressKey(Key.DirectionLeft)
+            pressKey(Key.DirectionLeft)
+        }
+        compose.waitForIdle()
+        compose.onNode(isFocusedWith("Season 1")).performKeyInput { pressKey(Key.DirectionCenter) }
+        compose.waitForIdle()
+        // On this page: nothing opened, the focus is where it was, the row says so.
+        assertEquals(null, opened)
+        compose.onNode(hasText("Season 1") and isSelected()).assertIsFocused()
+        compose.onNode(hasText("Watch order", substring = true)).assertTextContains("1 of 3", substring = true)
+    }
+
+    /**
+     * Two seasons and a film. Forty episodes, thirty of them seen, the
+     * thirty-first half way: its row is far below the first one in the season.
+     */
+    private fun longShow() = ScreenshotTest.title(
+        "long",
+        "Long",
+        listOf(
+            SeasonRecord(1u, "Season 1", (1u..2u).map { ScreenshotTest.episode(1u, it, watched = true) }),
+            SeasonRecord(
+                2u,
+                "Season 2",
+                (1u..40u).map {
+                    ScreenshotTest.episode(2u, it, watched = it < 31u, progress = if (it == 31u) 0.5 else null)
+                },
+            ),
+        ),
+    ).copy(
+        franchise = listOf(
+            ScreenshotTest.part("long", 0, "Season 1", "TV · 2020", progress = 1.0, next = 1),
+            ScreenshotTest.part("long", 1, "Season 2", "TV · 2021", progress = 0.75, next = 2),
+            ScreenshotTest.part("long-film", 0, "The Film", "Film · 2022"),
+        ),
+    )
+
+    private fun showParts(title: uniffi.pstr_android.TitleRecord, onOpenPart: (String) -> Unit) = compose.setContent {
+        val modes = LocalInputModeManager.current
+        LaunchedEffect(Unit) { modes.requestInputMode(InputMode.Keyboard) }
+        ProtonStreamTheme {
+            CompositionLocalProvider(LocalArtworkLoading provides false) {
+                TvTheme {
+                    TvTitle(
+                        title,
+                        true,
+                        TitleActions({}, { _, _ -> }, { _, _ -> }, { _, _, _ -> }, {}, { onOpenPart(it.key) }),
+                    )
+                }
+            }
+        }
     }
 
     /** One season, so nothing between the buttons and the episodes. */

@@ -288,7 +288,8 @@ across fails here rather than being noticed in a screenshot.
 
 **Screenshot tests** (`ScreenshotTest`, Roborazzi) draw each screen from fixed
 records — Library on a phone, a tablet, at font scale 1.5, while loading and
-empty; a title on a phone and a tablet; History on a phone and a tablet; Shares;
+empty; a title on a phone and a tablet; a film in the middle of a franchise's
+watch order on a phone and a TV; History on a phone and a tablet; Shares;
 the Settings index and its Playback and Storage pages; Downloads with a season
 saved and empty; the library and a title again in Proton Light; and a title on
 a 360dp phone at twice the font size — and

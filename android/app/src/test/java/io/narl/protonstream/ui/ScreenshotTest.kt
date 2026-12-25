@@ -43,6 +43,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import uniffi.pstr_android.ArrangementRecord
 import uniffi.pstr_android.EpisodeRecord
+import uniffi.pstr_android.FranchisePartRecord
 import uniffi.pstr_android.MetadataProvider
 import uniffi.pstr_android.MetadataSettingsRecord
 import uniffi.pstr_android.OfflineRecord
@@ -214,7 +215,7 @@ class ScreenshotTest {
     fun `a title at twice the font size on a small phone`() = capture("title-small-phone-huge-font") {
         val density = LocalDensity.current
         CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 2f)) {
-            TitleScreen(SERIES, true, { _, _ -> }, {}, {}, {}, { _, _ -> }, PaddingValues(), franchise = listOf(SERIES, SEQUEL))
+            TitleScreen(SERIES, true, { _, _ -> }, {}, {}, {}, { _, _ -> }, PaddingValues())
         }
     }
 
@@ -239,14 +240,24 @@ class ScreenshotTest {
             {},
             { _, _ -> },
             PaddingValues(),
-            franchise = listOf(SERIES, SEQUEL),
             initialTab = TitleTab.About,
         )
     }
 
     @Test
     fun `a title with seasons`() = capture("title-phone") {
-        TitleScreen(SERIES, true, { _, _ -> }, {}, {}, {}, { _, _ -> }, PaddingValues(), franchise = listOf(SERIES, SEQUEL))
+        TitleScreen(SERIES, true, { _, _ -> }, {}, {}, {}, { _, _ -> }, PaddingValues())
+    }
+
+    @Test
+    fun `a film in the middle of a franchise`() = capture("title-phone-film") {
+        TitleScreen(MIDDLE_FILM, true, { _, _ -> }, {}, {}, {}, { _, _ -> }, PaddingValues())
+    }
+
+    @Test
+    @Config(qualifiers = RobolectricDeviceQualifiers.Television1080p)
+    fun `a film in the middle of a franchise on a television`() = capture("tv-title-film") {
+        TvTheme { TvTitle(MIDDLE_FILM, true, TitleActions({}, { _, _ -> }, { _, _ -> }, { _, _, _ -> }, {})) }
     }
 
     @Test
@@ -402,7 +413,11 @@ class ScreenshotTest {
             studios = listOf("Doga Kobo"),
             directors = listOf("Daisuke Hiramaki"),
             tags = listOf("Idol", "Reincarnation"),
-            franchise = listOf("oshi-no-ko", "oshi-no-ko-film"),
+            franchise = listOf(
+                part("oshi-no-ko", 0, "Season 1", "TV · 2023", progress = 0.5, next = 1),
+                part("oshi-no-ko", 1, "Season 2", "TV · 2024", progress = 0.13, next = 2),
+                part("oshi-no-ko-film", 0, "The Final Act", "Film · 2024"),
+            ),
             trailerUrl = "https://www.youtube.com/watch?v=trailer",
             cast = listOf(
                 CastRecord("Ai Hoshino", null, "Rie Takahashi", null),
@@ -410,9 +425,28 @@ class ScreenshotTest {
             ),
         )
 
-        /** The rest of [SERIES]'s franchise, for the title page's row of it. */
-        val SEQUEL = title("oshi-no-ko-film", "Oshi no Ko: The Final Act", listOf(SeasonRecord(null, "Film", listOf(episode(1u, 1u)))))
-            .copy(kind = TitleType.FILM, year = 2024u, formatLabel = "Film", franchise = SERIES.franchise)
+        /** One card of a watch order, as the core words it. */
+        fun part(key: String, season: Int, name: String, facts: String, progress: Double? = null, next: Int? = null) =
+            FranchisePartRecord(key, season.toUInt(), name, facts, null, progress, next?.toUInt())
+
+        /** A long franchise: a series, films that retell it, one that goes on, and a spin-off with seasons. */
+        val LONG_FRANCHISE = listOf(
+            part("madoka", 0, "Puella Magi Madoka Magica", "TV · 2011", progress = 1.0, next = 3),
+            part("beginnings", 0, "Part 1: Beginnings", "Film · Retelling · 2012", progress = 1.0, next = 2),
+            part("eternal", 0, "Part 2: Eternal", "Film · Retelling · 2012", progress = 0.4, next = 3),
+            part("rebellion", 0, "Rebellion", "Film · 2013", next = 4),
+            part("magia-record", 0, "Magia Record", "Season 1 · Spin-off · 2020", next = 5),
+            part("magia-record", 1, "Magia Record: The Eve of Awakening", "Season 2 · Spin-off · 2021", next = 6),
+            part("magia-record", 2, "Magia Record: Dawn of a Shallow Dream", "Season 3 · Spin-off · 2022"),
+        )
+
+        /** The film in the middle of it. */
+        val MIDDLE_FILM = title(
+            "eternal",
+            "Puella Magi Madoka Magica the Movie Part 2: Eternal",
+            listOf(SeasonRecord(null, "Episodes", listOf(episode(1u, 1u, progress = 0.4)))),
+            overview = "The second film: the story of the series goes on.",
+        ).copy(kind = TitleType.FILM, year = 2012u, formatLabel = "Film", franchise = LONG_FRANCHISE)
 
         val FILM = title("akira", "Akira", listOf(SeasonRecord(null, "Film", listOf(episode(1u, 1u)))))
             .copy(kind = TitleType.FILM, year = 1988u)

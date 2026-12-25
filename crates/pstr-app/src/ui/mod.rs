@@ -15,6 +15,7 @@ pub mod shortcuts;
 pub mod title;
 pub mod toast;
 pub mod transport;
+pub mod watch_order;
 pub mod widgets;
 
 use std::collections::HashMap;
@@ -146,6 +147,20 @@ impl Art<'_> {
             }
         }
         self.poster(title)
+    }
+
+    /// The cover of one part of a franchise: its own, or `title`'s.
+    pub fn part_cover(
+        &mut self,
+        title: &Title,
+        part: &pstr_core::franchise::Part,
+    ) -> Option<egui::TextureHandle> {
+        let own = part
+            .poster_url
+            .as_deref()
+            .filter(|url| self.poster_url(title).as_deref() != Some(url))
+            .and_then(|url| self.picture(url));
+        own.or_else(|| self.poster(title).map(|(texture, _)| texture))
     }
 
     /// Art for a strip across the whole window, at full size: fanart, else
@@ -1430,6 +1445,17 @@ pub fn card(ui: &mut egui::Ui, card: Card<'_>) -> egui::Response {
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
+/// Scroll the [`shelf`] of this id, drawn next into the same `ui`, by `delta`.
+pub fn turn_shelf(ui: &egui::Ui, id_salt: impl std::hash::Hash + std::fmt::Debug, delta: f32) {
+    let page = shelf_page(ui, &id_salt);
+    ui.ctx().data_mut(|data| data.insert_temp(page, -delta));
+}
+
+/// Where a shelf looks for how far to turn.
+fn shelf_page(ui: &egui::Ui, id_salt: &(impl std::hash::Hash + std::fmt::Debug)) -> egui::Id {
+    ui.id().with(("shelf", id_salt)).with("page")
+}
+
 /// Every sideways row in the app: the shelves on the home page and the
 /// franchise on a title's page.
 ///
@@ -1450,7 +1476,7 @@ pub fn shelf<R>(
 ) -> R {
     let half = (theme::CARD_GAP / 2.0) as i8;
     let id = ui.id().with(("shelf", &id_salt));
-    let page = id.with("page");
+    let page = shelf_page(ui, &id_salt);
     let pending: Option<f32> = ui.ctx().data_mut(|data| data.remove_temp(page));
     let output = egui::Frame::new()
         .outer_margin(egui::Margin {
