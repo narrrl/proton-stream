@@ -101,6 +101,19 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="2.15.0" date="2026-12-25">
+      <description>
+        <p>Always know what to watch next.</p>
+        <ul>
+          <li>A title's page shows its whole franchise in one row, "Watch order": every season, film and special in the order they came out. Before, they were in up to three places, and nothing said what comes after what.</li>
+          <li>The title you are on is marked, and so is the one to go on to. Each card has its own cover and shows how far you have watched it.</li>
+          <li>Side stories, spin-offs, recaps and retellings say so, when AniList is on.</li>
+          <li>The same on the desktop, phones, tablets, Android TV and iOS.</li>
+          <li>Posters no longer hold up the video while many of them load.</li>
+          <li>When a share is closed to you, the app stops asking it for news on every check.</li>
+        </ul>
+      </description>
+    </release>
     <release version="2.14.0" date="2026-12-24">
       <description>
         <p>A better phone remote, a TV app that stays out of your way, and a sign-in that lasts.</p>
