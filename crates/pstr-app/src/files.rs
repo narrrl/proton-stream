@@ -9,7 +9,9 @@ use pstr_core::proton_drive_rs::ThumbnailType;
 use pstr_stream::files::{FileAccess, Picture, Reading};
 use pstr_stream::{BlockSource, Error, FileBlocks, Result, VideoStream};
 
-use crate::engine::{Engine, Event, WIDE_MAX_EDGE, decode_scaled, decode_thumbnail, node_uid};
+use crate::engine::{
+    Engine, Event, Fit, THUMBNAIL_MAX_EDGE, WIDE_MAX_EDGE, decode_off_runtime, node_uid,
+};
 
 /// How a picture of a file is keyed among the textures.
 pub fn picture_key(picture: Picture, node: &CatalogNode) -> String {
@@ -111,10 +113,11 @@ impl Engine {
             let Some(found) = found else {
                 return engine.emit(Event::ThumbnailMissing { key });
             };
-            let decoded = match picture {
-                Picture::Backdrop => decode_scaled(&found.bytes, WIDE_MAX_EDGE),
-                Picture::Poster | Picture::Still => decode_thumbnail(&found.bytes),
+            let max_edge = match picture {
+                Picture::Backdrop => WIDE_MAX_EDGE,
+                Picture::Poster | Picture::Still => THUMBNAIL_MAX_EDGE,
             };
+            let (_, decoded) = decode_off_runtime(found.bytes, Fit::Scaled(max_edge)).await;
             match decoded {
                 Ok(decoded) => {
                     if let Some(smaller) = decoded.smaller {
