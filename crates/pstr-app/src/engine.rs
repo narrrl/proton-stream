@@ -161,7 +161,7 @@ struct PartialMarker {
 /// Poster thumbnails are decoded to at most this edge before they become a
 /// texture. Proton's preview is larger than any tile this UI draws, and the
 /// difference is VRAM held for every title in the library.
-const THUMBNAIL_MAX_EDGE: u32 = 640;
+pub(crate) const THUMBNAIL_MAX_EDGE: u32 = 640;
 
 /// The longest edge of a picture drawn across the whole window. 1920 is what
 /// a provider's fanart is, so nothing is scaled up and a 4K screen gets the
@@ -183,7 +183,7 @@ const AMBIENT_BLUR: f32 = 3.0;
 
 /// How a fetched picture is fitted before it becomes a texture.
 #[derive(Clone, Copy)]
-enum Fit {
+pub(crate) enum Fit {
     /// Scaled down to this edge, nothing else.
     Scaled(u32),
     /// A logo: cropped to what is not transparent, then scaled to
@@ -3231,7 +3231,7 @@ impl Engine {
 
         self.runtime.spawn(async move {
             if let Some(bytes) = stored.get(&url, &variant).await {
-                match decode_fitted(&bytes, fit) {
+                match decode_off_runtime(bytes, fit).await.1 {
                     Ok(decoded) => {
                         return engine.emit(Event::Poster {
                             key: title_key,
@@ -3255,7 +3255,8 @@ impl Engine {
                 }
             };
 
-            match decode_fitted(&bytes, fit) {
+            let (bytes, decoded) = decode_off_runtime(bytes, fit).await;
+            match decoded {
                 Ok(decoded) => {
                     stored
                         .put(&url, &variant, decoded.smaller.as_deref().unwrap_or(&bytes))
@@ -3379,26 +3380,36 @@ pub(crate) struct Decoded {
     pub(crate) smaller: Option<Vec<u8>>,
 }
 
-/// Decode image bytes into something egui can upload, scaled down to
-/// [`THUMBNAIL_MAX_EDGE`].
+/// Pictures decoded at once. A grid asks for dozens, and more than this would
+/// take every core from a video that is playing.
+const DECODES_AT_ONCE: usize = 2;
+
+/// Decode a picture on the blocking pool, fitted as `fit` says, and give the
+/// bytes back for the cache.
 ///
-/// Runs on the runtime rather than the UI thread: a JPEG decode per tile during
-/// the first paint of a large library is visible as dropped frames.
-///
-/// A provider's backdrop is often 1920 px or more, and decoding and resizing
-/// that every launch was most of what painting a cached grid cost. The scaled
-/// copy is handed back so the cache holds that instead, and the next launch
-/// decodes a picture already the size it is drawn at.
-pub(crate) fn decode_thumbnail(bytes: &[u8]) -> anyhow::Result<Decoded> {
-    decode_scaled(bytes, THUMBNAIL_MAX_EDGE)
+/// The runtime's workers also carry the video, and a decode keeps one busy for
+/// tens of milliseconds, so a grid of posters could hold up a block mpv waits
+/// for.
+pub(crate) async fn decode_off_runtime(
+    bytes: Vec<u8>,
+    fit: Fit,
+) -> (Vec<u8>, anyhow::Result<Decoded>) {
+    static TURNS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(DECODES_AT_ONCE);
+    let _turn = TURNS.acquire().await;
+    let decode = move || {
+        let decoded = decode_fitted(&bytes, fit);
+        (bytes, decoded)
+    };
+    match tokio::task::spawn_blocking(decode).await {
+        Ok(done) => done,
+        Err(error) => (
+            Vec::new(),
+            Err(anyhow::anyhow!("decoding stopped: {error}")),
+        ),
+    }
 }
 
-/// [`decode_thumbnail`], to `max_edge` rather than a tile's size.
-pub(crate) fn decode_scaled(bytes: &[u8], max_edge: u32) -> anyhow::Result<Decoded> {
-    decode_fitted(bytes, Fit::Scaled(max_edge))
-}
-
-/// [`decode_scaled`], fitted as `fit` says. A trimmed logo is handed back
+/// Decode a picture, fitted as `fit` says. A trimmed logo is handed back
 /// for the cache like a scaled picture is, so the trim is paid once.
 fn decode_fitted(bytes: &[u8], fit: Fit) -> anyhow::Result<Decoded> {
     let mut decoded = image::load_from_memory(bytes)?;
