@@ -5407,7 +5407,7 @@ dependencies = [
 
 [[package]]
 name = "pstr-android"
-version = "2.14.0"
+version = "2.15.0"
 dependencies = [
  "android_logger",
  "async-trait",
@@ -5429,7 +5429,7 @@ dependencies = [
 
 [[package]]
 name = "pstr-app"
-version = "2.14.0"
+version = "2.15.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -5464,7 +5464,7 @@ dependencies = [
 
 [[package]]
 name = "pstr-cli"
-version = "2.14.0"
+version = "2.15.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -5484,7 +5484,7 @@ dependencies = [
 
 [[package]]
 name = "pstr-core"
-version = "2.14.0"
+version = "2.15.0"
 dependencies = [
  "async-trait",
  "axion-client",
@@ -5512,7 +5512,7 @@ dependencies = [
 
 [[package]]
 name = "pstr-meta"
-version = "2.14.0"
+version = "2.15.0"
 dependencies = [
  "pstr-core",
  "reqwest",
@@ -5525,7 +5525,7 @@ dependencies = [
 
 [[package]]
 name = "pstr-player"
-version = "2.14.0"
+version = "2.15.0"
 dependencies = [
  "async-trait",
  "image",
@@ -5541,7 +5541,7 @@ dependencies = [
 
 [[package]]
 name = "pstr-stream"
-version = "2.14.0"
+version = "2.15.0"
 dependencies = [
  "async-trait",
  "futures",

@@ -50,10 +50,11 @@ The `.ipa` is unsigned. SideStore and AltStore re-sign what they install with th
 viewer's own Apple ID, which is also why the app has no extensions: a free Apple ID
 gets few app IDs, and each extension costs one.
 
-`.github/workflows/ios.yml` runs the tests and builds the `.ipa` on `macos-15` for
+`.github/workflows/ios.yml` runs the tests and builds the `.ipa` on an Intel Mac for
 every push to `main` and every pull request that touches the iOS sources or the Rust
-crates under them. `release.yml` calls it too, and publishes the `.ipa` next to the
-other artifacts.
+crates under them. GitHub seldom has an Apple silicon runner free; set the repository
+variable `MACOS_RUNNER` to `macos-15` to use one. `release.yml` calls the workflow too,
+and publishes the `.ipa` next to the other artifacts.
 
 `python scripts/render-branding.py` generates the platform icons from the canonical
 `images/logo.svg`, including the opaque 1024 px iOS icon and its full-bleed source

@@ -28,7 +28,8 @@ env:
 jobs:
   build:
     name: Unit tests and unsigned .ipa
-    runs-on: macos-15
+    # GitHub often has no Apple silicon free. Set the variable to macos-15 to use it.
+    runs-on: ${{ vars.MACOS_RUNNER || 'macos-15-intel' }}
     steps:
       - uses: actions/checkout@v7
 
@@ -36,7 +37,7 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: '1.96'
-          targets: aarch64-apple-ios,aarch64-apple-ios-sim
+          targets: aarch64-apple-ios,aarch64-apple-ios-sim,x86_64-apple-ios
 
       - name: Restore the Rust target tree
         uses: actions/cache@v6
@@ -45,8 +46,8 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: rust-target-ios-${{ steps.toolchain.outputs.cachekey }}-${{ hashFiles('Cargo.lock') }}
-          restore-keys: rust-target-ios-${{ steps.toolchain.outputs.cachekey }}-
+          key: rust-target-ios-${{ runner.arch }}-${{ steps.toolchain.outputs.cachekey }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: rust-target-ios-${{ runner.arch }}-${{ steps.toolchain.outputs.cachekey }}-
 
       - name: Install XcodeGen
         run: brew install xcodegen
