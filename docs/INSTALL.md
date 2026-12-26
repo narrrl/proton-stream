@@ -14,6 +14,20 @@ against. The version is part of each file name.
 | Android, Android TV | `proton-stream-<version>-android.apk` | Android 11 or newer; arm64, 32-bit ARM (armeabi-v7a) or x86_64 |
 | iOS, iPadOS | `proton-stream-<version>-ios.ipa` | iOS 17 or newer, SideStore or AltStore |
 
+## Check a download
+
+Each release after 2.15.1 comes with `SHA256SUMS`, and GitHub keeps a signed record of the workflow run
+that built each file. To check a file, download `SHA256SUMS` into the same folder and run there:
+
+```bash
+sha256sum --check --ignore-missing SHA256SUMS
+gh attestation verify proton-stream_*_amd64.deb --repo narrrl/proton-stream
+```
+
+The first command finds a damaged download. The second one, with the
+[GitHub CLI](https://cli.github.com/), shows that the file was built by this repository and not
+replaced later. `proton-stream-<version>-sbom.cdx.json` lists every crate in the build, as a CycloneDX SBOM.
+
 ## Linux
 
 The desktop app needs libmpv, WebKitGTK 4.1 (for the CAPTCHA window when you sign in) and a
