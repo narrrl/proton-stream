@@ -101,6 +101,14 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="2.15.1" date="2026-12-26">
+      <description>
+        <p>Titles with accents are found.</p>
+        <ul>
+          <li>AniList finds a title with an accent in its name, such as "Déjà Vu". Before, it found nothing, or only a few of the entries.</li>
+        </ul>
+      </description>
+    </release>
     <release version="2.15.0" date="2026-12-25">
       <description>
         <p>Always know what to watch next.</p>

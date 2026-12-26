@@ -1,0 +1,1 @@
+AniList finds a title with an accent in its name, such as "Déjà Vu". Before, it found nothing, or only a few of the entries.
