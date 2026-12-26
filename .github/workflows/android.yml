@@ -85,7 +85,7 @@ jobs:
       # The action's default `packages` includes `tools`, which cmdline-tools
       # 16.0 no longer offers, so sdkmanager exits 1. The SDK pieces this
       # build needs are installed explicitly below.
-      - uses: android-actions/setup-android@v3
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3.2.2
         with:
           packages: platform-tools
           log-accepted-android-sdk-licenses: false
@@ -108,7 +108,7 @@ jobs:
           "ndk;${ANDROID_NDK}"
 
       - id: toolchain
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: '1.96'
           targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
@@ -117,7 +117,7 @@ jobs:
       # `target/android/<triple>` as a profile directory and deletes the
       # `release` tree under it before saving, so with its target caching on
       # every run rebuilt every ABI from scratch.
-      - uses: Swatinem/rust-cache@v2.9.1
+      - uses: Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4 # v2.9.1
         with:
           shared-key: android-registry
           cache-targets: false
@@ -155,7 +155,7 @@ jobs:
           path: android/app/build/generated/mpv
           key: ${{ steps.libmpv.outputs.cache-primary-key }}
 
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
         with:
           gradle-version: '8.13'
 
@@ -257,7 +257,7 @@ jobs:
       # The action's default `packages` includes `tools`, which cmdline-tools
       # 16.0 no longer offers, so sdkmanager exits 1. The SDK pieces this
       # build needs are installed explicitly below.
-      - uses: android-actions/setup-android@v3
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3.2.2
         with:
           packages: platform-tools
           log-accepted-android-sdk-licenses: false
@@ -280,7 +280,7 @@ jobs:
           "ndk;${ANDROID_NDK}"
 
       - id: toolchain
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: '1.96'
           targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
@@ -289,7 +289,7 @@ jobs:
       # `target/android/<triple>` as a profile directory and deletes the
       # `release` tree under it before saving, so with its target caching on
       # every run rebuilt every ABI from scratch.
-      - uses: Swatinem/rust-cache@v2.9.1
+      - uses: Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4 # v2.9.1
         with:
           shared-key: android-registry
           cache-targets: false
@@ -327,7 +327,7 @@ jobs:
           path: android/app/build/generated/mpv
           key: ${{ steps.libmpv.outputs.cache-primary-key }}
 
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
         with:
           gradle-version: '8.13'
 
