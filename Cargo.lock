@@ -5314,9 +5314,9 @@ dependencies = [
 
 [[package]]
 name = "proton-drive-rs"
-version = "0.19.0"
+version = "0.19.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5478bc921c1a8c7aa6e05cf8eb468250565f03f2bd97e648eb176a74206016e4"
+checksum = "f41c51ef71475aca16440d00d525bfe54a9d1d1efe64cc8c63ea207a6ca5f7dc"
 dependencies = [
  "async-trait",
  "base64 0.23.0",
@@ -5374,9 +5374,9 @@ dependencies = [
 
 [[package]]
 name = "proton-sdk"
-version = "0.19.0"
+version = "0.19.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "783948d8d0b01363826fc14beae5426e0af62a9698dda6f7f323c5ef401ca2eb"
+checksum = "c5f4cd5ce064f9a9483024f47d43bc0b7887979877816b799080e44b24e2af3b"
 dependencies = [
  "aes-gcm",
  "async-trait",
@@ -5398,7 +5398,9 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_repr",
+ "sha1",
  "sha2 0.11.0",
+ "subtle",
  "thiserror 2.0.21",
  "tokio",
  "tracing",
