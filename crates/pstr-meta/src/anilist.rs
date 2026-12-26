@@ -23,6 +23,7 @@ use pstr_core::metadata::{
     TitleDetails, TitleMetadata, Trailer,
 };
 use serde::Deserialize;
+use unicode_normalization::UnicodeNormalization;
 
 use crate::anizip::AniZip;
 use crate::error::{Error, Result};
@@ -452,18 +453,42 @@ impl AniList {
 /// Are (Not) Alone`, and `1.11` is not a word of that name — so the last
 /// fallback asks without it, and leaves telling the films apart to the scoring,
 /// which still sees the whole name.
+///
+/// Accents are gone from every term, not only from a fallback: see
+/// [`without_accents`].
 fn search_terms(name: &str) -> Vec<String> {
-    let mut terms = vec![name.to_string()];
+    let name = without_accents(name);
+    let mut terms = vec![name.clone()];
 
-    let depossessed = without_possessive_s(name);
+    let depossessed = without_possessive_s(&name);
     if depossessed != name {
         terms.push(depossessed);
     }
-    let unversioned = without_version_numbers(name);
+    let unversioned = without_version_numbers(&name);
     if !unversioned.is_empty() && !terms.contains(&unversioned) {
         terms.push(unversioned);
     }
     terms
+}
+
+/// `Load Region of Déjà Vu` → `Load Region of Deja Vu`.
+///
+/// AniList's index holds its names without accents and does not take them off
+/// the query, so it finds nothing for its own `Déjà Vu`, and two obscure
+/// entries for `Pokémon` instead of the series. Only Latin letters lose
+/// theirs: `が` without its mark is another word.
+fn without_accents(name: &str) -> String {
+    let mut on_latin = false;
+    name.nfd()
+        .filter(|c| {
+            let accent = ('\u{300}'..='\u{36f}').contains(c);
+            if !accent {
+                on_latin = c.is_ascii_alphabetic();
+            }
+            !(accent && on_latin)
+        })
+        .nfc()
+        .collect()
 }
 
 /// `Evangelion - 1.11 You Are Alone` → `Evangelion - You Are Alone`.
@@ -1139,10 +1164,25 @@ mod tests {
         );
     }
 
+    /// The folder carries AniList's own title, and AniList found nothing for it.
+    #[test]
+    fn accents_are_not_searched_for() {
+        let film = "Steins;Gate The Movie – Load Region of Deja Vu";
+        // As one character each, and as a letter with a mark behind it.
+        for vu in ["D\u{e9}j\u{e0} Vu", "De\u{301}ja\u{300} Vu"] {
+            let name = film.replace("Deja Vu", vu);
+            assert_eq!(search_terms(&name), vec![film]);
+        }
+        assert_eq!(search_terms("Übel Blatt"), vec!["Ubel Blatt"]);
+        for name in ["ガンダム", "Мой сосед"] {
+            assert_eq!(search_terms(name), vec![name]);
+        }
+    }
+
     /// Byte slicing, on names that are not ASCII.
     #[test]
     fn a_multi_byte_name_is_not_cut_inside_a_character() {
-        for name in ["進撃の巨人", "Kaguya-sama: Love is War？", "café"] {
+        for name in ["進撃の巨人", "Kaguya-sama: Love is War？"] {
             let terms = search_terms(name);
             assert_eq!(terms[0], name);
         }
