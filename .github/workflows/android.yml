@@ -157,6 +157,8 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
+          # The default cache of this action is not open source.
+          cache-provider: basic
           gradle-version: '8.13'
 
       - name: Validate Android version derivation and override
@@ -329,6 +331,8 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
+          # The default cache of this action is not open source.
+          cache-provider: basic
           gradle-version: '8.13'
 
       - name: Install native build helpers
