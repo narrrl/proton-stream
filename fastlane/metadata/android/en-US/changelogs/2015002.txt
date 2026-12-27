@@ -1,0 +1,3 @@
+A file that is not what its author signed is refused with an error. The signature is checked before any of it is played, so a large file takes about a second longer to start.
+
+Decrypting takes less processor time.
