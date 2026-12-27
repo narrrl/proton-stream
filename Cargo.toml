@@ -31,11 +31,11 @@ authors = ["Nils Pukropp <contact@narl.io>"]
 opt-level = 2
 
 [workspace.dependencies]
-proton-sdk = { version = "0.19.2" }
-proton-drive-rs = { version = "0.19.2" }
+proton-sdk = { version = "0.20.0" }
+proton-drive-rs = { version = "0.20.0" }
 # Axion, the self-hosted server, and its own API (`/axion/v1`). Only in a
 # build with the `axion` feature; the Proton build does not link it.
-axion-client = { version = "0.4.0" }
+axion-client = { version = "0.5.0" }
 
 # Internal crates.
 pstr-core = { path = "crates/pstr-core" }
@@ -82,10 +82,10 @@ rusqlite = { version = "0.43", features = ["bundled"] }
 # Windows, the Keychain on macOS), never in the config file next to them.
 # Shared with proton-drive-linux and Proton Gallery, and it reads the entries
 # `keyring` 3 wrote, so nobody is signed out by the move.
-proton-auth-rs = { version = "0.8.0", features = ["session"] }
+proton-auth-rs = { version = "0.9.0", features = ["session"] }
 proton-base-rs = "0.2"
-proton-media-rs = "0.8.0"
-proton-drive-tree-rs = "0.7.0"
+proton-media-rs = "0.9.0"
+proton-drive-tree-rs = "0.8.0"
 clap = { version = "4", features = ["derive"] }
 # The UI. `glow` rather than `wgpu` because step two of the player hands mpv an
 # `MPV_RENDER_API_TYPE_OPENGL` context, and that has to be the same context
