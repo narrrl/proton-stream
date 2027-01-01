@@ -177,7 +177,7 @@ WebKitGTK 4.1's, for the CAPTCHA window. The Proton SDK crates come from crates.
 - **Release artifacts:** `scripts/build.sh` (tarball, `.deb`, `.rpm`, Arch, macOS) and
   `scripts/build-windows.sh` or `scripts\build.ps1` (`.zip`, `.msi`). See
   [`packaging/README.md`](packaging/README.md).
-- **Android:** JDK 17, Android SDK 36, NDK 28, `cargo-ndk`, then
+- **Android:** JDK 17, Android SDK 36, NDK 30, `cargo-ndk`, then
   `scripts/build-android.sh debug`. See [`docs/ANDROID.md`](docs/ANDROID.md).
 - **iOS:** macOS with Xcode and XcodeGen, then `scripts/build-ios.sh all`. See
   [`docs/IOS.md`](docs/IOS.md).
@@ -207,6 +207,12 @@ released from [narrrl/axion-stream](https://github.com/narrrl/axion-stream), whi
 Proton Stream release with the `axion` feature. The server
 side is documented in the Axion server's repository:
 [What is whose](https://github.com/narrrl/axion/blob/main/docs/AXION.md).
+
+## Contributing
+
+Issues and pull requests are welcome. [Development](docs/DEVELOPMENT.md) explains the tools and checks. Keep
+share links, passwords and the names of your own videos out of reports. Report a vulnerability
+[privately](SECURITY.md).
 
 ## License
 
