@@ -118,6 +118,8 @@ The folder decides which show a file belongs to. The file name gives the season 
 | `Rebuild of Evangelion/Evangelion - 1.11 You Are (Not) Alone.mkv` and three more | Four films, one title each |
 
 - Season folders can be called `Season 01`, `Season 1`, `S01` or `3rd Season`.
+- Episodes that state no season, as in `Harbor - 01.mkv`, are season 1 when the show has later seasons
+  and no other first one.
 - Folders such as `Specials`, `Extras`, `OVA`, `NCOP` or `Subs` are not taken as a show's name;
   the folder above them is.
 - An episode title is read only after a dash, as in `S01E01 - Name`.

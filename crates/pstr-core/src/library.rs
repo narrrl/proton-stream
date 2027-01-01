@@ -432,6 +432,7 @@ impl Library {
                 TitleKind::Film
             };
 
+            number_first_season(title);
             // Unnumbered seasons last: they are the specials pile, not season 0.
             title
                 .seasons
@@ -589,6 +590,39 @@ fn half_episode(name: &str) -> Option<u32> {
         }
         before[digits.len()..].parse().ok()
     })
+}
+
+/// Make the episodes that state no season the first one, where the title has
+/// later seasons and no first.
+///
+/// Releases number a second season `S02E01` and the first plain `01`. Left
+/// without a number, the first season is listed behind all others like a pile
+/// of specials. Files without an episode number stay in that pile.
+fn number_first_season(title: &mut Title) {
+    let numbers = || title.seasons.iter().filter_map(|season| season.number);
+    if numbers().any(|number| number == 1) || !numbers().any(|number| number > 1) {
+        return;
+    }
+    let Some(at) = title.seasons.iter().position(|season| {
+        let mut episodes = season.episodes.iter();
+        season.number.is_none() && episodes.any(|episode| episode.node.parsed.episode == Some(1))
+    }) else {
+        return;
+    };
+    let pile = std::mem::take(&mut title.seasons[at].episodes);
+    let (mut first, rest): (Vec<Episode>, Vec<Episode>) = pile
+        .into_iter()
+        .partition(|episode| episode.node.parsed.is_episode());
+    for episode in &mut first {
+        episode.node.parsed.season = Some(1);
+    }
+    title.seasons[at].episodes = rest;
+    title.seasons.retain(|season| !season.episodes.is_empty());
+    title.seasons.push(Season {
+        number: Some(1),
+        name: None,
+        episodes: first,
+    });
 }
 
 /// Keep one of each file a title holds more than once.
@@ -1078,6 +1112,40 @@ mod tests {
         assert_eq!(seasons[0].number, Some(1));
         assert_eq!(seasons[1].number, None);
         assert_eq!(seasons[1].label(), "Episodes");
+    }
+
+    #[test]
+    fn a_first_season_without_a_number_comes_before_the_second() {
+        let nodes = vec![
+            node("s", "1", "Show - S02E01", Some(2), Some(1)),
+            node("s", "2", "Show - S03E01", Some(3), Some(1)),
+            node("s", "3", "Show - 01", None, Some(1)),
+            node("s", "4", "Show - 02", None, Some(2)),
+            node("s", "5", "Show - OVA", None, None),
+        ];
+        let library = Library::build(nodes, &HashMap::new());
+        let seasons = &library.titles[0].seasons;
+        let numbers: Vec<_> = seasons.iter().map(|season| season.number).collect();
+        assert_eq!(numbers, [Some(1), Some(2), Some(3), None]);
+        assert_eq!(seasons[0].episodes.len(), 2);
+        assert_eq!(
+            seasons[0].episodes[0].numbering().as_deref(),
+            Some("S01E01")
+        );
+        assert_eq!(seasons[3].episodes[0].node.link_id, "5");
+    }
+
+    #[test]
+    fn episodes_without_a_season_stay_apart_from_a_first_season() {
+        let nodes = vec![
+            node("s", "1", "Show - S01E01", Some(1), Some(1)),
+            node("s", "2", "Show - S02E01", Some(2), Some(1)),
+            node("s", "3", "Show - 01", None, Some(1)),
+        ];
+        let library = Library::build(nodes, &HashMap::new());
+        let seasons = &library.titles[0].seasons;
+        let numbers: Vec<_> = seasons.iter().map(|season| season.number).collect();
+        assert_eq!(numbers, [Some(1), Some(2), None]);
     }
 
     #[test]

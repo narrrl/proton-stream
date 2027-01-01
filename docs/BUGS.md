@@ -640,6 +640,25 @@ on the laptop is still to be confirmed.
 
 ## Fixed
 
+### B93 — a first season without a season number looked missing
+
+**Symptom.** A show with its first season in `Harbor` as `Harbor - 01.mkv` and
+the later ones in `Harbor 2nd Season` as `S02E01` opened with Season 2 and 3.
+The first season was the last entry, called "Episodes", or "Other episodes" in
+the watch order.
+
+**Cause.** `Library::build` puts files that state no season in a season without
+a number, and sorts that one last, as it is where specials end up. Releases
+number a first season plain `01`, so it went there too.
+
+**Fix.** When a title has a later season and no first one, and the files
+without a season begin at episode 1, the numbered ones among them are Season 1.
+Files without an episode number stay where they were.
+
+**Verified.** Two tests in `library.rs`. Run over a copy of a real catalog, the
+fix changed the one show it was written for and no other title. Not looked at
+in the app yet.
+
 ### B85 — styled subtitles on a TV had the wrong font and flickered
 
 **Symptom.** On an Android TV that plays through direct output, styled (ASS)
