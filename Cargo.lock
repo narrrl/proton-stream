@@ -334,7 +334,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "parking_lot",
  "percent-encoding",
- "windows-sys 0.59.0",
+ "windows-sys 0.52.0",
  "x11rb",
 ]
 
@@ -2397,7 +2397,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -4324,7 +4324,7 @@ version = "0.7.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "680998035259dcfcafe653688bf2aa6d3e2dc05e98be6ab46afb089dc84f1df8"
 dependencies = [
- "proc-macro-crate 3.5.0",
+ "proc-macro-crate 1.3.1",
  "proc-macro2",
  "quote",
  "syn 2.0.119",
@@ -5314,9 +5314,9 @@ dependencies = [
 
 [[package]]
 name = "proton-drive-rs"
-version = "0.20.0"
+version = "0.20.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3176d79555ff34f0c30c4e322eddccb7647a93f47bfb335325c212b892300da6"
+checksum = "3f7c0dce1b011930688a8164aa16d2a61c7394cd88c66616c428dd0a75c57a29"
 dependencies = [
  "async-trait",
  "base64 0.23.0",
@@ -5374,9 +5374,9 @@ dependencies = [
 
 [[package]]
 name = "proton-sdk"
-version = "0.20.0"
+version = "0.20.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bbaed7b7358555702661bd45c2293ed43c7e809915483f6aea2dbdaa1f9e54f9"
+checksum = "375139e419018201287770824e1f616cca0c4edaca90b32b751708ea6417176e"
 dependencies = [
  "aes-gcm",
  "async-trait",
@@ -5409,7 +5409,7 @@ dependencies = [
 
 [[package]]
 name = "pstr-android"
-version = "2.15.2"
+version = "2.16.0"
 dependencies = [
  "android_logger",
  "async-trait",
@@ -5431,7 +5431,7 @@ dependencies = [
 
 [[package]]
 name = "pstr-app"
-version = "2.15.2"
+version = "2.16.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -5466,7 +5466,7 @@ dependencies = [
 
 [[package]]
 name = "pstr-cli"
-version = "2.15.2"
+version = "2.16.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -5486,7 +5486,7 @@ dependencies = [
 
 [[package]]
 name = "pstr-core"
-version = "2.15.2"
+version = "2.16.0"
 dependencies = [
  "async-trait",
  "axion-client",
@@ -5514,7 +5514,7 @@ dependencies = [
 
 [[package]]
 name = "pstr-meta"
-version = "2.15.2"
+version = "2.16.0"
 dependencies = [
  "pstr-core",
  "reqwest",
@@ -5528,7 +5528,7 @@ dependencies = [
 
 [[package]]
 name = "pstr-player"
-version = "2.15.2"
+version = "2.16.0"
 dependencies = [
  "async-trait",
  "image",
@@ -5544,7 +5544,7 @@ dependencies = [
 
 [[package]]
 name = "pstr-stream"
-version = "2.15.2"
+version = "2.16.0"
 dependencies = [
  "async-trait",
  "futures",
@@ -5639,7 +5639,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -5965,7 +5965,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.4.15",
- "windows-sys 0.59.0",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -5978,7 +5978,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.12.1",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -6035,7 +6035,7 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -6563,7 +6563,7 @@ version = "0.9.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "287f59010008f0d7cf5e3b03196d666c1acc46c8d3e9cf34c28a1a7157601e72"
 dependencies = [
- "heck 0.5.0",
+ "heck 0.4.1",
  "proc-macro2",
  "quote",
  "syn 2.0.119",
@@ -6858,7 +6858,7 @@ dependencies = [
  "getrandom 0.4.3",
  "once_cell",
  "rustix 1.1.6",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -8117,7 +8117,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.48.0",
 ]
 
 [[package]]
@@ -8744,9 +8744,9 @@ dependencies = [
 
 [[package]]
 name = "zbus"
-version = "5.19.0"
+version = "5.19.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5db4be7c075cb421e4b7ee645541604239bd243ba7c357511f4ff3a74b555907"
+checksum = "02fe17943936ef422f1e867126531aff27e0380c0d7e4485deb083601536085b"
 dependencies = [
  "async-broadcast",
  "async-executor",
@@ -8803,9 +8803,9 @@ dependencies = [
 
 [[package]]
 name = "zbus_macros"
-version = "5.19.0"
+version = "5.19.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2990635d09ade6df1868f72f8cac69a876a90981e8bd3c40b1be413f8dc88f40"
+checksum = "3d49a8f2c32a21402df58d0ac294716baf057c957baddef07664074211a2c7cf"
 dependencies = [
  "proc-macro-crate 3.5.0",
  "proc-macro2",
@@ -8971,9 +8971,9 @@ dependencies = [
 
 [[package]]
 name = "zvariant"
-version = "5.15.0"
+version = "5.15.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c1d34c27cc6cdd1f458427519dd6b8612f7b7e3f7b9a0b2355d041dda9869147"
+checksum = "89693053b5268f840c5acca0a1308d41ada7e0ff3cfe51b32848f94543dc2a7a"
 dependencies = [
  "endi",
  "enumflags2",
@@ -8999,9 +8999,9 @@ dependencies = [
 
 [[package]]
 name = "zvariant_utils"
-version = "4.2.0"
+version = "4.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bad0294361a320b694a328460dc73add56c306150f5cb6bfafc44446120008a3"
+checksum = "dce5c3075f91f12275475657f548c88e9eae55d43a9ea00de470c17b9b8a847b"
 dependencies = [
  "proc-macro2",
  "quote",

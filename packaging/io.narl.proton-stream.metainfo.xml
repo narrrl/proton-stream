@@ -101,6 +101,17 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="2.16.0" date="2027-01-01">
+      <description>
+        <p>A lost connection no longer ends the episode.</p>
+        <ul>
+          <li>What is buffered plays on, and the episode continues by itself when the connection is back. Before, a lost connection could mark it as watched and start the next one.</li>
+          <li>Films, OVAs and specials in the folder of their show come after the episodes, not before episode 1.</li>
+          <li>Weak TVs: loading fonts and subtitles runs behind the picture and the sound in the first seconds.</li>
+          <li>Linux: another program can no longer use up the memory of the app over the session bus.</li>
+        </ul>
+      </description>
+    </release>
     <release version="2.15.2" date="2026-12-27">
       <description>
         <p>Files are checked before they play.</p>
