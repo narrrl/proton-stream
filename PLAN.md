@@ -1,5 +1,10 @@
 # Android plan
 
+> This is the plan of October 2026, kept for the reasoning behind the Android app. Most of it has
+> shipped, and the television interface came after it. [docs/ANDROID.md](docs/ANDROID.md) and
+> [docs/USER_GUIDE.md](docs/USER_GUIDE.md) describe the app as it is. The list of what falls short
+> of the plan was last checked on 2026-10-12.
+
 Where the Android client stands against the desktop app, and what to change to
 make it feel like a modern streaming app rather than a settings form with a
 player attached. Written 2026-10-03 from a source review and four screenshots
