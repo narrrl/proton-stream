@@ -125,9 +125,15 @@ pub struct Season {
 }
 
 impl Season {
+    /// Season 0, where specials and a show's extras are filed.
+    pub fn is_specials(&self) -> bool {
+        self.number == Some(0)
+    }
+
     pub fn label(&self) -> String {
         match (&self.name, self.number) {
             (Some(name), _) => name.clone(),
+            (None, Some(0)) => "Specials".to_string(),
             (None, Some(number)) => format!("Season {number}"),
             (None, None) => "Episodes".to_string(),
         }
@@ -247,7 +253,12 @@ impl Title {
     /// entries it is actually made of. Numbering is a statement; a file count
     /// is a guess.
     pub fn states_its_numbering(&self) -> bool {
-        self.episodes()
+        // Specials kept beside a film do not make it a series.
+        let only_specials = self.seasons.iter().all(Season::is_specials);
+        self.seasons
+            .iter()
+            .filter(|season| only_specials || !season.is_specials())
+            .flat_map(|season| &season.episodes)
             .any(|episode| episode.node.parsed.is_episode() || episode.node.parsed.season.is_some())
     }
 
@@ -433,10 +444,11 @@ impl Library {
             };
 
             number_first_season(title);
-            // Unnumbered seasons last: they are the specials pile, not season 0.
-            title
-                .seasons
-                .sort_by_key(|season| (season.number.is_none(), season.number));
+            // Files without a season behind the seasons, and the specials last:
+            // "Play" on a show nobody began starts with its first episode.
+            title.seasons.sort_by_key(|season| {
+                (season.is_specials(), season.number.is_none(), season.number)
+            });
             for season in &mut title.seasons {
                 sort_episodes(&mut season.episodes);
             }
@@ -1146,6 +1158,25 @@ mod tests {
         let seasons = &library.titles[0].seasons;
         let numbers: Vec<_> = seasons.iter().map(|season| season.number).collect();
         assert_eq!(numbers, [Some(1), Some(2), None]);
+    }
+
+    #[test]
+    fn specials_are_listed_last_and_make_no_series_of_a_film() {
+        let nodes = vec![
+            node("s", "1", "Show - 01", None, Some(1)),
+            node("s", "2", "Show - Special", Some(0), None),
+        ];
+        let library = Library::build(nodes, &HashMap::new());
+        let seasons = &library.titles[0].seasons;
+        let labels: Vec<_> = seasons.iter().map(Season::label).collect();
+        assert_eq!(labels, ["Episodes", "Specials"]);
+
+        let nodes = vec![
+            node("s", "1", "Film", None, None),
+            node("s", "2", "Film - Menu", Some(0), None),
+        ];
+        let library = Library::build(nodes, &HashMap::new());
+        assert!(!library.titles[0].states_its_numbering());
     }
 
     #[test]

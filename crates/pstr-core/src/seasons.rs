@@ -332,29 +332,27 @@ impl Plan {
             let as_filed: Vec<Option<u32>> =
                 title.seasons.iter().map(|season| season.number).collect();
             // A folder of one season goes by the season its entry is, and by
-            // the files' own number only where the entry does not say.
-            let as_listed =
-                (as_filed.len() == 1 && stated[index].is_some()).then(|| vec![stated[index]]);
+            // the files' own number only where the entry does not say. Its
+            // specials stay specials.
+            let only = only_season(title);
+            let as_listed = only.filter(|_| stated[index].is_some()).map(|only| {
+                let mut numbers = as_filed.clone();
+                numbers[only] = stated[index];
+                numbers
+            });
             let fitting = as_listed
                 .into_iter()
                 .chain([as_filed])
-                .filter(|numbers| numbers.iter().any(Option::is_some))
+                .filter(|numbers| numbers.iter().any(|number| number.is_some_and(|it| it > 0)))
                 .find(|numbers| fits(folders, &slots, index, numbers));
             match fitting {
                 Some(numbers) => {
                     members.push(index);
                     for (at, number) in numbers.into_iter().enumerate() {
-                        match slots.iter_mut().find(|slot| slot.number == number) {
-                            Some(slot) => slot.from.push((index, at)),
-                            None => slots.push(Slot {
-                                number,
-                                name: None,
-                                from: vec![(index, at)],
-                            }),
-                        }
+                        put(&mut slots, number, (index, at));
                     }
                 }
-                None if title.seasons.len() == 1 => unnumbered.push(index),
+                None if only.is_some() => unnumbered.push(index),
                 None => {}
             }
         }
@@ -382,11 +380,17 @@ impl Plan {
             };
             let name =
                 entry(folders[index], metadata).and_then(|found| own_name(&found.name, &show));
-            slots.push(Slot {
-                number,
-                name,
-                from: vec![(index, 0)],
-            });
+            for (at, season) in folders[index].seasons.iter().enumerate() {
+                if season.is_specials() {
+                    put(&mut slots, Some(0), (index, at));
+                } else {
+                    slots.push(Slot {
+                        number,
+                        name: name.clone(),
+                        from: vec![(index, at)],
+                    });
+                }
+            }
             members.push(index);
         }
         if members.len() < 2 {
@@ -398,6 +402,9 @@ impl Plan {
         let (mut sorted, loose): (Vec<Slot>, Vec<Slot>) =
             slots.into_iter().partition(|slot| slot.number.is_some());
         sorted.sort_by_key(|slot| slot.number);
+        let specials = (sorted.first())
+            .is_some_and(|slot| slot.number == Some(0))
+            .then(|| sorted.remove(0));
         for slot in loose {
             let folder = slot.from[0].0;
             let at = if slot.name.is_some() {
@@ -410,6 +417,7 @@ impl Plan {
             };
             sorted.insert(at, slot);
         }
+        sorted.extend(specials);
 
         members.sort_unstable();
         for (folder, _) in sorted.iter_mut().flat_map(|slot| &mut slot.from) {
@@ -563,12 +571,34 @@ fn fits(folders: &[&Title], slots: &[Slot], folder: usize, numbers: &[Option<u32
         let Some(slot) = slots.iter().find(|slot| slot.number == *number) else {
             return true;
         };
-        // Files without a season are not a season that could go on.
-        number.is_some() && {
-            let held: HashSet<u32> = slot.from.iter().flat_map(|&from| episodes(from)).collect();
-            episodes((folder, season)).all(|episode| !held.contains(&episode))
-        }
+        // Specials of two folders are one pile, whatever their numbers. Files
+        // without a season are not a season that could go on.
+        *number == Some(0)
+            || number.is_some() && {
+                let held: HashSet<u32> =
+                    slot.from.iter().flat_map(|&from| episodes(from)).collect();
+                episodes((folder, season)).all(|episode| !held.contains(&episode))
+            }
     })
+}
+
+/// The one season of a folder that has nothing else but specials.
+fn only_season(title: &Title) -> Option<usize> {
+    let mut seasons = (title.seasons.iter().enumerate())
+        .filter(|(_, season)| !season.is_specials())
+        .map(|(at, _)| at);
+    seasons.next().filter(|_| seasons.next().is_none())
+}
+
+fn put(slots: &mut Vec<Slot>, number: Option<u32>, from: (usize, usize)) {
+    match slots.iter_mut().find(|slot| slot.number == number) {
+        Some(slot) => slot.from.push(from),
+        None => slots.push(Slot {
+            number,
+            name: None,
+            from: vec![from],
+        }),
+    }
 }
 
 /// How a whole entry looks as a season.
@@ -753,6 +783,41 @@ mod tests {
                 .map(|(label, count)| ((*label).to_owned(), *count))
                 .collect(),
         )
+    }
+
+    /// Every folder brought extras of its own. They are one pile behind the
+    /// seasons, and no reason to leave a folder out.
+    #[test]
+    fn folders_with_specials_are_joined_and_the_specials_come_last() {
+        let with_specials = |mut files: Vec<(Option<u32>, u32)>| {
+            files.push((Some(0), 1));
+            files
+        };
+        let joined = joined(&[
+            tv(
+                "Harbor",
+                "1",
+                "Harbor",
+                "2001-01-01",
+                &["2"],
+                with_specials(loose(1..=3)),
+            ),
+            tv(
+                "Harbor 2nd Season",
+                "2",
+                "Harbor 2nd Season",
+                "2002-01-01",
+                &["1"],
+                with_specials(loose(1..=2)),
+            ),
+        ]);
+        assert_eq!(
+            shape(&joined),
+            [one(
+                "Harbor",
+                &[("Season 1", 3), ("Season 2", 2), ("Specials", 2)]
+            )]
+        );
     }
 
     /// Mushoku Tensei's first season is two entries, and so were its folders:

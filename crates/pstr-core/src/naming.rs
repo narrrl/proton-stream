@@ -91,7 +91,8 @@ pub fn parse(file_name: &str) -> ParsedName {
         .flatten();
     let year = bracketed.or(bare.map(|(year, _)| year));
 
-    let found = find_numbering(&without_groups);
+    let special = find_special(&without_groups);
+    let found = special.or_else(|| find_numbering(&without_groups));
 
     // The title ends at the numbering, or — for a film, which has none — at the
     // bare year, because everything past it is source and codec tags.
@@ -104,7 +105,13 @@ pub fn parse(file_name: &str) -> ParsedName {
 
     let episode_title = found
         .as_ref()
-        .and_then(|m| episode_title(&without_groups[m.end..]));
+        .and_then(|m| episode_title(&without_groups[m.end..]))
+        .or_else(|| {
+            // All that is left to tell one from the next: `SP1`.
+            let token = &without_groups[special?.start..special?.end];
+            let at = token.to_ascii_lowercase().find("sp")?;
+            Some(token[at..].to_owned())
+        });
 
     ParsedName {
         title,
@@ -373,6 +380,28 @@ fn strip_bracketed(text: &str) -> String {
         return text.to_string();
     }
     out
+}
+
+/// `S01SP1`: a special that came with a season. It is none of its episodes, and
+/// the number is the release's own, so only season 0 is taken from it.
+fn find_special(text: &str) -> Option<NumberingMatch> {
+    let lower = text.to_ascii_lowercase();
+    lower.match_indices("sp").find_map(|(at, _)| {
+        let digits = lower[..at].trim_end_matches(|c: char| c.is_ascii_digit());
+        let start = digits.strip_suffix('s')?.len();
+        let (_, end) = read_number(&lower, at + 2)?;
+        (digits.len() < at
+            && is_token_start(&lower, start)
+            && !is_token_char(lower.as_bytes().get(end).copied()))
+        .then_some(NumberingMatch {
+            numbering: Numbering {
+                season: Some(0),
+                episode: None,
+            },
+            start,
+            end,
+        })
+    })
 }
 
 /// Find the episode numbering and where the title ends.
@@ -1009,6 +1038,18 @@ mod tests {
             year: None,
             episode_title: Some(name.into()),
         }
+    }
+
+    #[test]
+    fn a_special_of_a_season_is_none_of_its_episodes() {
+        let parsed = parse("[Oak] Harbor - S01SP2.mkv");
+        assert_eq!(parsed.title, "Harbor");
+        assert_eq!((parsed.season, parsed.episode), (Some(0), None));
+        assert_eq!(parsed.episode_title.as_deref(), Some("SP2"));
+        let named = parse("Harbor S01SP1 - Low Tide.mkv");
+        assert_eq!(named.episode_title.as_deref(), Some("Low Tide"));
+        assert_eq!(parse("Harbor S2 - 04.mkv").season, Some(2));
+        assert_eq!(parse("Class2SP3 - 04.mkv").episode, Some(4));
     }
 
     #[test]

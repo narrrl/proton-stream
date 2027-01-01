@@ -484,7 +484,8 @@ pub struct Enrichment {
     /// already had, as with the backdrop.
     pub logo_url: Option<String>,
     /// Every provider entry the episodes were taken from, the match's own
-    /// included. See [`TitleDetails::chain`].
+    /// included, and the special the last of them leads on to, if it does.
+    /// See [`TitleDetails::chain`].
     pub chain: Vec<String>,
     /// Where the latest entry the library's files reach stands, where a
     /// provider files seasons as entries of their own. `None` leaves the

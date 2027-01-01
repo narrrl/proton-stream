@@ -640,6 +640,30 @@ on the laptop is still to be confirmed.
 
 ## Fixed
 
+### B94 — extras were counted as episodes, and a season behind an OVA stood alone
+
+**Symptom.** With five OVAs in `Harbor 2nd Season/Extras`, the second season had
+30 episodes instead of 25, two of them a second `S02E01` and `S02E02`. A film or
+a disc menu in `Extras` was the last episode of its show. And a fourth season in
+a folder of its own was another show when an OVA came between it and the third.
+
+**Cause.** `build_rows` steps over folders such as `Extras` to find the show, and
+then gave their files the season of the folder above. Seasons are joined by
+AniList's prequels and sequels. The third season leads to the OVA and the OVA to
+the fourth, and nothing stored for the title named the OVA, as the walk over the
+sequels ends with the last season the files need.
+
+**Fix.** Files in such a folder are specials (season 0), unless their name states
+a season and an episode, or the show has nothing else. So is `S01SP1`. Specials
+are listed last, and folders are joined whatever specials they hold. The walk
+keeps the special that follows its last season. Schema 18 asks again for titles
+of several entries.
+
+**Verified.** Tests in `catalog.rs`, `library.rs`, `naming.rs` and `seasons.rs`.
+Run over the folders of a real library, only shows with extras changed, and the
+fourth season joined its show. The walk was run against AniList. Not looked at in
+the app yet.
+
 ### B93 — a first season without a season number looked missing
 
 **Symptom.** A show with its first season in `Harbor` as `Harbor - 01.mkv` and
