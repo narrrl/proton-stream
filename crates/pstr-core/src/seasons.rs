@@ -24,7 +24,7 @@ use crate::catalog::Catalog;
 use crate::details::Known;
 use crate::error::Result;
 use crate::franchise::{DisjointSets, release_key};
-use crate::library::{Library, Season, Title, TitleKind, TitlePart, title_key};
+use crate::library::{Library, Season, Title, TitleKind, TitlePart, sort_episodes, title_key};
 use crate::metadata::{
     EpisodeGuide, EpisodeMetadata, MetadataRecord, ProviderId, SeasonArt, TitleMetadata,
 };
@@ -453,13 +453,7 @@ impl Plan {
                     episodes.push(episode);
                 }
             }
-            episodes.sort_by(|left, right| {
-                left.node
-                    .parsed
-                    .episode
-                    .cmp(&right.node.parsed.episode)
-                    .then_with(|| left.node.name.cmp(&right.node.name))
-            });
+            sort_episodes(&mut episodes);
             seasons.push(Season {
                 number: slot.number,
                 name: slot.name.clone(),

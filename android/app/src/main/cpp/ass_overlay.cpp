@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <sys/resource.h>
 #include <unistd.h>
 
 namespace {
@@ -241,7 +242,13 @@ void AssOverlay::set_active(bool active) {
     cv_.notify_all();
 }
 
+void yield_to_playback() {
+    // On Linux, `who` 0 is the calling thread, not the process.
+    setpriority(PRIO_PROCESS, 0, 4);
+}
+
 void AssOverlay::run() {
+    yield_to_playback();
     ASS_Library *library = ass_library_init();
     if (!library) return;
     ass_set_message_cb(library, log_libass, nullptr);

@@ -1168,6 +1168,8 @@ pub struct AndroidStream {
     /// block — and a seek issued during one does not take effect until it
     /// finishes.
     cancel: tokio::sync::Notify,
+    /// libmpv's reads that failed and are to be tried again.
+    outage: pstr_stream::Outage,
     /// Set for good once nobody wants the file's fonts any more; see
     /// [`pstr_android_stream_fonts`].
     fonts_unwanted: tokio::sync::watch::Sender<bool>,
@@ -1212,26 +1214,72 @@ impl AndroidStream {
             runtime,
             stream,
             cancel: tokio::sync::Notify::new(),
+            outage: pstr_stream::Outage::default(),
             fonts_unwanted: tokio::sync::watch::Sender::new(false),
             native_id: Mutex::new(None),
             opens: AtomicUsize::new(0),
         }
     }
 
+    /// Remember whether the last read failed for good; see
+    /// [`pstr_android_stream_failed`].
+    fn set_failed(&self, failed: bool) {
+        let Some(id) = *self.native_id.lock() else {
+            return;
+        };
+        let mut streams = failed_streams().lock();
+        if failed {
+            streams.insert(id);
+        } else {
+            streams.remove(&id);
+        }
+    }
+
     /// Read decrypted bytes strictly inside the native boundary. This is not a
     /// UniFFI export: only `pstr_android_stream_read` may move these bytes, and
     /// it copies them directly into libmpv-owned memory.
-    fn read_range_for_native(&self, offset: u64, length: u64) -> pstr_stream::Result<Vec<u8>> {
+    ///
+    /// One attempt. The caller makes the next one, because only it knows for
+    /// certain whether libmpv still wants the bytes: a cancel that arrives
+    /// between two reads reaches nobody here.
+    fn read_range_for_native(&self, offset: u64, length: u64) -> NativeRead {
         self.runtime.block_on(async {
+            let attempt = async {
+                let error = match self.stream.read_range(offset, length).await {
+                    Ok(bytes) => {
+                        self.outage.end();
+                        self.set_failed(false);
+                        return NativeRead::Bytes(bytes);
+                    }
+                    Err(error) => error,
+                };
+                let Some(pause) = self.outage.pause(&error) else {
+                    log::warn!("a stream read failed for good: {error}");
+                    self.set_failed(true);
+                    return NativeRead::Failed;
+                };
+                log::info!("a stream read failed, trying again: {error}");
+                tokio::time::sleep(pause).await;
+                NativeRead::Again
+            };
             tokio::select! {
-                result = self.stream.read_range(offset, length) => result,
-                () = self.cancel.notified() => Err(pstr_stream::Error::NotFound(
-                    "read cancelled".to_owned(),
-                )),
+                read = attempt => read,
+                () = self.cancel.notified() => NativeRead::Failed,
             }
         })
     }
 }
+
+/// What one attempt at a read came to.
+enum NativeRead {
+    Bytes(Vec<u8>),
+    /// The connection is gone, and may come back.
+    Again,
+    Failed,
+}
+
+/// What [`pstr_android_stream_read`] returns for [`NativeRead::Again`].
+const READ_AGAIN: i64 = -2;
 
 /// Takes one attached font: `context`, its file name (UTF-8, terminated), its
 /// bytes and their count. Name and bytes are borrowed for the call.
@@ -1244,6 +1292,13 @@ fn native_streams() -> &'static Mutex<HashMap<u64, Arc<AndroidStream>>> {
     NATIVE_STREAMS.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
+/// The ids of streams whose last read failed for good. Apart from the streams,
+/// because libmpv closes a file before it says how the file ended.
+fn failed_streams() -> &'static Mutex<HashSet<u64>> {
+    static FAILED: OnceLock<Mutex<HashSet<u64>>> = OnceLock::new();
+    FAILED.get_or_init(Mutex::default)
+}
+
 /// Blocking C ABI used only by libmpv's demuxer thread. Kotlin never receives
 /// plaintext media bytes, and the handle cannot be resolved outside this
 /// process.
@@ -1254,6 +1309,9 @@ fn native_streams() -> &'static Mutex<HashMap<u64, Arc<AndroidStream>>> {
 /// duration of this call. The caller must keep the published stream token alive
 /// until this call returns; releasing the token concurrently is supported, but
 /// may make this read fail with `-1` if release wins the lookup.
+///
+/// Returns `-2` when the connection was lost: the caller is to read again,
+/// unless libmpv has cancelled the stream. The pause in between is made here.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn pstr_android_stream_read(
     handle: u64,
@@ -1273,7 +1331,15 @@ pub unsafe extern "C" fn pstr_android_stream_read(
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         stream.read_range_for_native(offset, length)
     }));
-    let Ok(Ok(bytes)) = result else { return -1 };
+    let bytes = match result {
+        Ok(NativeRead::Bytes(bytes)) => bytes,
+        Ok(NativeRead::Again) => return READ_AGAIN,
+        Ok(NativeRead::Failed) => return -1,
+        Err(_) => {
+            stream.set_failed(true);
+            return -1;
+        }
+    };
     // SAFETY: libmpv supplied `length` writable bytes for the duration of this
     // call, and read_range cannot return more than requested.
     unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), buffer.cast(), bytes.len()) };
@@ -1290,6 +1356,24 @@ pub extern "C" fn pstr_android_stream_size(handle: u64) -> i64 {
             .unwrap_or(-1)
     })
     .unwrap_or(-1)
+}
+
+/// Whether libmpv is waiting for this stream's connection to come back.
+#[unsafe(no_mangle)]
+pub extern "C" fn pstr_android_stream_waiting(handle: u64) -> bool {
+    std::panic::catch_unwind(|| {
+        let stream = native_streams().lock().get(&handle).cloned();
+        stream.is_some_and(|stream| stream.outage.lasts())
+    })
+    .unwrap_or(false)
+}
+
+/// Whether this stream's last read failed for good, also once it is released.
+/// libmpv reports that as a file that ended, which would mark it as watched and
+/// start the next one.
+#[unsafe(no_mangle)]
+pub extern "C" fn pstr_android_stream_failed(handle: u64) -> bool {
+    std::panic::catch_unwind(|| failed_streams().lock().contains(&handle)).unwrap_or(false)
 }
 
 /// Interrupt whatever read is in flight for this stream, from libmpv's
@@ -1896,6 +1980,12 @@ const OFFLINE_DOWNLOAD_CONCURRENCY: usize = 2;
 /// Shares crawled at once by one `crawl`; see `AndroidEngine::crawl_inner`.
 const CRAWL_CONCURRENCY: usize = 3;
 
+/// The nice value of the threads that fetch and decrypt. Filling the buffer
+/// takes every core of a weak TV for the first seconds of an episode, and the
+/// picture and the sound that are already playing come before it.
+#[cfg(target_os = "android")]
+const STREAM_NICE: libc::c_int = 4;
+
 /// The nice value of the crawl runtime's threads; see [`crawl_runtime`].
 #[cfg(target_os = "android")]
 const CRAWL_NICE: libc::c_int = 10;
@@ -1906,8 +1996,8 @@ const CRAWL_NICE: libc::c_int = 10;
 /// a weak TV box that starved the player: audio underran while a crawl ran
 /// beside a video. Its threads, and the blocking threads its unlocks run on,
 /// run at a lower priority, so the decoder and the stream come first and the
-/// crawl gets the cores only while they are idle. The streaming runtime
-/// keeps the default priority.
+/// crawl gets the cores only while they are idle. The streaming runtime is in
+/// between; see [`STREAM_NICE`].
 fn crawl_runtime() -> std::io::Result<tokio::runtime::Runtime> {
     tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
@@ -1954,6 +2044,13 @@ impl AndroidEngine {
             .ok()
             .map(Arc::new);
         let runtime = tokio::runtime::Builder::new_multi_thread()
+            .on_thread_start(|| {
+                // SAFETY: as in `crawl_runtime`.
+                #[cfg(target_os = "android")]
+                unsafe {
+                    libc::setpriority(libc::PRIO_PROCESS, 0, STREAM_NICE);
+                }
+            })
             .enable_all()
             .build()
             .map(Arc::new)
@@ -5189,11 +5286,13 @@ mod tests {
     use super::{
         AccentChoice, AndroidEngine, AndroidPaths, AndroidSecretStore, AndroidStream,
         AppearanceRecord, BridgeError, ChapterKind, ChapterRecord, FlavorChoice, PartialMarker,
-        chapter_plan, match_record, news_since, node_uid, normalized_language, palette_record,
-        prepare_partial_file, pstr_android_stream_fonts, pstr_android_stream_fonts_cancel,
-        pstr_android_stream_open, pstr_android_stream_read, pstr_android_stream_release,
-        pstr_android_stream_release_unopened, pstr_android_stream_size, read_partial_marker,
-        resume_position, skip_offer, title_metadata, write_partial_marker,
+        READ_AGAIN, chapter_plan, match_record, news_since, node_uid, normalized_language,
+        palette_record, prepare_partial_file, pstr_android_stream_failed,
+        pstr_android_stream_fonts, pstr_android_stream_fonts_cancel, pstr_android_stream_open,
+        pstr_android_stream_read, pstr_android_stream_release,
+        pstr_android_stream_release_unopened, pstr_android_stream_size,
+        pstr_android_stream_waiting, read_partial_marker, resume_position, skip_offer,
+        title_metadata, write_partial_marker,
     };
 
     fn appearance_of(flavor: FlavorChoice) -> AppearanceRecord {
@@ -5648,6 +5747,79 @@ mod tests {
             VideoStream::offline(node_uid("volume", "link"), blocks, 1024),
         ))
         .native_handle()
+    }
+
+    /// Blocks over a connection that fails once, or for good.
+    struct Broken {
+        gone: bool,
+        asked: std::sync::atomic::AtomicBool,
+        blocks: MemoryBlocks,
+    }
+
+    #[async_trait::async_trait]
+    impl pstr_stream::BlockSource for Broken {
+        fn revision_id(&self) -> &str {
+            self.blocks.revision_id()
+        }
+
+        fn block_sizes(&self) -> &[u64] {
+            self.blocks.block_sizes()
+        }
+
+        async fn read_block(&self, index: usize) -> pstr_stream::Result<Vec<u8>> {
+            if self.gone {
+                return Err(pstr_stream::Error::NotFound("the revision".into()));
+            }
+            if !self.asked.swap(true, Ordering::AcqRel) {
+                return Err(pstr_stream::Error::Shared("connection reset".into()));
+            }
+            self.blocks.read_block(index).await
+        }
+    }
+
+    fn broken_stream(gone: bool) -> u64 {
+        let runtime = Arc::new(
+            tokio::runtime::Builder::new_multi_thread()
+                .enable_all()
+                .build()
+                .expect("runtime"),
+        );
+        let blocks = Arc::new(Broken {
+            gone,
+            asked: false.into(),
+            blocks: MemoryBlocks::new("revision", vec![b"episode".to_vec()]),
+        });
+        Arc::new(AndroidStream::new(
+            runtime,
+            VideoStream::offline(node_uid("volume", "link"), blocks, 1024),
+        ))
+        .native_handle()
+    }
+
+    fn read_all(handle: u64) -> i64 {
+        let mut bytes = [0_u8; 7];
+        // SAFETY: `bytes` is writable for the requested seven bytes.
+        unsafe { pstr_android_stream_read(handle, 0, bytes.as_mut_ptr().cast(), bytes.len()) }
+    }
+
+    #[test]
+    fn a_lost_connection_asks_for_another_read() {
+        let handle = broken_stream(false);
+        assert_eq!(read_all(handle), READ_AGAIN);
+        assert!(!pstr_android_stream_failed(handle));
+        assert_eq!(read_all(handle), 7);
+        assert!(!pstr_android_stream_waiting(handle));
+        pstr_android_stream_release(handle);
+    }
+
+    /// libmpv closes the file before it says how it ended, so the failure has
+    /// to outlast the stream.
+    #[test]
+    fn a_read_that_fails_for_good_is_known_after_the_stream_is_closed() {
+        let handle = broken_stream(true);
+        assert_eq!(read_all(handle), -1);
+        pstr_android_stream_release(handle);
+        assert!(pstr_android_stream_failed(handle));
     }
 
     /// mpv opens an ordered-chapters episode a second time to look for a

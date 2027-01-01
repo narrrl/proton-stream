@@ -144,6 +144,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.ui.draw.clip
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import uniffi.pstr_android.MpvOptionRecord
@@ -446,18 +447,31 @@ fun PlayerScreen(
             playbackError = "This episode could not be played."
         }
     }
-    // A stall that does not clear is a dropped connection far more often than
-    // a slow one, and "Buffering…" for ever offers no way out of it.
-    LaunchedEffect(state.buffering, key, attempt) {
-        if (state.buffering) {
+    // A stall is not an error: the stream asks again until the connection is
+    // back, and the picture goes on by itself. So nothing is asked of the
+    // viewer, and nothing stays on screen once it plays; only the words change.
+    var slow by remember(key, attempt) { mutableStateOf(false) }
+    LaunchedEffect(state.stalled, key, attempt) {
+        slow = false
+        if (state.stalled) {
             delay(STALL_LIMIT_MS)
-            playbackError = "Still loading. The connection may have dropped."
+            slow = true
         }
     }
     // What mpv itself complained about, which the play call never sees: by the
     // time a header turns out to be unreadable it has long since returned.
     val problem by nativeHost.problem.collectAsState()
     LaunchedEffect(problem) { problem?.let { playbackError = it } }
+    // An error over a picture that moves is out of date, once it was up long
+    // enough to read.
+    val moving = state.media == key && !state.ended && !state.paused && !state.stalled
+    LaunchedEffect(playbackError, moving) {
+        if (playbackError == null || !moving) return@LaunchedEffect
+        val from = nativeHost.state.value.position
+        nativeHost.state.first { it.media == key && it.position > from + 4.0 }
+        playbackError = null
+        nativeHost.clearProblem()
+    }
 
     // Whether mpv's readings are this episode's. Not while the next one opens:
     // the last one's credits play on until it is loaded, and read against the
@@ -643,10 +657,13 @@ fun PlayerScreen(
         else -> null
     }
     fun settleFocus() {
+        // An error comes before the controls, which have nothing to control.
+        if (prompt == "error" && byKeys && promptFocus.tryFocus()) return
         if (showControls && byKeys && playFocus.tryFocus()) return
         if (!showControls && byKeys && prompt != null && promptFocus.tryFocus()) return
         keys.tryFocus()
     }
+    LaunchedEffect(playbackError) { if (playbackError != null && byKeys) showControls = false }
     LaunchedEffect(showControls, prompt, byKeys) { settleFocus() }
     LaunchedEffect(unlockShown) { if (unlockShown > 0 && byKeys) unlockFocus.tryFocus() }
     // Focus that went with a card — dismissed, counted down, skipped — would
@@ -679,6 +696,11 @@ fun PlayerScreen(
                     if (event.key !in REMOTE_KEYS) return@onKeyEvent false
                     unlockShown++
                     return@onKeyEvent true
+                }
+                // Under an error, the remote has its two buttons and nothing
+                // else: left and right go between them, Back leaves.
+                if (playbackError != null && event.key in REMOTE_KEYS) {
+                    return@onKeyEvent event.key != Key.DirectionLeft && event.key != Key.DirectionRight
                 }
                 // A held key repeats: every repeat jumps again from where mpv is,
                 // to a keyframe, so holding scans without a fetch per press.
@@ -1052,10 +1074,12 @@ fun PlayerScreen(
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(36.dp),
                 )
-                if (opening || state.buffering) {
+                if (opening || state.buffering || state.reconnecting) {
                     Text(
                         when {
                             opening -> "Opening ${episode.label}…"
+                            state.reconnecting -> "Connection lost. Trying again…"
+                            slow -> "Still loading. The connection is slow."
                             state.cachePercent > 0.0 -> "Buffering… ${state.cachePercent.roundToInt()}%"
                             else -> "Buffering…"
                         },
@@ -1078,12 +1102,11 @@ fun PlayerScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text(message, color = MaterialTheme.colorScheme.onErrorContainer)
-                // Dismissible, because the message is not always fatal — a
-                // subtitle track that failed to load leaves an episode that
-                // plays perfectly well behind an error that used to be permanent.
+                // Nothing plays behind this, so there is nothing to dismiss it
+                // for: again, or out.
                 Row {
-                    QuietButton(onClick = { playbackError = null; nativeHost.clearProblem() }) {
-                        Text("Dismiss", color = MaterialTheme.colorScheme.onErrorContainer)
+                    QuietButton(onClick = onClose) {
+                        Text("Close", color = MaterialTheme.colorScheme.onErrorContainer)
                     }
                     QuietButton(
                         modifier = if (prompt == "error") Modifier.focusRequester(promptFocus) else Modifier,
@@ -1131,7 +1154,7 @@ private fun GoneNotice(gone: Boolean, modifier: Modifier = Modifier) {
 
 private const val GONE_NOTICE_MS = 5_000L
 
-/** How long a stall lasts before the player offers to open the episode again. */
+/** How long a stall lasts before the player says that it is the connection. */
 private const val STALL_LIMIT_MS = 20_000L
 
 /**

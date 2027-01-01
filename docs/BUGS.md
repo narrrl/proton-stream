@@ -221,6 +221,54 @@ remote's page.
 **Verified.** `the_page_has_no_character_a_phone_could_draw_as_an_emoji`, and
 the screenshots of both.
 
+### B90 — a lost connection ended the episode
+
+**Symptom.** When the connection dropped, a window with Retry and Dismiss came
+up over the player. Playback often came back by itself, and the window stayed.
+On a TV the focus could leave it for the player's own buttons. Sometimes the
+episode counted as watched and the next one started.
+
+**Cause.** A read that failed was handed to libmpv as an error, and libmpv takes
+any failed read for the end of the file. The window was a timer of 20 seconds
+over a stall, and nothing took it down again.
+
+**Fix.** A read whose connection is gone tries again until the connection is
+back: for ten minutes, or for one where the server answers with an error. What
+is buffered plays on meanwhile, and a seek or a close ends the wait at once. The
+spinner says "Connection lost. Trying again…" and needs no answer. Only a file
+that cannot be played brings up the window, with Retry and Close. On a TV it
+keeps the focus, and it goes away if the picture moves. A stream that failed for
+good is no longer taken for one that ended. The same on the desktop and iOS.
+
+**Verified.** Tests in `outage.rs`, `cursor.rs` and `pstr-android` with a
+connection that comes back, one that does not, and a cancelled wait. Not yet on
+a TV.
+
+### B91 — a film in the folder of its show came before the first episode
+
+**Symptom.** A film, an OVA or a special kept in the folder of its show was
+listed above episode 1, like an episode 0, and "Play" started it.
+
+**Cause.** Episodes are sorted by number, and a file without one sorted first.
+
+**Fix.** Files without a number come after all that have one. A recap numbered
+`10.5` comes after episode 10.
+
+**Verified.** `files_without_a_number_come_after_the_episodes`.
+
+### B92 — an episode stuttered in its first seconds on a weak TV
+
+**Symptom.** On a slow 32-bit TV, an episode lagged for some seconds after it
+opened and then played smoothly.
+
+**Cause.** Not measured on the device. In those seconds the app fills its
+buffer, which means decrypting and checking it, reads the file's fonts and draws
+the first subtitles. All of it ran at the priority of the picture and the sound.
+
+**Fix.** The threads for these three run behind playback now.
+
+**Verified.** Not yet on a TV.
+
 ### B79 — a loaded file waited for its subtitle files on the desktop
 
 **Symptom.** None reported; found in the same review as B76. Expected: a

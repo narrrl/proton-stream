@@ -16,7 +16,7 @@
 //! nothing.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use pstr_stream::VideoStream;
@@ -32,7 +32,14 @@ pub struct StreamRegistry {
     /// `Handle` would not keep it alive, and a read after shutdown panics.
     runtime: Arc<Runtime>,
     next: AtomicU64,
-    open: Mutex<HashMap<u64, VideoStream>>,
+    open: Mutex<HashMap<u64, Published>>,
+}
+
+/// A stream mpv can open, and whether its last read failed for good.
+#[derive(Clone)]
+pub(crate) struct Published {
+    pub(crate) stream: VideoStream,
+    pub(crate) failed: Arc<AtomicBool>,
 }
 
 impl StreamRegistry {
@@ -47,7 +54,8 @@ impl StreamRegistry {
     /// Publish a stream and get back the handle that keeps it published.
     pub fn publish(self: &Arc<Self>, stream: VideoStream) -> StreamHandle {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
-        self.lock().insert(id, stream);
+        let failed = Arc::default();
+        self.lock().insert(id, Published { stream, failed });
         StreamHandle {
             registry: Arc::clone(self),
             id,
@@ -56,8 +64,16 @@ impl StreamRegistry {
 
     /// The stream behind a token, cloned so the caller does not hold the lock
     /// while mpv reads.
-    pub(crate) fn lookup(&self, id: u64) -> Option<VideoStream> {
+    pub(crate) fn lookup(&self, id: u64) -> Option<Published> {
         self.lock().get(&id).cloned()
+    }
+
+    /// Whether a stream's last read failed for good. mpv reports that as a file
+    /// that ended, which would mark it as watched and start the next one.
+    pub(crate) fn failed(&self, id: u64) -> bool {
+        self.lock()
+            .get(&id)
+            .is_some_and(|published| published.failed.load(Ordering::Acquire))
     }
 
     pub(crate) fn runtime(&self) -> &Arc<Runtime> {
@@ -73,7 +89,7 @@ impl StreamRegistry {
         self.len() == 0
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<u64, VideoStream>> {
+    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<u64, Published>> {
         // Non-poisoning: a panic in an unrelated handler must not make every
         // later `pstr://` URL unopenable.
         self.open.lock().unwrap_or_else(PoisonError::into_inner)

@@ -24,6 +24,9 @@ private final class StreamCookie {
     }
 }
 
+/// What `pstr_android_stream_read` returns while the connection is gone.
+private let readAgain: Int64 = -2
+
 private func cookie(_ opaque: UnsafeMutableRawPointer?) -> StreamCookie? {
     opaque.map { Unmanaged<StreamCookie>.fromOpaque($0).takeUnretainedValue() }
 }
@@ -52,7 +55,14 @@ private func streamOpen(
         let remaining = stream.size - stream.position
         if remaining <= 0 { return 0 }
         let requested = Int(min(length, UInt64(remaining)))
-        let read = pstr_android_stream_read(stream.handle, UInt64(stream.position), buffer, requested)
+        // libmpv takes a failed read for the end of the file, so a lost
+        // connection is waited for here. The flag is asked every time: a cancel
+        // that comes between two reads interrupts neither.
+        var read = readAgain
+        while read == readAgain {
+            if stream.cancelled { return -1 }
+            read = pstr_android_stream_read(stream.handle, UInt64(stream.position), buffer, requested)
+        }
         if read > 0 { stream.position += read }
         return read
     }

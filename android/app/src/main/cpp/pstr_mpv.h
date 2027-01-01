@@ -7,12 +7,20 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
+/// The byte count, 0 at the end, -1 on failure or cancellation, or -2 when the
+/// connection was lost: read again, unless libmpv has cancelled the stream. The
+/// pause in between has been made.
 int64_t pstr_android_stream_read(uint64_t handle, uint64_t offset, void *buffer, size_t length);
 int64_t pstr_android_stream_size(uint64_t handle);
 /// libmpv opened the stream: its size, or -1. Counted, so that the release
 /// from closing one open does not end another — mpv opens an ordered-chapters
 /// episode twice.
 int64_t pstr_android_stream_open(uint64_t handle);
+/// Whether the stream's connection is gone and waited for.
+bool pstr_android_stream_waiting(uint64_t handle);
+/// Whether the stream's last read failed for good, also once it is released.
+/// libmpv reports such a file as one that ended.
+bool pstr_android_stream_failed(uint64_t handle);
 /// Interrupts an in-flight `pstr_android_stream_read`. A cancel with no reader
 /// waiting is dropped, so this is safe to call speculatively.
 void pstr_android_stream_cancel(uint64_t handle);
