@@ -87,14 +87,18 @@ unsafe extern "C" fn open(
         return LOADING_FAILED;
     };
 
-    let Some(stream) = registry.lookup(id) else {
+    let Some(published) = registry.lookup(id) else {
         tracing::warn!(id, "pstr:// token is not published");
         return LOADING_FAILED;
     };
 
     let cookie = Box::into_raw(Box::new(Cookie {
         cancel: CancelLatch::default(),
-        cursor: UnsafeCell::new(StreamCursor::new(stream, Arc::clone(registry.runtime()))),
+        cursor: UnsafeCell::new(StreamCursor::new(
+            published.stream,
+            Arc::clone(registry.runtime()),
+            published.failed,
+        )),
     }));
 
     // SAFETY: `info` is ours to fill for the duration of this callback.

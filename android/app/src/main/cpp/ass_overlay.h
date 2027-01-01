@@ -8,6 +8,11 @@
 // on top of the video at the video's size.
 #pragma once
 
+/// Put the calling thread behind the picture and the sound. Loading a file's
+/// fonts and drawing its first signs is work for every core of a weak TV, in the
+/// seconds after an episode starts.
+void yield_to_playback();
+
 #include <android/native_window.h>
 
 #include <chrono>

@@ -157,8 +157,11 @@ struct PlayerView: View {
                         if host.opening {
                             Text("Opening…").textStyle(.labelMedium).foregroundStyle(scheme.onSurface)
                         } else if player.buffering {
-                            Text(player.cachePercent > 0 ? "Buffering… \(Int(player.cachePercent.rounded()))%" : "Buffering…")
-                                .textStyle(.labelMedium).foregroundStyle(scheme.onSurface)
+                            // By the clock: mpv says nothing while it waits.
+                            TimelineView(.periodic(from: .now, by: 1)) { _ in
+                                Text(stallLine(player))
+                                    .textStyle(.labelMedium).foregroundStyle(scheme.onSurface)
+                            }
                         }
                     }
                     .padding(20)
@@ -180,11 +183,10 @@ struct PlayerView: View {
                 if let message = host.playbackError ?? player.problem {
                     VStack(spacing: 4) {
                         Text(message).foregroundStyle(scheme.onErrorContainer).multilineTextAlignment(.center)
-                        // Dismissible, because the message is not always fatal
-                        // — a subtitle track that failed to load leaves an
-                        // episode that plays perfectly well behind it.
+                        // Nothing plays behind this, so there is nothing to
+                        // dismiss it for: again, or out.
                         HStack {
-                            Button("Dismiss", action: host.dismissProblem)
+                            Button("Close", action: host.close)
                                 .buttonStyle(.quiet)
                                 .tint(scheme.onErrorContainer)
                             Button("Retry", action: host.retry)
@@ -267,6 +269,12 @@ struct PlayerView: View {
     }
 
     /// Show or hide the controls; shown and playing, they hide themselves.
+    /// What a picture that stands still is waiting for.
+    private func stallLine(_ player: MpvPlayer) -> String {
+        if player.connectionLost { return "Connection lost. Trying again…" }
+        return player.cachePercent > 0 ? "Buffering… \(Int(player.cachePercent.rounded()))%" : "Buffering…"
+    }
+
     private func setControls(_ shown: Bool) {
         showControls = shown
         hideTask?.cancel()

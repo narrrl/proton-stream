@@ -10,8 +10,6 @@ let upNextSeconds = 10
 /// Past this much of an episode it counts as watched.
 private let watchedFraction = 0.9
 
-/// How long a stall lasts before the player offers to open the episode again.
-private let stallLimit: TimeInterval = 20
 
 /// How close to the end the next episode's opening blocks are fetched.
 private let warmNextSeconds = 120.0
@@ -124,8 +122,6 @@ final class PlayerHost {
     private(set) var opening = false
     /// Where a retry reopens the episode, when it got that far.
     private var retryFrom: Double?
-    /// When the current stall began; see `tick`.
-    private var stalledSince: Date?
     /// Cancelled from the end-of-file card: the viewer chose to stay, so the
     /// end of this file does not start the next one.
     var stay = false
@@ -283,7 +279,6 @@ final class PlayerHost {
         // Taken once: only the load a retry asked for starts from it.
         let resumeFrom = retryFrom
         retryFrom = nil
-        stalledSince = nil
         stay = false
         loadTask?.cancel()
         session?.close()
@@ -462,17 +457,6 @@ final class PlayerHost {
         if case let .endOf(media) = sleep, media != key { setSleep(nil) }
         guard let player, playingOpenEpisode else { return }
         replanChapters(player)
-        // A stall that does not clear is a dropped connection far more often
-        // than a slow one, and "Buffering…" for ever offers no way out of it.
-        if player.buffering, !player.paused {
-            let since = stalledSince ?? .now
-            stalledSince = since
-            if playbackError == nil, Date.now.timeIntervalSince(since) >= stallLimit {
-                playbackError = "Still loading. The connection may have dropped."
-            }
-        } else {
-            stalledSince = nil
-        }
         // Auto-skip, once per chapter.
         if autoSkip, !player.paused, let offer = skipOffer(plan: chapters, position: player.position),
            let chapter = chapters.entries.last(where: { player.position + 0.001 >= $0.start }),
@@ -607,11 +591,6 @@ final class PlayerHost {
             }
             try? engine.setTitleTrackPreferences(titleKey: titleKey, preferences: preferences)
         }
-    }
-
-    func dismissProblem() {
-        playbackError = nil
-        player?.problem = nil
     }
 
     // MARK: - Background

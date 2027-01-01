@@ -1,0 +1,5 @@
+A lost connection no longer ends the episode. What is buffered plays on, and the episode continues by itself when the connection is back. No window to answer on the TV.
+
+Films and specials in the folder of their show come after the episodes, not before episode 1.
+
+Weak TVs: loading fonts and subtitles no longer competes with the picture in the first seconds.

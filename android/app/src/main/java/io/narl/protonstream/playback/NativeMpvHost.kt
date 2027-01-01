@@ -83,6 +83,8 @@ data class MpvPlaybackState(
      * a network-backed stream looked like before this existed.
      */
     val buffering: Boolean = false,
+    /** The connection is gone; the stream asks again until it is back. */
+    val reconnecting: Boolean = false,
     /** How full the demuxer cache is while [buffering], 0–100. */
     val cachePercent: Double = 0.0,
     /** A seek has been issued but playback has not resumed at the new position. */
@@ -488,6 +490,7 @@ class NativeMpvHost private constructor(private val nativeHandle: Long) : Libmpv
                         videoHeight = values[HEIGHT],
                         endReason = EndReason.of(values[END_REASON]),
                         buffering = values[BUFFERING] != 0.0,
+                        reconnecting = values[RECONNECTING] != 0.0,
                         cachePercent = values[CACHE_PERCENT],
                         seeking = values[SEEKING] != 0.0,
                         cachedUntil = values[CACHED_UNTIL],
@@ -686,7 +689,7 @@ class NativeMpvHost private constructor(private val nativeHandle: Long) : Libmpv
 
     companion object {
         /** Fields `nativeState` fills, in the order `pstr_mpv.cpp` writes them. */
-        private const val FIELDS = 17
+        private const val FIELDS = 18
 
         /** The subtitle option the rest of a style is drawn on top of. */
         private const val BORDER_STYLE = "sub-border-style"
@@ -701,6 +704,7 @@ class NativeMpvHost private constructor(private val nativeHandle: Long) : Libmpv
         private const val LOADED = 14
         private const val TRACKS_VERSION = 15
         private const val FRAME_RATE = 16
+        private const val RECONNECTING = 17
 
         /** How often the native state is read while something plays. */
         private const val POLL_MS = 250L

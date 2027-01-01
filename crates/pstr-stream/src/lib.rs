@@ -12,8 +12,10 @@
 
 pub mod files;
 pub mod ordered;
+pub mod outage;
 pub mod reader;
 
+pub use outage::Outage;
 pub use proton_media_rs::stream::{
     BlockSource, COPY_BLOCKS_IN_FLIGHT, DEFAULT_READAHEAD_BLOCKS, DEFAULT_RING_BYTES, FileBlocks,
     MemoryBlocks, RevisionBlocks, RingStats, SharedBlocks, StreamConfig, StreamStats,

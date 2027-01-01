@@ -63,6 +63,11 @@ final class MpvPlayer {
     /// mpv has run out of buffered data and stopped to refill — not the same
     /// as `paused`, which is the viewer's doing.
     private(set) var buffering = false
+    /// The stream of the file loaded last.
+    private var handle: UInt64 = 0
+    /// The connection is gone; the stream asks again until it is back. Nothing
+    /// announces it, so a view that shows it asks again itself.
+    var connectionLost: Bool { !loading && pstr_android_stream_waiting(handle) }
     /// How full the demuxer cache is while `buffering`, 0–100.
     private(set) var cachePercent: Double = 0
     /// A seek has been issued but playback has not resumed at the new position.
@@ -254,6 +259,7 @@ final class MpvPlayer {
         pendingSubtitles = []
         pendingMedia = media
         loading = true
+        self.handle = handle
         // Waited for, behind whatever the queue still holds: a seek queued for
         // the outgoing file must not land on this one, and whether the load
         // was issued decides who releases the handle.
@@ -582,7 +588,8 @@ final class MpvPlayer {
             // The outgoing file's END_FILE arrives after the next load began.
             if loading { return }
             let ended: EndReason = switch reason {
-            case Int64(MPV_END_FILE_REASON_EOF.rawValue): .eof
+            // mpv takes a read that failed for the end of the file.
+            case Int64(MPV_END_FILE_REASON_EOF.rawValue): pstr_android_stream_failed(handle) ? .failed : .eof
             case Int64(MPV_END_FILE_REASON_STOP.rawValue): .stopped
             case Int64(MPV_END_FILE_REASON_QUIT.rawValue): .quit
             case Int64(MPV_END_FILE_REASON_ERROR.rawValue): .failed

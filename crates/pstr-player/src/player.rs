@@ -9,6 +9,7 @@
 
 use std::ptr::NonNull;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use libmpv2::events::{Event, PropertyData};
 use libmpv2::{Format, Mpv};
@@ -224,6 +225,8 @@ pub struct Player {
     /// no stream callback can be running.
     mpv: Mpv,
     registry: Arc<StreamRegistry>,
+    /// The id of the video loaded last, 0 before there is one.
+    playing: AtomicU64,
     /// [`Self::play_from`] set mpv's `start`, which holds for every file
     /// after until it is put back.
     start_set: std::sync::atomic::AtomicBool,
@@ -318,6 +321,7 @@ impl Player {
         let player = Self {
             mpv,
             registry,
+            playing: AtomicU64::new(0),
             start_set: std::sync::atomic::AtomicBool::new(false),
             hidden_video: std::sync::Mutex::new(None),
         };
@@ -354,6 +358,7 @@ impl Player {
     fn load(&self, stream: VideoStream) -> Result<StreamHandle> {
         let handle = self.registry.publish(stream);
         self.mpv.command("loadfile", &[&handle.url()])?;
+        self.playing.store(handle.id(), Ordering::Release);
         Ok(handle)
     }
 
@@ -447,7 +452,13 @@ impl Player {
     pub fn poll_event(&self, timeout: f64) -> Option<PlayerEvent> {
         match self.mpv.wait_event(timeout)? {
             Ok(event) => {
-                let event = translate(event);
+                let mut event = translate(event);
+                // mpv takes a read that failed for the end of the file.
+                if event == PlayerEvent::EndFile(EndReason::Eof)
+                    && self.registry.failed(self.playing.load(Ordering::Acquire))
+                {
+                    event = PlayerEvent::EndFile(EndReason::Failed);
+                }
                 // Not on an end of file: loading one file ends the one it
                 // replaces, before the new one has read `start`.
                 if matches!(event, PlayerEvent::FileLoaded) {

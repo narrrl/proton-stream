@@ -52,9 +52,50 @@ pub(crate) fn test_stream(runtime: &Arc<Runtime>) -> VideoStream {
     stream_of(runtime, content())
 }
 
+/// The fixture over a connection that fails this many fetches, then works.
+pub(crate) struct Flaky {
+    pub(crate) failures: std::sync::atomic::AtomicUsize,
+    pub(crate) error: fn() -> pstr_stream::Error,
+    blocks: MemoryBlocks,
+}
+
+impl Flaky {
+    pub(crate) fn new(failures: usize, error: fn() -> pstr_stream::Error) -> Self {
+        Self {
+            failures: failures.into(),
+            error,
+            blocks: MemoryBlocks::new("rev-1", content()),
+        }
+    }
+}
+
+#[async_trait]
+impl pstr_stream::BlockSource for Flaky {
+    fn revision_id(&self) -> &str {
+        self.blocks.revision_id()
+    }
+
+    fn block_sizes(&self) -> &[u64] {
+        self.blocks.block_sizes()
+    }
+
+    async fn read_block(&self, index: usize) -> pstr_stream::Result<Vec<u8>> {
+        use std::sync::atomic::Ordering::SeqCst;
+        let left = self.failures.load(SeqCst);
+        if left > 0 {
+            self.failures.store(left - 1, SeqCst);
+            return Err((self.error)());
+        }
+        self.blocks.read_block(index).await
+    }
+}
+
 /// A stream over these blocks.
 pub(crate) fn stream_of(runtime: &Arc<Runtime>, blocks: Vec<Vec<u8>>) -> VideoStream {
-    let blocks: SharedBlocks = Arc::new(MemoryBlocks::new("rev-1", blocks));
+    stream_over(runtime, Arc::new(MemoryBlocks::new("rev-1", blocks)))
+}
+
+pub(crate) fn stream_over(runtime: &Arc<Runtime>, blocks: SharedBlocks) -> VideoStream {
     runtime.block_on(async {
         let source = StreamSource::new(Arc::new(Fixed(blocks)), StreamConfig::default())
             .await

@@ -10,7 +10,7 @@ use std::panic::AssertUnwindSafe;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use pstr_stream::VideoStream;
+use pstr_stream::{Outage, VideoStream};
 use tokio::runtime::Runtime;
 use tokio::sync::Notify;
 
@@ -66,16 +66,21 @@ pub(crate) struct StreamCursor {
     runtime: Arc<Runtime>,
     size: u64,
     pos: u64,
+    outage: Outage,
+    /// Set when a read failed for good; see `StreamRegistry::failed`.
+    failed: Arc<AtomicBool>,
 }
 
 impl StreamCursor {
-    pub(crate) fn new(stream: VideoStream, runtime: Arc<Runtime>) -> Self {
+    pub(crate) fn new(stream: VideoStream, runtime: Arc<Runtime>, failed: Arc<AtomicBool>) -> Self {
         let size = stream.size();
         Self {
             stream,
             runtime,
             size,
             pos: 0,
+            outage: Outage::default(),
+            failed,
         }
     }
 
@@ -113,6 +118,9 @@ impl StreamCursor {
     /// Returns the byte count, 0 at EOF, or [`READ_ERROR`]. A read is allowed to
     /// come up short — mpv treats that as "call again", which is exactly right
     /// when the range spanned a block boundary.
+    ///
+    /// A lost connection is waited for here, because mpv would take a failed
+    /// read for the end of the file; see [`Outage`].
     pub(crate) fn read(&mut self, buf: &mut [u8], cancel: &CancelLatch) -> i64 {
         if cancel.is_cancelled() {
             return READ_ERROR;
@@ -125,14 +133,28 @@ impl StreamCursor {
         // which `buf` is already borrowed out of.
         let stream = &self.stream;
         let pos = self.pos;
+        let outage = &self.outage;
 
         let outcome = self.runtime.block_on(async {
+            let patient = async {
+                loop {
+                    let error = match stream.read_at(pos, buf).await {
+                        Ok(read) => break Ok(read),
+                        Err(error) => error,
+                    };
+                    let Some(pause) = outage.pause(&error) else {
+                        break Err(error);
+                    };
+                    tracing::info!(%error, offset = pos, "stream read failed, trying again");
+                    tokio::time::sleep(pause).await;
+                }
+            };
             tokio::select! {
                 // Biased so an already-cancelled stream loses no time to a
                 // fetch nobody will use.
                 biased;
                 () = cancel.cancelled() => None,
-                read = stream.read_at(pos, buf) => Some(read),
+                read = patient => Some(read),
             }
         });
 
@@ -140,9 +162,12 @@ impl StreamCursor {
             None => READ_ERROR,
             Some(Err(error)) => {
                 tracing::warn!(%error, offset = pos, "stream read failed");
+                self.failed.store(true, Ordering::Release);
                 READ_ERROR
             }
             Some(Ok(read)) => {
+                self.outage.end();
+                self.failed.store(false, Ordering::Release);
                 self.pos += read as u64;
                 read as i64
             }
@@ -158,6 +183,7 @@ impl StreamCursor {
     pub(crate) fn read_caught(&mut self, buf: &mut [u8], cancel: &CancelLatch) -> i64 {
         std::panic::catch_unwind(AssertUnwindSafe(|| self.read(buf, cancel))).unwrap_or_else(|_| {
             tracing::error!("panic while reading a stream; failing it");
+            self.failed.store(true, Ordering::Release);
             READ_ERROR
         })
     }
@@ -166,12 +192,15 @@ impl StreamCursor {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::{CONTENT_BLOCKS, test_runtime, test_stream};
+    use crate::testing::{CONTENT_BLOCKS, Flaky, stream_over, test_runtime, test_stream};
 
     fn cursor() -> (StreamCursor, CancelLatch) {
         let runtime = test_runtime();
         let stream = test_stream(&runtime);
-        (StreamCursor::new(stream, runtime), CancelLatch::default())
+        (
+            StreamCursor::new(stream, runtime, Arc::default()),
+            CancelLatch::default(),
+        )
     }
 
     fn total() -> u64 {
@@ -273,6 +302,56 @@ mod tests {
         assert_eq!(cursor.read(&mut buf, &cancel), READ_ERROR);
         // And stays cancelled — the latch is the stream's lifetime, not one op.
         assert_eq!(cursor.read(&mut buf, &cancel), READ_ERROR);
+    }
+
+    fn flaky(
+        failures: usize,
+        error: fn() -> pstr_stream::Error,
+    ) -> (StreamCursor, Arc<AtomicBool>) {
+        let runtime = test_runtime();
+        let stream = stream_over(&runtime, Arc::new(Flaky::new(failures, error)));
+        let failed = Arc::new(AtomicBool::new(false));
+        (
+            StreamCursor::new(stream, runtime, Arc::clone(&failed)),
+            failed,
+        )
+    }
+
+    fn lost() -> pstr_stream::Error {
+        pstr_stream::Error::Shared("connection reset".into())
+    }
+
+    #[test]
+    fn a_read_waits_for_a_lost_connection() {
+        let (mut cursor, failed) = flaky(1, lost);
+        let mut buf = [0_u8; 16];
+        assert_eq!(cursor.read(&mut buf, &CancelLatch::default()), 16);
+        assert_eq!(buf[3], 3);
+        assert!(!failed.load(Ordering::Acquire));
+    }
+
+    #[test]
+    fn a_read_that_cannot_work_fails_and_says_so() {
+        let gone = || pstr_stream::Error::NotFound("the revision".into());
+        let (mut cursor, failed) = flaky(usize::MAX, gone);
+        let mut buf = [0_u8; 16];
+        assert_eq!(cursor.read(&mut buf, &CancelLatch::default()), READ_ERROR);
+        assert!(failed.load(Ordering::Acquire));
+    }
+
+    #[test]
+    fn a_wait_for_the_connection_can_be_cancelled() {
+        let (mut cursor, failed) = flaky(usize::MAX, lost);
+        let cancel = CancelLatch::default();
+        std::thread::scope(|threads| {
+            threads.spawn(|| {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+                cancel.cancel();
+            });
+            let mut buf = [0_u8; 16];
+            assert_eq!(cursor.read(&mut buf, &cancel), READ_ERROR);
+        });
+        assert!(!failed.load(Ordering::Acquire), "nobody wanted it any more");
     }
 
     #[test]

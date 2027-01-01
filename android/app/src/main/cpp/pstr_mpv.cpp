@@ -59,6 +59,9 @@ std::string debug_knob(const char *name) {
 }
 #endif
 
+/// What `pstr_android_stream_read` returns while the connection is gone.
+constexpr int64_t kReadAgain = -2;
+
 struct StreamCookie {
     uint64_t handle;
     int64_t size;
@@ -92,8 +95,15 @@ int64_t stream_read(void *opaque, char *buffer, uint64_t length) noexcept {
         const auto remaining = stream->size - stream->position;
         if (remaining <= 0) return int64_t{0};
         const auto requested = static_cast<size_t>(std::min<uint64_t>(length, remaining));
-        const int64_t read = pstr_android_stream_read(
-            stream->handle, static_cast<uint64_t>(stream->position), buffer, requested);
+        // libmpv takes a failed read for the end of the file, so a lost
+        // connection is waited for here. The flag is asked every time: a cancel
+        // that comes between two reads interrupts neither.
+        int64_t read = kReadAgain;
+        while (read == kReadAgain) {
+            if (stream->cancelled.load(std::memory_order_relaxed)) return int64_t{-1};
+            read = pstr_android_stream_read(
+                stream->handle, static_cast<uint64_t>(stream->position), buffer, requested);
+        }
         if (read > 0) stream->position += read;
         return read;
     });
@@ -244,6 +254,8 @@ struct PlaybackState {
     /// Bumped whenever the track list or the audio or subtitle pick changes, so
     /// a reader re-reads the tracks only when there is something new in them.
     int64_t tracks_version = 0;
+    /// The connection is gone, and the stream waits for it to come back.
+    bool waiting = false;
 };
 
 /// The hwdec value the app passes for direct output (`VideoDecoder.Direct`).
@@ -489,6 +501,7 @@ class Player {
             state_.loading = false;
             return false;
         }
+        handle_.store(handle);
         return true;
     }
 
@@ -559,8 +572,11 @@ class Player {
     }
 
     PlaybackState state() const {
+        const bool waiting = pstr_android_stream_waiting(handle_.load());
         std::lock_guard lock(state_mutex_);
-        return state_;
+        PlaybackState state = state_;
+        state.waiting = waiting && !state.loading;
+        return state;
     }
 
     /// The pending error, consumed by reading it — once the file has failed.
@@ -712,6 +728,7 @@ class Player {
         fonts_handle_ = handle;
         overlay_->expect_fonts();
         fonts_thread_ = std::thread([overlay = overlay_.get(), handle] {
+            yield_to_playback();
             std::vector<AssFont> fonts;
             const auto take = [](void *context, const char *name, const uint8_t *bytes, size_t size) {
                 c_boundary([=] {
@@ -1078,6 +1095,9 @@ class Player {
                 if (state_.loading) continue;
                 state_.ended = true;
                 state_.end_reason = end ? end_reason_of(end->reason) : EndReason::Other;
+                if (state_.end_reason == EndReason::Eof && pstr_android_stream_failed(handle_.load())) {
+                    state_.end_reason = EndReason::Failed;
+                }
             } else if (event->event_id == MPV_EVENT_START_FILE) {
                 last_decoder_line_.clear();
                 std::lock_guard lock(state_mutex_);
@@ -1394,6 +1414,8 @@ class Player {
     std::string subtitle_text_;
     /// `direct_`, readable without `surface_mutex_`.
     std::atomic<bool> direct_mode_{false};
+    /// The stream of the file loaded last.
+    std::atomic<uint64_t> handle_{0};
     /// Styled subtitles for direct output; see `refresh_ass`.
     std::unique_ptr<AssOverlay> overlay_;
     /// Guards the two below: tracks change on the event thread, options from JNI.
@@ -1591,8 +1613,9 @@ extern "C" JNIEXPORT jdoubleArray JNICALL Java_io_narl_protonstream_playback_Nat
                                   state.seeking ? 1.0 : 0.0, state.cached_until,
                                   state.loaded ? 1.0 : 0.0,
                                   static_cast<jdouble>(state.tracks_version),
-                                  state.frame_rate};
-        constexpr jsize kFields = 17;
+                                  state.frame_rate,
+                                  state.waiting ? 1.0 : 0.0};
+        constexpr jsize kFields = 18;
         jdoubleArray result = env->NewDoubleArray(kFields);
         if (!result) return static_cast<jdoubleArray>(nullptr);
         env->SetDoubleArrayRegion(result, 0, kFields, values);

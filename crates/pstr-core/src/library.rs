@@ -437,13 +437,7 @@ impl Library {
                 .seasons
                 .sort_by_key(|season| (season.number.is_none(), season.number));
             for season in &mut title.seasons {
-                season.episodes.sort_by(|left, right| {
-                    left.node
-                        .parsed
-                        .episode
-                        .cmp(&right.node.parsed.episode)
-                        .then_with(|| left.node.name.cmp(&right.node.name))
-                });
+                sort_episodes(&mut season.episodes);
             }
         }
 
@@ -556,6 +550,45 @@ impl Library {
             })
             .collect()
     }
+}
+
+/// Put the files of a season in the order they are watched in.
+pub(crate) fn sort_episodes(episodes: &mut [Episode]) {
+    episodes.sort_by(|left, right| {
+        place(left)
+            .cmp(&place(right))
+            .then_with(|| left.node.name.cmp(&right.node.name))
+    });
+}
+
+/// Where a file goes in its season: by its number, `10.5` after 10, and what
+/// has no number after all that do. A film or a special kept in the folder of its
+/// show is not what comes before the first episode, and "Play" must not start it.
+fn place(episode: &Episode) -> (bool, Option<u32>, bool) {
+    let node = &episode.node;
+    let half = match node.parsed.episode {
+        Some(_) => None,
+        None => half_episode(&node.name),
+    };
+    let number = node.parsed.episode.or(half);
+    (number.is_none(), number, half.is_some())
+}
+
+/// The 10 of `Show - 10.5 [1080p].mkv`: a recap or an extra, released between
+/// two episodes.
+fn half_episode(name: &str) -> Option<u32> {
+    name.match_indices(".5").find_map(|(at, _)| {
+        if name[at + 2..].starts_with(|next: char| next.is_alphanumeric()) {
+            return None;
+        }
+        let before = &name[..at];
+        let digits = before.trim_end_matches(|c: char| c.is_ascii_digit());
+        // `v1.5` and `2.0.5` are versions.
+        if digits.ends_with(['.', 'v']) {
+            return None;
+        }
+        before[digits.len()..].parse().ok()
+    })
 }
 
 /// Keep one of each file a title holds more than once.
@@ -714,7 +747,7 @@ mod tests {
         );
         let title = &library.titles[0];
         let links: Vec<_> = title.episodes().map(|e| e.node.link_id.as_str()).collect();
-        assert_eq!(links, ["movie", "e1", "e2"]);
+        assert_eq!(links, ["e1", "e2", "movie"]);
     }
 
     #[test]
@@ -952,6 +985,43 @@ mod tests {
             .map(|(_, episode)| episode.node.link_id.as_str())
             .collect();
         assert_eq!(order, ["c", "a"]);
+    }
+
+    /// A film or a special in the folder of its show came before the first
+    /// episode, and "Play" started it.
+    #[test]
+    fn files_without_a_number_come_after_the_episodes() {
+        let library = Library::build(
+            vec![
+                node("s", "film", "Harbor - Movie 01 - High Tide.mkv", None, None),
+                node("s", "recap", "Harbor - 1.5 [1080p].mkv", None, None),
+                node("s", "two", "Harbor - 02.mkv", None, Some(2)),
+                node("s", "one", "Harbor - 01.mkv", None, Some(1)),
+                node("s", "zero", "Harbor - 00.mkv", None, Some(0)),
+            ],
+            &HashMap::new(),
+        );
+        let title = &library.titles[0];
+        let order: Vec<&str> = title
+            .episodes()
+            .map(|episode| episode.node.link_id.as_str())
+            .collect();
+        assert_eq!(order, ["zero", "one", "recap", "two", "film"]);
+    }
+
+    #[test]
+    fn only_a_half_number_is_a_half_episode() {
+        assert_eq!(half_episode("Show - 10.5 [BD 1080p].mkv"), Some(10));
+        assert_eq!(half_episode("Show_-_ONA6.5_(10bit).mkv"), Some(6));
+        for name in [
+            "Show v1.5.mkv",
+            "Show.5.1.mkv",
+            "Show 2.50.mkv",
+            "Show 2.0.5.mkv",
+            "a.5",
+        ] {
+            assert_eq!(half_episode(name), None, "{name}");
+        }
     }
 
     #[test]
