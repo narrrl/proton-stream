@@ -95,6 +95,9 @@ struct RootView: View {
     /// The part of a franchise that title was opened at from another one's
     /// page: which season to show, until the page is left.
     @State private var selectedPart: FranchisePartRecord?
+    /// The title the franchise was entered at, while going through its watch
+    /// order: one page whose content changes, which keeps its scroll position.
+    @State private var enteredAt: String?
     @State private var incomingLink: String?
     @State private var host = PlayerHost.shared
     /// What a genre, studio or director chip opened, over the library pane,
@@ -186,7 +189,10 @@ struct RootView: View {
             if host.isOpen { host.minimized = true }
         }
         .onChange(of: selectedTitleKey) { _, key in
-            if selectedPart?.key != key { selectedPart = nil }
+            if selectedPart?.key != key {
+                selectedPart = nil
+                enteredAt = nil
+            }
         }
     }
 
@@ -307,6 +313,11 @@ struct RootView: View {
         }
     }
 
+    /// What the page on screen is known by: see `enteredAt`.
+    private func pageKey(_ title: TitleRecord) -> String {
+        selectedPart?.key == title.key ? enteredAt ?? title.key : title.key
+    }
+
     private func titlePane(_ selected: TitleRecord, twoPane: Bool) -> some View {
         TitleView(
             title: selected,
@@ -314,6 +325,7 @@ struct RootView: View {
             onBack: { withAnimation(.easeOut(duration: 0.25)) { selectedTitleKey = nil } },
             openSeason: selectedPart.flatMap { $0.key == selected.key ? Int($0.season) : nil },
             onOpenPart: { part in
+                enteredAt = pageKey(selected)
                 selectedPart = part
                 selectedTitleKey = part.key
             },
@@ -328,7 +340,7 @@ struct RootView: View {
                 if !twoPane { withAnimation(.easeOut(duration: 0.25)) { selectedTitleKey = nil } }
             }
         )
-        .id(selected.key)
+        .id(pageKey(selected))
         .task(id: [selected.key, "\(model.revision ?? 0)"]) {
             similar = await model.moreLike(selected.key)
         }

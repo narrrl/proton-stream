@@ -80,6 +80,7 @@ import io.narl.protonstream.ui.continueWatching
 import io.narl.protonstream.ui.timeLeft
 import io.narl.protonstream.ui.DownloadsScreen
 import io.narl.protonstream.ui.FocusReturn
+import io.narl.protonstream.ui.FranchisePage
 import io.narl.protonstream.ui.HistoryScreen
 import io.narl.protonstream.ui.LocalFocusReturn
 import io.narl.protonstream.ui.SettingsScreen
@@ -178,7 +179,9 @@ fun TvApp(
     val rows = { key: String -> rowStates.getOrPut(key) { LazyListState() } }
     val homePage = rememberLazyListState()
     val catalogPage = rememberLazyListState()
-    val titlePage = remember(selectedTitleKey) { LazyListState() }
+    val franchisePage = rememberSaveable(saver = FranchisePage.Saver) { FranchisePage() }
+    val titlePageKey = franchisePage.of(selectedTitleKey)
+    val titlePage = remember(titlePageKey) { LazyListState() }
 
     val selectedTitle = selectedTitleKey?.let(state.byKey::get)
     val playing = playingTitleKey?.let { key -> state.byKey[key] }
@@ -267,6 +270,7 @@ fun TvApp(
             openedFrom = null
         }
         if (selectedPart?.key != selectedTitleKey) selectedPart = null
+        franchisePage.showing(selectedTitleKey)
         lastTitle = selectedTitleKey
     }
     // A card that is no longer in its row — the shelf emptied, a filter hid
@@ -435,6 +439,7 @@ fun TvApp(
                                 selectedTitle = selectedTitle,
                                 openSeason = selectedPart?.takeIf { it.key == selectedTitleKey }?.season?.toInt(),
                                 onOpenPart = { part ->
+                                    franchisePage.open(selectedTitleKey, part.key)
                                     selectedPart = part
                                     selectedTitleKey = part.key
                                 },
@@ -446,6 +451,7 @@ fun TvApp(
                                 rows = rows,
                                 homePage = if (place == Place.Catalog) catalogPage else homePage,
                                 titlePage = titlePage,
+                                titlePageKey = titlePageKey,
                                 heroKey = { heroKey },
                                 onHero = { heroKey = it },
                                 onBrowse = { facet ->
@@ -517,6 +523,7 @@ private fun Page(
     rows: (String) -> LazyListState,
     homePage: LazyListState,
     titlePage: LazyListState,
+    titlePageKey: String?,
     heroKey: () -> String?,
     onHero: (String) -> Unit,
     onBrowse: (BrowseFacet) -> Unit,
@@ -555,6 +562,7 @@ private fun Page(
                 titleOf = state.byKey::get,
                 moreLike = similar.mapNotNull(state.byKey::get),
                 page = titlePage,
+                pageKey = titlePageKey ?: selectedTitle.key,
             )
         }
         browsing != null -> {

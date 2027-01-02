@@ -37,6 +37,7 @@ pub fn show(
         .iter()
         .position(|part| part.key == title.key && part.season == picked);
     let next = here.and_then(|at| parts[at].next);
+    let top = ui.cursor().top();
 
     ui.add_space(theme::space::S);
     ui.horizontal(|ui| {
@@ -51,9 +52,10 @@ pub fn show(
         }
     });
     ui.add_space(theme::space::S);
-    let id = ("watch order", &title.key);
+    let page = page_key(ui.ctx(), &title.key);
+    let id = ("watch order", &page);
     // A long franchise opens on the part shown, not on its first.
-    let shown = egui::Id::new(("watch order shown", &title.key));
+    let shown = egui::Id::new(("watch order shown", &page));
     if let Some(at) = here
         && ui.data(|data| data.get_temp::<bool>(shown)).is_none()
     {
@@ -83,8 +85,12 @@ pub fn show(
                 let cover = art.part_cover(of, part);
                 let response = card(ui, cover, at + 1, part, stands, progress);
                 if response.clicked() && stands != Stands::Here {
-                    ui.data_mut(|data| data.insert_temp(season_id(of), part.season));
+                    ui.data_mut(|data| {
+                        data.insert_temp(season_id(of), part.season);
+                        data.insert_temp(row_was_id(), top);
+                    });
                     if of.key != title.key {
+                        open_from(ui.ctx(), &title.key, &of.key);
                         actions.push(Action::Goto(Page::Title(of.key.clone())));
                     }
                 }
@@ -92,6 +98,67 @@ pub fn show(
         });
     });
     ui.add_space(theme::space::L);
+}
+
+/// A title opened from the watch order of another one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Opened {
+    from: String,
+    to: String,
+    /// The [`page_key`] both are on.
+    page: String,
+}
+
+fn opened_id() -> egui::Id {
+    egui::Id::new("watch order opened")
+}
+
+fn row_was_id() -> egui::Id {
+    egui::Id::new("watch order row was")
+}
+
+fn opened(ctx: &egui::Context) -> Option<Opened> {
+    ctx.data(|data| data.get_temp(opened_id()))
+}
+
+fn open_from(ctx: &egui::Context, from: &str, to: &str) {
+    let opened = Opened {
+        from: from.to_owned(),
+        to: to.to_owned(),
+        page: page_key(ctx, from),
+    };
+    ctx.data_mut(|data| data.insert_temp(opened_id(), opened));
+}
+
+/// What a title's page is scrolled by: the title the franchise was entered at.
+/// Going through the watch order is one page whose content changes, so it
+/// stays where it was scrolled to.
+pub fn page_key(ctx: &egui::Context, title: &str) -> String {
+    opened(ctx)
+        .filter(|opened| opened.to == title)
+        .map_or_else(|| title.to_owned(), |opened| opened.page)
+}
+
+/// Whether `to` was opened from the watch order of `from`.
+pub fn same_page(ctx: &egui::Context, from: &str, to: &str) -> bool {
+    opened(ctx).is_some_and(|opened| opened.from == from && opened.to == to)
+}
+
+/// Scroll the page so the row is where it was when a part was clicked: what is
+/// above it is seldom as tall on the next one. `page` is the page's scroll
+/// area, as drawn, whose content answers where the row is now.
+///
+/// Its offset is set rather than scrolled by: egui takes a frame or more for a
+/// scroll, however short its animation, and the row was seen to jump.
+pub fn stay(ctx: &egui::Context, mut page: egui::scroll_area::ScrollAreaOutput<f32>) {
+    let was: Option<f32> = ctx.data_mut(|data| data.remove_temp(row_was_id()));
+    if let Some(was) = was
+        && (was - page.inner).abs() > 0.5
+    {
+        page.state.offset.y = (page.state.offset.y + page.inner - was).max(0.0);
+        page.state.store(ctx, page.id);
+        ctx.request_discard("the watch order's place");
+    }
 }
 
 /// Where a part is from the one on screen.
@@ -255,5 +322,68 @@ fn card(
         response
     } else {
         response.on_hover_cursor(egui::CursorIcon::PointingHand)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parts_opened_one_from_another_share_a_page() {
+        let ctx = egui::Context::default();
+        assert_eq!(page_key(&ctx, "a"), "a");
+        open_from(&ctx, "a", "b");
+        assert_eq!(page_key(&ctx, "b"), "a");
+        assert!(same_page(&ctx, "a", "b"));
+        open_from(&ctx, "b", "c");
+        assert_eq!(page_key(&ctx, "c"), "a");
+        assert!(same_page(&ctx, "b", "c"));
+        assert!(!same_page(&ctx, "a", "other"));
+        assert_eq!(page_key(&ctx, "other"), "other");
+    }
+
+    /// A page whose header changes height keeps the row under the pointer.
+    #[test]
+    fn the_row_stays_where_it_was_clicked_under_a_taller_header() {
+        let ctx = egui::Context::default();
+        let mut row = 0.0;
+        let mut frame = |header: f32, offset: Option<f32>, click: bool| {
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    Vec2::new(600.0, 400.0),
+                )),
+                ..Default::default()
+            };
+            let _ = ctx.run_ui(input, |ui| {
+                let mut area = egui::ScrollArea::vertical().auto_shrink([false, false]);
+                if let Some(offset) = offset {
+                    area = area.vertical_scroll_offset(offset);
+                }
+                let page = area.show(ui, |ui| {
+                    ui.allocate_space(Vec2::new(100.0, header));
+                    let top = ui.cursor().top();
+                    row = top;
+                    shelf(ui, "row", |ui| ui.allocate_space(Vec2::new(900.0, 80.0)));
+                    ui.allocate_space(Vec2::new(100.0, 2_000.0));
+                    shelf(ui, "after", |ui| ui.allocate_space(Vec2::new(900.0, 80.0)));
+                    top
+                });
+                if click {
+                    ui.data_mut(|data| data.insert_temp(row_was_id(), row));
+                } else {
+                    stay(ui.ctx(), page);
+                }
+            });
+            row
+        };
+        frame(500.0, None, false);
+        frame(500.0, Some(300.0), false);
+        let clicked = frame(500.0, None, true);
+        for header in [640.0, 640.0, 640.0] {
+            let now = frame(header, None, false);
+            assert!((now - clicked).abs() < 1.0, "{now} instead of {clicked}");
+        }
     }
 }

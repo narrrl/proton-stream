@@ -240,6 +240,45 @@ class TvTest {
         }
     }
 
+    /** The next part is the same page: the remote stays on the card it picked. */
+    @OptIn(ExperimentalComposeUiApi::class)
+    @Test
+    fun `another title's part keeps the focus on its card`() {
+        val page = FranchisePage()
+        val series = longShow()
+        val film = oneSeason().copy(key = "long-film", franchise = series.franchise)
+        var shown by mutableStateOf(series)
+        compose.setContent {
+            val modes = LocalInputModeManager.current
+            LaunchedEffect(Unit) { modes.requestInputMode(InputMode.Keyboard) }
+            ProtonStreamTheme {
+                CompositionLocalProvider(LocalArtworkLoading provides false) {
+                    TvTheme {
+                        TvTitle(
+                            shown,
+                            true,
+                            TitleActions({}, { _, _ -> }, { _, _ -> }, { _, _, _ -> }, {}, {
+                                page.open(shown.key, film.key)
+                                shown = film
+                            }),
+                            pageKey = page.of(shown.key)!!,
+                        )
+                    }
+                }
+            }
+        }
+        val here = compose.onNode(hasText("Season 2") and isSelected())
+        here.requestFocus()
+        here.performKeyInput { pressKey(Key.DirectionRight) }
+        compose.waitForIdle()
+        val before = compose.onNode(hasText("The Film")).getBoundsInRoot().top
+        compose.onNode(hasText("The Film")).performKeyInput { pressKey(Key.DirectionCenter) }
+        compose.waitForIdle()
+        assertEquals("long-film", shown.key)
+        compose.onNode(isFocusedWith("The Film")).assertExists()
+        assertEquals(before.value, compose.onNode(hasText("The Film")).getBoundsInRoot().top.value, 1f)
+    }
+
     /** One season, so nothing between the buttons and the episodes. */
     private fun oneSeason() = ScreenshotTest.title(
         "one",

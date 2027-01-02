@@ -133,8 +133,11 @@ pub fn show(
     // one id, so a title opened as far down as the library had been scrolled
     // — blank for a frame when that was past its end — and the library came
     // back at the top.
-    egui::ScrollArea::vertical()
-        .id_salt(("title page", key))
+    //
+    // The parts of a franchise opened one from another share theirs.
+    let page = watch_order::page_key(ui.ctx(), key);
+    let drawn = egui::ScrollArea::vertical()
+        .id_salt(("title page", &page))
         .auto_shrink([false, false])
         .show(ui, |ui| {
             header(
@@ -150,13 +153,16 @@ pub fn show(
                 actions,
             );
             ui.add_space(theme::space::XL);
+            let order = ui.cursor().top();
             watch_order::show(ui, art, library, title, parts, actions);
             episodes_section(ui, art, title, &offline, actions);
             cast_section(ui, art, title, actions);
             // Under the episodes rather than over them: it is where to go
             // once this one is done, not what the page is for.
             similar_section(ui, art, title, &similar, actions);
+            order
         });
+    watch_order::stay(ui.ctx(), drawn);
 }
 
 /// One season at a time, picked in [`watch_order`], rather than every season
