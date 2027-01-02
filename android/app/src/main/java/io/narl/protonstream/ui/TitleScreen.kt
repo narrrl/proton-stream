@@ -63,6 +63,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -132,6 +133,8 @@ internal fun TitleScreen(
     onMarkEpisodes: (List<EpisodeRecord>, Boolean, String) -> Unit = { _, _, _ -> },
     /** The season to open on, for one picked on another title's page; the one Play would play in otherwise. */
     openSeason: Int? = null,
+    /** The page this is the content of, which keeps how far it is scrolled: see [FranchisePage]. */
+    pageKey: String = title.key,
     /** Go to a part of the franchise that is on another title's page. */
     onOpenPart: (FranchisePartRecord) -> Unit = {},
     titleOf: (String) -> TitleRecord? = { null },
@@ -211,7 +214,7 @@ internal fun TitleScreen(
         // Shallow: on a phone the picture said what the title was and then
         // took the first screen, and the episodes began below the fold.
         val backdropHeight = minOf(maxWidth * 9f / 16f, maxHeight * if (LocalDensity.current.fontScale > 1.3f) 0.18f else 0.28f)
-        val list = rememberLazyListState()
+        val list = key(pageKey) { rememberLazyListState() }
         var mood by remember(title.key) { mutableStateOf<Color?>(null) }
         val veil = moodVeil(mood)
         // Episodes and About as tabs, for anything with more than one file to
@@ -431,6 +434,7 @@ internal fun TitleScreen(
                         title.franchise,
                         here = title.franchise.hereIndex(title.key, seasonIndex),
                         onOpen = { part ->
+                            list.holdPlace("parts")
                             if (part.key == title.key) seasonIndex = part.season.toInt() else onOpenPart(part)
                         },
                         contentPadding = PaddingValues(horizontal = side + 16.dp),

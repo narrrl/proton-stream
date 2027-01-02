@@ -74,6 +74,7 @@ import io.narl.protonstream.ui.Stands
 import io.narl.protonstream.ui.formatRuntime
 import io.narl.protonstream.ui.heading
 import io.narl.protonstream.ui.hereIndex
+import io.narl.protonstream.ui.holdPlace
 import io.narl.protonstream.ui.nextUpIndex
 import io.narl.protonstream.ui.onMenuKey
 import io.narl.protonstream.ui.stands
@@ -126,6 +127,8 @@ internal fun TvTitle(
     titleOf: (String) -> TitleRecord? = { null },
     moreLike: List<TitleRecord> = emptyList(),
     page: LazyListState = rememberLazyListState(),
+    /** The page this is the content of: see [FranchisePage]. */
+    pageKey: String = title.key,
 ) {
     val playlist = remember(title) { title.seasons.flatMap(SeasonRecord::episodes) }
     val nextUp = remember(playlist) { nextUpIndex(playlist, title.continueIndex) }
@@ -141,7 +144,8 @@ internal fun TvTitle(
     var menuFor by remember { mutableStateOf<EpisodeRecord?>(null) }
     var titleMenu by remember { mutableStateOf<TitleRecord?>(null) }
     val play = remember { FocusRequester() }
-    LaunchedEffect(title.key) { play.tryFocus() }
+    // On a part picked in the watch order the focus stays on its card.
+    LaunchedEffect(pageKey) { play.tryFocus() }
     // The row of the episode Play would play, where the picked season holds it.
     val active = remember { FocusRequester() }
     val activeIndex = season?.episodes?.indexOfFirst { it.linkId == upNext?.linkId } ?: -1
@@ -314,6 +318,7 @@ internal fun TvTitle(
                                     parts.stands(at, here),
                                     titleOf(part.key),
                                     onClick = {
+                                        page.holdPlace("parts")
                                         if (part.key == title.key) seasonIndex = part.season.toInt() else actions.onOpenPart(part)
                                     },
                                     modifier = if (at == here) Modifier.focusRequester(shownPart) else Modifier,
