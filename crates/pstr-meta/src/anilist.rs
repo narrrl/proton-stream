@@ -318,7 +318,19 @@ impl Provider for AniList {
             }
             entries.push((before..enrichment.episodes.len(), link.art.clone()));
 
-            if answers_all(&enrichment.episodes, &wanted) || visited.len() >= MAX_CHAIN_ENTRIES {
+            if answers_all(&enrichment.episodes, &wanted) {
+                // The next season may lie in a folder of its own, and lead back
+                // only to a special between the two. The title's own entry names
+                // its neighbours already; that of a later season is not stored.
+                if chain.len() > 1
+                    && let Some(link) = self.sequel(link.id, &visited).await?
+                    && !link.series
+                {
+                    chain.push(link.id.to_string());
+                }
+                break;
+            }
+            if visited.len() >= MAX_CHAIN_ENTRIES {
                 break;
             }
             next = self.sequel(link.id, &visited).await?;

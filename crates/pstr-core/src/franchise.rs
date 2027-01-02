@@ -348,7 +348,7 @@ fn is_film(title: &Title, metadata: &HashMap<String, MetadataRecord>) -> bool {
 /// Files that are no season: season 0, where specials are filed, and the ones
 /// whose names state none.
 fn is_extras(season: &Season) -> bool {
-    season.number == Some(0) || (season.number.is_none() && season.name.is_none())
+    season.is_specials() || (season.number.is_none() && season.name.is_none())
 }
 
 fn season_label(season: &Season) -> String {

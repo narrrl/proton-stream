@@ -121,7 +121,8 @@ The folder decides which show a file belongs to. The file name gives the season 
 - Episodes that state no season, as in `Harbor - 01.mkv`, are season 1 when the show has later seasons
   and no other first one.
 - Folders such as `Specials`, `Extras`, `OVA`, `NCOP` or `Subs` are not taken as a show's name;
-  the folder above them is.
+  the folder above them is. What lies in them is listed under **Specials**, behind the seasons,
+  unless the file name states a season and an episode. So is a file called `S01SP1`.
 - An episode title is read only after a dash, as in `S01E01 - Name`.
 - A file with no episode number is a film. A folder of such files, each with a different name, is
   one title per film.

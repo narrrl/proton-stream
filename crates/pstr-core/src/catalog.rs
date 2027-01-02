@@ -26,7 +26,7 @@ use crate::metadata::{
 use crate::naming::{self, ParsedName};
 
 /// Bump when adding a migration.
-pub const SCHEMA_VERSION: i64 = 17;
+pub const SCHEMA_VERSION: i64 = 18;
 
 /// The most files [`Catalog::ordered_part_candidates`] offers for one episode.
 pub const MAX_PART_CANDIDATES: usize = 32;
@@ -50,6 +50,7 @@ const SCHEMA: Schema = Schema::new(&[
     Step::Sql(MIGRATION_V15),
     Step::Sql(MIGRATION_V16),
     Step::Sql(MIGRATION_V17),
+    Step::Sql(MIGRATION_V18),
 ]);
 
 /// Keep the catalog's own wording for a refused database.
@@ -327,6 +328,14 @@ UPDATE title_metadata SET enriched_at = NULL WHERE provider = 'anilist';
 const MIGRATION_V16: &str = r#"
 ALTER TABLE title_metadata ADD COLUMN season_art TEXT;
 UPDATE title_metadata SET enriched_at = NULL WHERE provider = 'anilist';
+"#;
+
+/// Ask again where a title's walk went past its own entry: it now also keeps
+/// the special the last season leads on to, by which a season in a folder of
+/// its own is found to belong to the show. See [`crate::metadata::Enrichment`].
+const MIGRATION_V18: &str = r#"
+UPDATE title_metadata SET enriched_at = NULL
+WHERE provider = 'anilist' AND instr(chain, char(10)) > 0;
 "#;
 
 /// What the files say about themselves: see [`crate::details`].
@@ -1946,6 +1955,7 @@ pub fn build_rows(share_id: &str, nodes: &[proton_drive_rs::Node]) -> Vec<Catalo
         })
         .collect();
     split_films(&mut rows, &origins);
+    set_extras_apart(&mut rows, &origins);
     rows
 }
 
@@ -2011,6 +2021,62 @@ fn split_films(rows: &mut [CatalogNode], origins: &[Origin]) {
             let own = &origins[index].own;
             row.parsed.title = own.title.clone();
             row.parsed.episode_title = own.episode_title.clone();
+        }
+    }
+}
+
+/// File what lies in a grouping folder of a show under season 0.
+///
+/// `Show 2nd Season/Extras/Show - OVA.mkv` is no episode of the second season,
+/// and `Extras/Show Shorts - 01.mkv` is not its first. Unless the file says by
+/// itself which episode of which season it is, it goes with the specials. Its
+/// own number is no place among them either, which a provider would take it
+/// for, so it stays only in the name, where that alone tells two files apart.
+///
+/// A show that lies in such a folder as a whole keeps its seasons.
+fn set_extras_apart(rows: &mut [CatalogNode], origins: &[Origin]) {
+    use std::collections::HashSet;
+
+    let shows: HashSet<&str> = origins
+        .iter()
+        .filter(|origin| !origin.through_container)
+        .filter_map(|origin| origin.folder.as_deref())
+        .collect();
+    let extras: Vec<usize> = (0..rows.len())
+        .filter(|&index| {
+            let Origin {
+                own,
+                folder,
+                through_container,
+            } = &origins[index];
+            *through_container
+                && (own.season.is_none() || own.episode.is_none())
+                && folder
+                    .as_deref()
+                    .is_some_and(|folder| shows.contains(folder))
+        })
+        .collect();
+
+    let mut named: HashMap<(&str, String), usize> = HashMap::new();
+    for &index in &extras {
+        if let (Some(folder), Some(name)) = (
+            origins[index].folder.as_deref(),
+            &rows[index].parsed.episode_title,
+        ) {
+            *named.entry((folder, name.clone())).or_default() += 1;
+        }
+    }
+    for index in extras {
+        let parsed = &mut rows[index].parsed;
+        parsed.season = Some(0);
+        let number = parsed.episode.take();
+        if let (Some(number), Some(folder), Some(name)) = (
+            number,
+            origins[index].folder.as_deref(),
+            &mut parsed.episode_title,
+        ) && named.get(&(folder, name.clone())).is_some_and(|&of| of > 1)
+        {
+            *name = format!("{name} {number:02}");
         }
     }
 }
@@ -3369,6 +3435,26 @@ mod tests {
     }
 
     #[test]
+    fn upgrading_to_v18_asks_again_only_for_shows_of_several_entries() {
+        let conn = Connection::open_in_memory().expect("open");
+        let mut catalog = Catalog::from_connection(conn).expect("open");
+        catalog
+            .conn
+            .execute_batch(
+                "INSERT INTO title_metadata (title_key, provider, matched, fetched_at, kind,
+                                             manual, chain, enriched_at)
+                 VALUES ('several', 'anilist', 1, 1, 'series', 0, '1' || char(10) || '2', 5),
+                        ('single', 'anilist', 1, 1, 'series', 0, '3', 5);
+                 PRAGMA user_version = 17;",
+            )
+            .expect("seed");
+        SCHEMA.migrate(&mut catalog.conn).expect("upgrade");
+        let ages = catalog.enrichment_ages().expect("read");
+        assert!(ages.contains_key("single"));
+        assert!(!ages.contains_key("several"));
+    }
+
+    #[test]
     fn a_fresh_catalog_is_at_the_current_schema_version() {
         let catalog = Catalog::in_memory().expect("open");
         let version: i64 = catalog
@@ -3874,6 +3960,54 @@ mod tests {
         for file in &rows {
             assert_eq!(file.parsed.title, "Neon Genesis Evangelion");
         }
+    }
+
+    /// An OVA beside the second season is none of its episodes, and the first of
+    /// two shorts is not the first episode.
+    #[test]
+    fn extras_of_a_show_are_filed_as_specials() {
+        let nodes = vec![
+            root(),
+            folder("harbor", Some("root"), "Harbor 2nd Season"),
+            video("e1", "harbor", "Harbor 2nd Season - S02E01 [Oak].mkv"),
+            folder("extras", Some("harbor"), "Extras"),
+            video("ova", "extras", "[Oak]Harbor Low Tide_-_OVA_(1080p).mkv"),
+            video("s1", "extras", "[Oak]Harbor Shorts_-_01_(1080p).mkv"),
+            video("s2", "extras", "[Oak]Harbor Shorts_-_02_(1080p).mkv"),
+            video(
+                "ona",
+                "extras",
+                "[Oak]Harbor Season 2 Ebb_-_ONA6.5_(1080p).mkv",
+            ),
+            video("own", "extras", "Harbor - S01E14 [OVA].mkv"),
+        ];
+        let rows = build_rows("share", &nodes);
+        let of = |link: &str| {
+            let parsed = &row(&rows, link).parsed;
+            (parsed.season, parsed.episode)
+        };
+        assert_eq!(of("e1"), (Some(2), Some(1)));
+        for link in ["ova", "s1", "s2", "ona"] {
+            assert_eq!(of(link), (Some(0), None), "{link}");
+        }
+        assert_eq!(of("own"), (Some(1), Some(14)), "the file says so itself");
+        let name = |link: &str| row(&rows, link).parsed.episode_title.clone().unwrap();
+        assert!(name("s1").ends_with("Shorts 01"), "{}", name("s1"));
+        assert!(name("s2").ends_with("Shorts 02"), "{}", name("s2"));
+    }
+
+    /// Where all there is of a show is its OVA, that is the show.
+    #[test]
+    fn a_show_that_lies_in_a_grouping_folder_keeps_its_episodes() {
+        let nodes = vec![
+            root(),
+            folder("harbor", Some("root"), "Harbor"),
+            folder("ova", Some("harbor"), "OVA"),
+            video("e1", "ova", "Harbor - 01.mkv"),
+        ];
+        let rows = build_rows("share", &nodes);
+        let parsed = &row(&rows, "e1").parsed;
+        assert_eq!((parsed.season, parsed.episode), (None, Some(1)));
     }
 
     /// Files that repeat the folder's name are that show's episodes with their
