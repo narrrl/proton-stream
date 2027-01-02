@@ -640,6 +640,25 @@ on the laptop is still to be confirmed.
 
 ## Fixed
 
+### B95 — another part of a franchise reset the whole page
+
+**Symptom.** Picking another show in the watch order made the page flash and
+start at its top. The row just used had to be scrolled to again. On a television
+the focus jumped from the card back to Play.
+
+**Cause.** Every title was a page of its own. The desktop kept the scroll position
+by title and faded each new page in from nothing. The phone cross-faded two title
+screens, iOS rebuilt the view, and the television began a new list.
+
+**Fix.** Titles opened one from another in the watch order are one page whose
+content changes: no fade, the same scroll position, and the row stays where it
+was clicked though the header above it is taller or shorter. On a television the
+focus stays on the card. A title opened from anywhere else opens as before.
+
+**Verified.** Tests in `watch_order.rs`, `WatchOrderTest` and `TvTest`. iOS was
+changed the same way, without a test, and keeps the scroll position rather than
+the row's exact place. Not looked at on a device yet.
+
 ### B94 — extras were counted as episodes, and a season behind an OVA stood alone
 
 **Symptom.** With five OVAs in `Harbor 2nd Season/Extras`, the second season had

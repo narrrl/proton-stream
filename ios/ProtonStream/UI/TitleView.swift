@@ -18,6 +18,8 @@ struct TitleView: View {
     let onBack: () -> Void
     /// Go to a part of the franchise that is on another title's page.
     var onOpenPart: (FranchisePartRecord) -> Void = { _ in }
+    /// The season picked on another title's page, if that is how this one opened.
+    private let openSeason: Int?
     var titleOf: (String) -> TitleRecord? = { _ in nil }
     var onOpenTitle: (TitleRecord) -> Void = { _ in }
     /// The titles most like it, best first.
@@ -59,6 +61,7 @@ struct TitleView: View {
         self.onPlay = onPlay
         self.onBack = onBack
         self.onOpenPart = onOpenPart
+        self.openSeason = openSeason
         self.titleOf = titleOf
         self.onOpenTitle = onOpenTitle
         self.moreLike = moreLike
@@ -166,7 +169,8 @@ struct TitleView: View {
             mood = nil
             let nextUp = nextUpIndex(playlist, continueIndex: title.continueIndex)
             let upNext = playlist.indices.contains(nextUp) ? playlist[nextUp] : nil
-            seasonIndex = title.seasons.firstIndex { $0.episodes.contains { $0.linkId == upNext?.linkId } } ?? 0
+            let asked = openSeason.flatMap { title.seasons.indices.contains($0) ? $0 : nil }
+            seasonIndex = asked ?? title.seasons.firstIndex { $0.episodes.contains { $0.linkId == upNext?.linkId } } ?? 0
         }
     }
 

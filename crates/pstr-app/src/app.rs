@@ -3478,9 +3478,17 @@ fn page_fade(ctx: &egui::Context, shown: &mut (Option<Page>, f64), page: &Page) 
     const SECONDS: f64 = theme::motion::STATE as f64;
     let now = ctx.input(|input| input.time);
     if shown.0.as_ref() != Some(page) {
-        // The first page of a launch is there at once; only changes fade.
-        let first = shown.0.is_none();
-        *shown = (Some(page.clone()), if first { now - SECONDS } else { now });
+        // The first page of a launch is there at once; only changes fade. So
+        // is the next part of a franchise, which is no change of place.
+        let at_once = match (&shown.0, page) {
+            (None, _) => true,
+            (Some(Page::Title(from)), Page::Title(to)) => ui::watch_order::same_page(ctx, from, to),
+            _ => false,
+        };
+        *shown = (
+            Some(page.clone()),
+            if at_once { now - SECONDS } else { now },
+        );
     }
     let progress = ((now - shown.1) / SECONDS).clamp(0.0, 1.0) as f32;
     if progress < 1.0 {

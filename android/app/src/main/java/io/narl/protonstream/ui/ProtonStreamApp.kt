@@ -152,6 +152,7 @@ fun ProtonStreamApp(
     // The part of a franchise that title was opened at from another one's page:
     // which season to show, until the page is left.
     var selectedPart by remember { mutableStateOf<FranchisePartRecord?>(null) }
+    val franchisePage = rememberSaveable(saver = FranchisePage.Saver) { FranchisePage() }
     var playingTitleKey by rememberSaveable { mutableStateOf<String?>(null) }
     // The episode by its share and link, not its place in the playlist: a
     // reload can put another episode at that place. See `PlayingEpisode`.
@@ -232,6 +233,7 @@ fun ProtonStreamApp(
     LaunchedEffect(selectedTitleKey) {
         if (selectedTitleKey == null) returnFocusTo = lastTitle
         if (selectedPart?.key != selectedTitleKey) selectedPart = null
+        franchisePage.showing(selectedTitleKey)
         lastTitle = selectedTitleKey
     }
     NavigationSuiteScaffold(
@@ -340,7 +342,7 @@ fun ProtonStreamApp(
                                 )
                             }
                         }
-                        val titlePane = @Composable { selected: TitleRecord ->
+                        val titlePane = @Composable { selected: TitleRecord, page: String ->
                                 val similar by produceState(emptyList<String>(), selected.key, state.titles) {
                                     value = model.moreLike(selected.key)
                                 }
@@ -358,7 +360,9 @@ fun ProtonStreamApp(
                                 body,
                                 onMarkEpisodes = model::markEpisodes,
                                 openSeason = selectedPart?.takeIf { it.key == selected.key }?.season?.toInt(),
+                                pageKey = page,
                                 onOpenPart = { part ->
+                                    franchisePage.open(selected.key, part.key)
                                     selectedPart = part
                                     selectedTitleKey = part.key
                                 },
@@ -384,19 +388,23 @@ fun ProtonStreamApp(
                                 }
                                 VerticalDivider()
                                 Box(Modifier.weight(0.55f)) {
-                                    selectedTitle?.let { titlePane(it) } ?: Box(Modifier.padding(body)) {
+                                    selectedTitle?.let { titlePane(it, franchisePage.of(it.key) ?: it.key) } ?: Box(Modifier.padding(body)) {
                                         EmptyState("Choose a title", "Its seasons and episodes open here.")
                                     }
                                 }
                             }
                         } else {
                             SharedTransitionLayout {
-                                AnimatedContent(selectedTitle, contentKey = { it?.key }, label = "title") { open ->
+                                AnimatedContent(
+                                    selectedTitle?.let { (franchisePage.of(it.key) ?: it.key) to it },
+                                    contentKey = { it?.first },
+                                    label = "title",
+                                ) { open ->
                                     CompositionLocalProvider(
                                         LocalSharedTransition provides this@SharedTransitionLayout,
                                         LocalPaneVisibility provides this,
                                     ) {
-                                        open?.let { titlePane(it) } ?: libraryPane()
+                                        open?.let { (page, title) -> titlePane(title, page) } ?: libraryPane()
                                     }
                                 }
                             }
