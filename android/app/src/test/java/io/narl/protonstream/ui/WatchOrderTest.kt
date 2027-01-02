@@ -13,6 +13,8 @@ import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -121,7 +123,8 @@ class WatchOrderTest {
             .performScrollToNode(hasText("The Final Act"))
         compose.onNode(hasText("The Final Act")).performClick()
         compose.waitForIdle()
-        compose.onNodeWithText("Another show").assertExists()
+        // In its heading and in the bar at the top.
+        compose.onAllNodesWithText("Another show").onFirst().assertExists()
         assertEquals(before.value, compose.onNodeWithText("Watch order").getBoundsInRoot().top.value, 1f)
     }
 
