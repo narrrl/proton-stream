@@ -108,6 +108,7 @@
           <li>A first season whose files state no season is listed as Season 1, not behind the last season.</li>
           <li>OVAs, films and other extras in folders such as Extras are listed under Specials. They no longer count as episodes of a season.</li>
           <li>A season in a folder of its own joins its show when AniList has an OVA between it and the season before.</li>
+          <li>Opening another part of a franchise keeps the page where it is. It no longer flashes and starts at the top.</li>
         </ul>
       </description>
     </release>
